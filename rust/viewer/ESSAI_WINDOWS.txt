@@ -1,0 +1,16 @@
+Settlers III MapGen — Prototype Rust pour Windows x64
+
+Extraire le ZIP puis ouvrir Settlers3MapGen-Rust.exe.
+La carte de référence Échappée 768 et ses 12 départs sont intégrés.
+
+1. Zoomer à la molette près d’un repère, puis glisser pour déplacer la carte.
+   « Ajuster » revient à une vue d’ensemble.
+2. Survoler la carte pour lire les coordonnées et les six valeurs natives
+   en bas. Essayer les projections « Carré » et « Oblique ».
+3. Faire défiler le panneau Custom jusqu’aux Arbres, modifier un champ,
+   tester les sections repliables et redimensionner la fenêtre.
+4. Si souhaité, déposer un fichier .EDM ou .MAP sur la fenêtre.
+   Le point de vue reste en place. « Ajuster » recadre la nouvelle carte.
+
+Les réglages Custom restent en mémoire pendant l’essai. L’application
+affiche des cartes existantes. La génération n’est pas encore portée.

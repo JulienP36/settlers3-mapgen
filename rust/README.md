@@ -20,3 +20,18 @@ vérifient également les départs et les bords du format.
 
 La prochaine étape est l’affichage interactif avec zoom, déplacement et
 inspection des cases.
+
+## Premier écran
+
+```sh
+cargo run --release --locked --manifest-path rust/viewer/Cargo.toml
+```
+
+Le visualiseur `egui/eframe` réutilise le raster validé comme texture. La
+navigation transforme les quatre sommets de la carte. La lecture de case
+applique la transformation inverse. Le panneau Custom reprend les réglages
+Minerais, Poissons et Arbres du profil Amélioré de la R4 pour l’essai de
+l’interface. Ces réglages restent locaux à la session.
+
+Le workflow de `rust-port` produit le ZIP d’essai Windows x64 avec
+l’exécutable et la fiche d’essai. Échappée 768 est intégrée à l’exécutable.

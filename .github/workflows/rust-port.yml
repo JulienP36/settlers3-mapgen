@@ -1,4 +1,4 @@
-name: Rust port Windows parity
+name: Rust port Windows
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
 jobs:
   parity:
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked --manifest-path rust/Cargo.toml
@@ -38,3 +38,19 @@ jobs:
 
           Assert-Parity 'tests/fixtures/imported_goods_r49/1-768-Echappee.edm' '5e2f04ee1ad90b2cf09da630edd0af00e8c448f367a24f4e1164c28b43e2c216' '70cffb09b24e1782d94f548457d8b0405b6c272632752ae13618d8c5568a9d04'
           Assert-Parity 'tests/fixtures/imported_map_r50/Wokkel.map' 'a70b9d09f250c9c02210820bc367354356ccb48d167ee6ccf41b74951e421c0f' 'bb7907719d95888f6575a0742da6e0b438baf8956ec1cc162420d9c0831b2d89'
+
+      - name: Test viewer navigation geometry
+        run: cargo test --locked --manifest-path rust/viewer/Cargo.toml
+      - name: Build Windows x64 viewer
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc --manifest-path rust/viewer/Cargo.toml
+      - name: Prepare portable test package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path windows-preview
+          Copy-Item rust/viewer/target/x86_64-pc-windows-msvc/release/mapgen-viewer.exe windows-preview/Settlers3MapGen-Rust.exe
+          Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Settlers3MapGen-Rust-Windows-x64
+          path: windows-preview/
+          if-no-files-found: error

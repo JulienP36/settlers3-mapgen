@@ -1,0 +1,328 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+mod camera;
+mod custom;
+
+use std::fs;
+
+use eframe::egui::{
+    self, epaint::Vertex, pos2, vec2, Color32, Context, Mesh, Pos2, Rect, RichText, Sense, Stroke,
+    TextureHandle, TextureOptions,
+};
+use mapgen_edm::Map;
+
+use camera::{Camera, Projection};
+use custom::Custom;
+
+const REFERENCE: &[u8] =
+    include_bytes!("../../../tests/fixtures/imported_goods_r49/1-768-Echappee.edm");
+const REFERENCE_NAME: &str = "1-768-Echappee.edm";
+const PLAYER_COLORS: [(u8, u8, u8); 20] = [
+    (205, 30, 16),
+    (30, 110, 205),
+    (215, 210, 32),
+    (44, 160, 72),
+    (210, 118, 24),
+    (25, 190, 190),
+    (200, 40, 190),
+    (72, 68, 76),
+    (238, 238, 228),
+    (45, 55, 205),
+    (168, 85, 30),
+    (92, 98, 104),
+    (150, 60, 185),
+    (35, 120, 45),
+    (215, 165, 170),
+    (115, 195, 135),
+    (165, 35, 65),
+    (180, 125, 195),
+    (205, 180, 135),
+    (125, 160, 205),
+];
+
+struct MapImage {
+    name: String,
+    map: Map,
+    texture: TextureHandle,
+}
+
+impl MapImage {
+    fn load(ctx: &Context, bytes: &[u8], name: String) -> Result<Self, String> {
+        let map = Map::from_bytes(bytes).map_err(|error| error.to_string())?;
+        let side = map.side();
+        if side == 0 || side > ctx.input(|input| input.max_texture_side) {
+            return Err(format!("Dimension non affichable ({side} × {side})"));
+        }
+        let image = egui::ColorImage::from_rgb([side, side], &map.global_rgb());
+        let texture = ctx.load_texture(&name, image, TextureOptions::NEAREST);
+        Ok(Self { name, map, texture })
+    }
+
+    fn draw(&self, painter: &egui::Painter, rect: Rect, camera: &Camera, projection: Projection) {
+        let side = self.map.side() as f32;
+        let mut mesh = Mesh::with_texture(self.texture.id());
+        let corners = [
+            (Pos2::ZERO, pos2(0., 0.)),
+            (pos2(side, 0.), pos2(1., 0.)),
+            (pos2(side, side), pos2(1., 1.)),
+            (pos2(0., side), pos2(0., 1.)),
+        ];
+        mesh.vertices.extend(corners.map(|(point, uv)| Vertex {
+            pos: camera.screen(point, rect, projection),
+            uv,
+            color: Color32::WHITE,
+        }));
+        mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+        painter.add(egui::Shape::mesh(mesh));
+    }
+
+    fn draw_starts(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        camera: &Camera,
+        projection: Projection,
+    ) {
+        let side = self.map.side() as u32;
+        for (index, &(x, y)) in self.map.starts().iter().enumerate() {
+            if x >= side || y >= side {
+                continue;
+            }
+            let point = camera.screen(pos2(x as f32 + 0.5, y as f32 + 0.5), rect, projection);
+            if !rect.expand(12.0).contains(point) {
+                continue;
+            }
+            let (r, g, b) = PLAYER_COLORS[index % PLAYER_COLORS.len()];
+            let color = Color32::from_rgb(r, g, b);
+            painter.circle(point, 9.0, Color32::from_gray(20), Stroke::new(1.7, color));
+            painter.text(
+                point,
+                egui::Align2::CENTER_CENTER,
+                (index + 1).to_string(),
+                egui::FontId::proportional(10.0),
+                Color32::WHITE,
+            );
+        }
+    }
+}
+
+struct Viewer {
+    image: MapImage,
+    custom: Custom,
+    camera: Option<Camera>,
+    projection: Projection,
+    show_starts: bool,
+    show_custom: bool,
+    error: Option<String>,
+}
+
+impl Viewer {
+    fn reference(ctx: &Context) -> Result<Self, String> {
+        Ok(Self {
+            image: MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned())?,
+            custom: Custom::default(),
+            camera: None,
+            projection: Projection::Oblique,
+            show_starts: true,
+            show_custom: true,
+            error: None,
+        })
+    }
+
+    fn replace(&mut self, result: Result<MapImage, String>) {
+        match result {
+            Ok(image) => {
+                self.image = image;
+                self.error = None;
+            }
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    fn handle_drop(&mut self, ctx: &Context) {
+        let path = ctx.input(|input| {
+            input
+                .raw
+                .dropped_files
+                .last()
+                .and_then(|file| file.path.clone())
+        });
+        let Some(path) = path else { return };
+        let name = path
+            .file_name()
+            .unwrap_or(path.as_os_str())
+            .to_string_lossy();
+        let supported = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("edm") || ext.eq_ignore_ascii_case("map"));
+        let result = if supported {
+            fs::read(&path)
+                .map_err(|error| error.to_string())
+                .and_then(|bytes| MapImage::load(ctx, &bytes, name.to_string()))
+        } else {
+            Err("Le fichier doit être une carte .EDM ou .MAP".to_owned())
+        };
+        self.replace(result.map_err(|error| format!("{name} — {error}")));
+    }
+
+    fn toolbar(&mut self, ctx: &Context) {
+        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+            ui.add_space(5.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.heading("Settlers III MapGen");
+                ui.separator();
+                ui.label(RichText::new(&self.image.name).strong());
+                ui.weak(format!(
+                    "{} × {}  ·  {} départs",
+                    self.image.map.side(),
+                    self.image.map.side(),
+                    self.image.map.starts().len()
+                ));
+                if self.image.name != REFERENCE_NAME && ui.button("Carte de référence").clicked()
+                {
+                    self.replace(MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned()));
+                }
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.projection, Projection::Square, "Carré");
+                ui.selectable_value(&mut self.projection, Projection::Oblique, "Oblique");
+                ui.separator();
+                ui.checkbox(&mut self.show_starts, "Départs");
+                ui.toggle_value(&mut self.show_custom, "Custom");
+                ui.weak("Déposer un fichier .EDM ou .MAP");
+            });
+            if let Some(error) = &self.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            ui.add_space(5.0);
+        });
+    }
+
+    fn canvas(&mut self, ui: &mut egui::Ui) {
+        let mut zoom = 1.0;
+        let mut fit = false;
+        ui.horizontal(|ui| {
+            if ui.button("−").on_hover_text("Dézoomer").clicked() {
+                zoom = 0.8;
+            }
+            if ui.button("+").on_hover_text("Zoomer").clicked() {
+                zoom = 1.25;
+            }
+            fit = ui.button("Ajuster").clicked();
+            if let Some(camera) = &self.camera {
+                ui.monospace(format!("{:.0} %", 100.0 * camera.scale));
+            }
+            ui.separator();
+            ui.weak("Molette pour zoomer · glisser pour déplacer");
+        });
+
+        let canvas_size = vec2(
+            ui.available_width(),
+            (ui.available_height() - 34.0).max(1.0),
+        );
+        let (response, painter) = ui.allocate_painter(canvas_size, Sense::drag());
+        let rect = response.rect;
+        let side = self.image.map.side();
+        let projection = self.projection;
+        let camera = self
+            .camera
+            .get_or_insert_with(|| Camera::fit(rect, side, projection));
+        if fit {
+            *camera = Camera::fit(rect, side, projection);
+        } else if zoom != 1.0 {
+            camera.zoom(zoom, rect.center(), rect, projection);
+        }
+
+        camera.pan(response.drag_delta(), projection);
+        let cursor = response.hover_pos();
+        if let Some(anchor) = cursor {
+            let (wheel, pinch) =
+                ui.input(|input| (input.smooth_scroll_delta.y, input.zoom_delta()));
+            let factor = if pinch != 1.0 {
+                pinch
+            } else {
+                (wheel * 0.004).exp()
+            };
+            if factor != 1.0 {
+                camera.zoom(factor, anchor, rect, projection);
+            }
+        }
+
+        painter.rect_filled(rect, 5.0, ui.visuals().extreme_bg_color);
+        self.image.draw(&painter, rect, camera, projection);
+        if self.show_starts {
+            self.image.draw_starts(&painter, rect, camera, projection);
+        }
+
+        let cell = cursor.and_then(|point| camera.cell_at(point, rect, projection, side));
+        ui.add_space(4.0);
+        if let Some((x, y)) = cell {
+            let x0 = x as f32;
+            let y0 = y as f32;
+            let corners = [
+                pos2(x0, y0),
+                pos2(x0 + 1., y0),
+                pos2(x0 + 1., y0 + 1.),
+                pos2(x0, y0 + 1.),
+            ];
+            if camera.scale >= 3.0 {
+                painter.add(egui::Shape::closed_line(
+                    corners
+                        .map(|point| camera.screen(point, rect, projection))
+                        .to_vec(),
+                    Stroke::new(1.0, Color32::WHITE),
+                ));
+            }
+            if let Some([height, ground, object, claim, access, resource]) =
+                self.image.map.cell(x, y)
+            {
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(format!("Case {x}, {y}"));
+                    ui.monospace(format!(
+                        "Haut. {height}   Terrain {ground}   Objet {object}"
+                    ));
+                    ui.monospace(format!(
+                        "Territoire {claim}   Accès {access}   Ressource {resource}"
+                    ));
+                });
+            }
+        } else {
+            ui.weak("Survoler la carte pour lire une case.");
+        }
+    }
+}
+
+impl eframe::App for Viewer {
+    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.handle_drop(ctx);
+        self.toolbar(ctx);
+        if self.show_custom {
+            egui::SidePanel::right("custom panel")
+                .resizable(true)
+                .default_width(345.0)
+                .width_range(302.0..=470.0)
+                .show(ctx, |ui| self.custom.show(ui));
+        }
+        egui::CentralPanel::default().show(ctx, |ui| self.canvas(ui));
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1250.0, 820.0])
+            .with_min_inner_size([820.0, 560.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Settlers III MapGen — Prototype Rust",
+        options,
+        Box::new(|cc| {
+            let mut style = (*cc.egui_ctx.style()).clone();
+            style.spacing.item_spacing = vec2(8.0, 6.0);
+            cc.egui_ctx.set_style(style);
+            Ok(Box::new(Viewer::reference(&cc.egui_ctx)?))
+        }),
+    )
+}

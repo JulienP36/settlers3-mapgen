@@ -1,0 +1,10 @@
+[package]
+name = "mapgen-viewer"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "glow", "x11"] }
+mapgen-edm = { path = ".." }
