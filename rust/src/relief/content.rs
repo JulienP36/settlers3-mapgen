@@ -120,7 +120,7 @@ impl NativeContent {
     }
 }
 
-fn pattern_bank() -> &'static [Offset] {
+pub(super) fn pattern_bank() -> &'static [Offset] {
     static BANK: OnceLock<Vec<Offset>> = OnceLock::new();
     BANK.get_or_init(|| {
         let mut candidates: Vec<Offset> = (1..)

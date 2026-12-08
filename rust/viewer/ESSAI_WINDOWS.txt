@@ -13,8 +13,10 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    Le point de vue reste en place. « Ajuster » recadre la nouvelle carte.
 
 5. Cliquer sur « Relief », conserver la taille 768 et la graine proposée,
+   choisir le nombre de joueurs, ouvrir « Civilisations » au besoin,
    puis cliquer sur « Calculer le relief ». La vue « Contenu » affiche les
-   objets sur la carte et compte les cases de minerais et de poissons.
+   départs numérotés et les objets, et compte les cases de minerais et de poissons.
+   La case « Départs » masque ou affiche les repères.
    Survoler une case pour lire les octets d’objet et de ressource.
    Le dernier chiffre hexadécimal code le stock. Un premier chiffre nul
    associé à un stock positif indique des poissons.
@@ -24,4 +26,4 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
 
 Les réglages Custom restent en mémoire pendant l’essai. L’aperçu « Relief »
 utilise le parcours Classique sans miroir et ses valeurs par défaut.
-La génération des départs et l’export viendront dans des jalons suivants.
+Les départs utilisent le niveau de biens moyen. L’export viendra dans un jalon suivant.

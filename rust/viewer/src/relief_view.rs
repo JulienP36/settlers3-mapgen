@@ -3,8 +3,28 @@ use std::thread;
 
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
 use mapgen_edm::relief::{
-    ClassicRelief, FinishedRelief, NativeContent, ReliefError, TerrainStages,
+    select_classic_starts, ClassicRelief, ClassicSlot, FinishedRelief, NativeContent, ReliefError,
+    TerrainStages,
 };
+
+const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
+    (256, 4),
+    (320, 6),
+    (384, 8),
+    (448, 11),
+    (512, 15),
+    (576, 19),
+    (640, 20),
+    (704, 20),
+    (768, 20),
+];
+const NATIONS: [(u8, &str); 5] = [
+    (255, "Choisir"),
+    (0, "Romains"),
+    (1, "Égyptiens"),
+    (2, "Asiatiques"),
+    (3, "Amazones"),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReliefStage {
@@ -70,6 +90,7 @@ struct ReliefGrids {
     grid: FinishedRelief,
     terrain: TerrainStages,
     content: NativeContent,
+    starts: Result<Vec<Option<(u32, u32)>>, String>,
 }
 
 pub struct ReliefPreview {
@@ -107,6 +128,15 @@ impl ReliefPreview {
         &self.data.content
     }
 
+    pub fn starts(&self) -> impl Iterator<Item = (usize, (u32, u32))> + '_ {
+        self.data
+            .starts
+            .iter()
+            .flatten()
+            .enumerate()
+            .filter_map(|(slot, &point)| point.map(|point| (slot, point)))
+    }
+
     pub fn texture(&self, stage: ReliefStage) -> &TextureHandle {
         &self.textures[stage as usize]
     }
@@ -120,6 +150,8 @@ struct Pending {
 pub struct ReliefView {
     side: usize,
     seed: u32,
+    players: usize,
+    nations: [u8; 20],
     pending: Option<Pending>,
     error: Option<String>,
     pub preview: Option<ReliefPreview>,
@@ -131,6 +163,8 @@ impl Default for ReliefView {
         Self {
             side: 768,
             seed: 2026101010,
+            players: 4,
+            nations: [255; 20],
             pending: None,
             error: None,
             preview: None,
@@ -142,7 +176,7 @@ impl Default for ReliefView {
 impl ReliefView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         ui.heading("Relief Classique");
-        ui.label("Du relief brut aux objets et ressources.");
+        ui.label("Du relief brut aux départs natifs.");
         ui.separator();
         let working = self.pending.is_some();
         ui.add_enabled_ui(!working, |ui| {
@@ -152,8 +186,13 @@ impl ReliefView {
                 egui::ComboBox::from_id_salt("relief side")
                     .selected_text(label)
                     .show_ui(ui, |ui| {
-                        for side in (256..=768).step_by(64) {
-                            ui.selectable_value(&mut self.side, side, format!("{side} × {side}"));
+                        for (side, limit) in SIZES_AND_PLAYERS {
+                            if ui
+                                .selectable_value(&mut self.side, side, format!("{side} × {side}"))
+                                .clicked()
+                            {
+                                self.players = self.players.min(limit);
+                            }
                         }
                     });
                 ui.end_row();
@@ -164,10 +203,40 @@ impl ReliefView {
                         .speed(1.0),
                 );
                 ui.end_row();
+                ui.label("Joueurs");
+                let limit = SIZES_AND_PLAYERS[(self.side - 256) / 64].1;
+                ui.add(egui::DragValue::new(&mut self.players).range(2..=limit));
+                ui.end_row();
             });
             if ui.button("Calculer le relief").clicked() {
                 self.start(ui.ctx());
             }
+            ui.collapsing("Civilisations", |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(180.0)
+                    .show(ui, |ui| {
+                        egui::Grid::new("relief nations").show(ui, |ui| {
+                            for (slot, nation) in
+                                self.nations[..self.players].iter_mut().enumerate()
+                            {
+                                ui.label(format!("Joueur {}", slot + 1));
+                                let index = if *nation == 255 {
+                                    0
+                                } else {
+                                    usize::from(*nation) + 1
+                                };
+                                egui::ComboBox::from_id_salt(("relief nation", slot))
+                                    .selected_text(NATIONS[index].1)
+                                    .show_ui(ui, |ui| {
+                                        for (id, name) in NATIONS {
+                                            ui.selectable_value(nation, id, name);
+                                        }
+                                    });
+                                ui.end_row();
+                            }
+                        });
+                    });
+            });
         });
         if working {
             ui.horizontal(|ui| {
@@ -195,6 +264,24 @@ impl ReliefView {
             ));
             ui.weak(format!("Relaxation · {} passes", preview.grid().passes));
             if self.stage == ReliefStage::Content {
+                match &preview.data.starts {
+                    Ok(positions) => {
+                        let found = preview.starts().count();
+                        ui.weak(format!("Départs Classique · {found}/{}", positions.len()));
+                        if found < positions.len() {
+                            let missing = positions
+                                .iter()
+                                .enumerate()
+                                .filter_map(|(slot, p)| p.is_none().then(|| (slot + 1).to_string()))
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            ui.label(format!("Joueurs sans départ · {missing}"));
+                        }
+                    }
+                    Err(error) => {
+                        ui.colored_label(ui.visuals().error_fg_color, error);
+                    }
+                }
                 let counts = &preview.content().counts;
                 ui.weak(format!(
                     "Objets {} · cases de minerai {} · cases avec poissons {}",
@@ -209,6 +296,10 @@ impl ReliefView {
     fn start(&mut self, ctx: &Context) {
         let side = self.side;
         let seed = self.seed;
+        let slots: Vec<_> = self.nations[..self.players]
+            .iter()
+            .map(|&nation| ClassicSlot { nation, kind: 1 })
+            .collect();
         let ctx = ctx.clone();
         let (sender, receiver) = mpsc::channel();
         self.error = None;
@@ -216,10 +307,17 @@ impl ReliefView {
             let result = ClassicRelief::generate_finished(side, seed).and_then(|grid| {
                 let mut terrain = grid.terrain_stages()?;
                 let content = terrain.surface.finish_content();
+                let starts = terrain
+                    .surface
+                    .start_area(&content)
+                    .and_then(|area| select_classic_starts(area, seed, &slots, 2))
+                    .map(|selection| selection.positions)
+                    .map_err(|error| error.to_string());
                 Ok(ReliefGrids {
                     grid,
                     terrain,
                     content,
+                    starts,
                 })
             });
             let _ = sender.send(result);

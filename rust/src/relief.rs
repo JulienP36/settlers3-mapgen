@@ -3,6 +3,7 @@
 
 use std::{error::Error, fmt};
 
+mod classic_starts;
 mod classify;
 mod content;
 mod finish;
@@ -11,6 +12,9 @@ mod surface;
 mod terrain_grid;
 mod transitions;
 
+pub use classic_starts::{
+    select_classic_starts, ClassicSlot, StartArea, StartError, StartSelection,
+};
 pub use classify::ClassifiedTerrain;
 pub use content::{ContentCounts, NativeContent};
 pub use rivers::RiverTerrain;

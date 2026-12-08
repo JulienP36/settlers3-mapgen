@@ -59,34 +59,34 @@ impl MapImage {
         let texture = ctx.load_texture(&name, image, TextureOptions::NEAREST);
         Ok(Self { name, map, texture })
     }
+}
 
-    fn draw_starts(
-        &self,
-        painter: &egui::Painter,
-        rect: Rect,
-        camera: &Camera,
-        projection: Projection,
-    ) {
-        let side = self.map.side() as u32;
-        for (index, &(x, y)) in self.map.starts().iter().enumerate() {
-            if x >= side || y >= side {
-                continue;
-            }
-            let point = camera.screen(pos2(x as f32 + 0.5, y as f32 + 0.5), rect, projection);
-            if !rect.expand(12.0).contains(point) {
-                continue;
-            }
-            let (r, g, b) = PLAYER_COLORS[index % PLAYER_COLORS.len()];
-            let color = Color32::from_rgb(r, g, b);
-            painter.circle(point, 9.0, Color32::from_gray(20), Stroke::new(1.7, color));
-            painter.text(
-                point,
-                egui::Align2::CENTER_CENTER,
-                (index + 1).to_string(),
-                egui::FontId::proportional(10.0),
-                Color32::WHITE,
-            );
+fn draw_starts(
+    painter: &egui::Painter,
+    rect: Rect,
+    camera: &Camera,
+    projection: Projection,
+    side: usize,
+    starts: impl Iterator<Item = (usize, (u32, u32))>,
+) {
+    for (index, (x, y)) in starts {
+        if x as usize >= side || y as usize >= side {
+            continue;
         }
+        let point = camera.screen(pos2(x as f32 + 0.5, y as f32 + 0.5), rect, projection);
+        if !rect.expand(12.0).contains(point) {
+            continue;
+        }
+        let (r, g, b) = PLAYER_COLORS[index % PLAYER_COLORS.len()];
+        let color = Color32::from_rgb(r, g, b);
+        painter.circle(point, 9.0, Color32::from_gray(20), Stroke::new(1.7, color));
+        painter.text(
+            point,
+            egui::Align2::CENTER_CENTER,
+            (index + 1).to_string(),
+            egui::FontId::proportional(10.0),
+            Color32::WHITE,
+        );
     }
 }
 
@@ -211,9 +211,9 @@ impl Viewer {
                 ui.separator();
                 ui.selectable_value(&mut self.show_relief, false, "Carte");
                 ui.selectable_value(&mut self.show_relief, true, "Relief");
+                ui.separator();
+                ui.checkbox(&mut self.show_starts, "Départs");
                 if !self.show_relief {
-                    ui.separator();
-                    ui.checkbox(&mut self.show_starts, "Départs");
                     ui.toggle_value(&mut self.show_custom, "Custom");
                     ui.weak("Déposer un fichier .EDM ou .MAP");
                 }
@@ -289,8 +289,15 @@ impl Viewer {
 
         painter.rect_filled(rect, 5.0, ui.visuals().extreme_bg_color);
         draw_raster(&painter, rect, camera, projection, side, texture);
-        if self.show_starts && !self.show_relief {
-            self.image.draw_starts(&painter, rect, camera, projection);
+        if self.show_starts {
+            if !self.show_relief {
+                let starts = self.image.map.starts().iter().copied().enumerate();
+                draw_starts(&painter, rect, camera, projection, side, starts);
+            } else if self.relief.stage == relief_view::ReliefStage::Content {
+                if let Some(preview) = &self.relief.preview {
+                    draw_starts(&painter, rect, camera, projection, side, preview.starts());
+                }
+            }
         }
 
         let cell = cursor.and_then(|point| camera.cell_at(point, rect, projection, side));

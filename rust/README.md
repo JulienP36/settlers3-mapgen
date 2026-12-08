@@ -128,3 +128,22 @@ Les sept témoins R4 de `tests/fixtures/classic-content.csv` vérifient ces
 fichiers, l’état final du PRNG et les compteurs de placement. Le PRNG du
 contenu reprend exactement après les pinceaux de variantes. La bordure
 d’eau profonde est normalisée après le placement.
+
+
+Dans **Relief**, « Joueurs » et « Civilisations » règlent les départs
+Classique sans miroir. L’option « Choisir » applique les quatre empreintes
+et simule le profil romain pour la sélection. La vue « Contenu » affiche les
+repères par joueur et les numéros des slots restés sans départ. L’aperçu
+montre la carte avant la création des villes.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-starts 384 42 2 0:1/1:1/255:1/3:1 starts
+```
+
+Le niveau de biens vaut 1 à 3. Chaque slot suit la syntaxe
+`civilisation:type`, avec `255` pour « Choisir », `1` pour un slot standard
+et `2` pour les renforts. Un argument supplémentaire accepte un fichier Area
+brut à six octets par case sur carte neuve. La sortie texte contient les
+positions `slot:x:y`, les slots désactivés et les trois mots finaux du PRNG.
+Les fichiers binaires décrivent la simulation interne des villes.
+`rust/tests/fixtures/classic-starts.csv` vérifie sept cas contre la R4.

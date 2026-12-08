@@ -39,6 +39,22 @@ impl SurfaceTerrain {
         content
     }
 
+    pub fn start_area(
+        &self,
+        content: &NativeContent,
+    ) -> Result<super::StartArea, super::StartError> {
+        if self.ids.len() != content.objects().len() {
+            return Err(super::StartError::Area);
+        }
+        Ok(super::StartArea::generated(
+            self.side,
+            &self.height,
+            &self.ids,
+            content.objects(),
+            content.resources(),
+        ))
+    }
+
     pub fn rgb_with_content(&self, content: &NativeContent) -> Vec<u8> {
         content.rgb(&self.ids)
     }

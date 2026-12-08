@@ -157,6 +157,23 @@ jobs:
             }
             Write-Host "Objects, minerals and fish match R4 for $($case.side) / $($case.seed)"
           }
+      - name: Compare native start selection with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'classique-starts'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/classic-starts.csv')) {
+            $result = & $inspector --relief-starts $case.side $case.seed $case.goods $case.slots $output
+            if ($LASTEXITCODE -ne 0) { throw "Start selection failed for $($case.side) / $($case.seed)" }
+            $expected = "$($case.starts)|$($case.disabled)|$($case.rng)"
+            if ($result -cne $expected) { throw "Start positions, disabled slots or PRNG differ for $($case.side) / $($case.seed)" }
+            foreach ($field in @('claim', 'height', 'objects', 'access')) {
+              $path = Join-Path $output "$field.bin"
+              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Start simulation $field mismatch for $($case.side) / $($case.seed)" }
+            }
+            Write-Host "Classic starts match R4 for $($case.side) / $($case.seed)"
+          }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -173,6 +190,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Contenu-Classique-Windows-x64
+          name: Settlers3MapGen-Rust-Departs-Classique-Windows-x64
           path: windows-preview/
           if-no-files-found: error

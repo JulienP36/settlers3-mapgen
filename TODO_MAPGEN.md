@@ -192,7 +192,10 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   et la normalisation de la bordure extérieure.
 - [x] Porter les objets, minerais et poissons Classique sans miroir.
   Grilles, rendu et PRNG identiques à la R4 sur sept cas.
-- [ ] Porter les départs, puis les profils et les formats d’export.
+- [x] Porter le sélecteur de départs natif Classique sans miroir et ses
+  effets de simulation. Repères par joueur dans l’aperçu.
+- [ ] Porter le miroir, les autres algorithmes de départ, les profils
+  et les formats d’export.
 - [ ] Reprendre la structure et le design de l’interface après portage des
   fonctions. Priorité au moteur et à la parité, accord de Julien le 8 décembre.
   Voir `references/SETTLERS3_RUST_PORT.md`.

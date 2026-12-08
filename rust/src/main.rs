@@ -7,11 +7,11 @@ use std::process::ExitCode;
 use std::str::FromStr;
 
 use mapgen_edm::{
-    relief::{ClassicRelief, FinishedRelief},
+    relief::{select_classic_starts, ClassicRelief, ClassicSlot, FinishedRelief, StartArea},
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -161,6 +161,63 @@ fn run() -> Result<(), Box<dyn Error>> {
             stats.fish_writes,
             stats.fish_cells
         );
+        return Ok(());
+    }
+
+    if input == "--relief-starts" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let goods = parse_number(args.next())?;
+        let spec = args.next().ok_or(USAGE)?;
+        let slots = spec
+            .to_str()
+            .ok_or(USAGE)?
+            .split('/')
+            .map(|slot| {
+                let (nation, kind) = slot.split_once(':').ok_or(USAGE)?;
+                Ok(ClassicSlot {
+                    nation: nation.parse()?,
+                    kind: kind.parse()?,
+                })
+            })
+            .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        let raw_area = args.next();
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let area = if let Some(path) = raw_area {
+            StartArea::from_interleaved(side, &fs::read(path)?)?
+        } else {
+            let mut surface = ClassicRelief::generate_finished(side, seed)?
+                .terrain_stages()?
+                .surface;
+            let content = surface.finish_content();
+            surface.start_area(&content)?
+        };
+        let selection = select_classic_starts(area, seed, &slots, goods)?;
+        let area = selection.simulated;
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("claim.bin"), area.claims())?;
+        fs::write(directory.join("height.bin"), area.height())?;
+        fs::write(directory.join("objects.bin"), area.objects())?;
+        fs::write(directory.join("access.bin"), area.access())?;
+        let [a, b, c] = selection.rng_state;
+        let starts = selection
+            .positions
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, &point)| point.map(|(x, y)| format!("{slot}:{x}:{y}")))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let disabled = selection
+            .positions
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, point)| point.is_none().then(|| slot.to_string()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        println!("{starts}|{disabled}|{a} {b} {c}");
         return Ok(());
     }
 
