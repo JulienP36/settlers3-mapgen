@@ -14,12 +14,12 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
 
 5. Cliquer sur « Relief », conserver la taille 768 et la graine proposée,
    puis cliquer sur « Calculer le relief ». Survoler le champ de hauteurs
-   et basculer entre « Terrains », « Brut », « Normalisé », « Sculpté »
-   et « Relaxé ». Le survol affiche les quatre hauteurs et l’identifiant
-   du terrain primaire. Changer la graine et recalculer.
+   et basculer entre « Rivières », « Terrains », « Brut », « Normalisé »,
+   « Sculpté » et « Relaxé ». Dans la vue Rivières, le survol affiche
+   l’identifiant après routage. Les autres vues indiquent le terrain primaire.
    « Carte » revient à la carte précédente et à son point de vue.
 
 Les réglages Custom restent en mémoire pendant l’essai.
-La vue Terrains montre l’eau, l’herbe, la roche et la neige de la
-classification primaire, avant les rivières et les transitions de côtes.
+La vue Terrains montre la classification primaire. La vue Rivières montre
+le routage Classique avant les transitions de côtes et de terrain.
 La génération d’une carte jouable et l’export viendront dans des jalons suivants.

@@ -20,10 +20,7 @@ impl ClassifiedTerrain {
 
     /// The base-map palette, before objects, in row-major RGB.
     pub fn rgb(&self) -> Vec<u8> {
-        self.0
-            .iter()
-            .flat_map(|&terrain| crate::preview::terrain_color(terrain))
-            .collect()
+        crate::preview::terrain_rgb(&self.0)
     }
 }
 

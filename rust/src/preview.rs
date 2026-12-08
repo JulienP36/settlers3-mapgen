@@ -34,7 +34,7 @@ pub(crate) fn color(terrain: u8, object: u8) -> Rgb {
     }
 }
 
-pub(crate) fn terrain_color(id: u8) -> Rgb {
+fn terrain_color(id: u8) -> Rgb {
     match id {
         0..=7 => WATER[usize::from(id)],
         16 | 112 => [72, 148, 69],
@@ -66,4 +66,11 @@ pub(crate) fn terrain_color(id: u8) -> Rgb {
         145 => [116, 82, 54],
         _ => [150, 150, 150],
     }
+}
+
+pub(crate) fn terrain_rgb(terrain: &[u8]) -> Vec<u8> {
+    terrain
+        .iter()
+        .flat_map(|&terrain| terrain_color(terrain))
+        .collect()
 }

@@ -11,7 +11,7 @@ use mapgen_edm::{
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -65,6 +65,29 @@ fn run() -> Result<(), Box<dyn Error>> {
         fs::write(terrain_path, terrain.ids())?;
         fs::write(rgb_path, terrain.rgb())?;
         report_relief_state(&relief);
+        return Ok(());
+    }
+
+    if input == "--relief-rivers" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let (_, rivers) = ClassicRelief::generate_finished(side, seed)?.route_rivers()?;
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("terrain.bin"), rivers.ids())?;
+        fs::write(directory.join("marker.bin"), rivers.markers())?;
+        fs::write(directory.join("variant.bin"), rivers.variants())?;
+        fs::write(directory.join("rgb.bin"), rivers.rgb())?;
+        let [a, b, c] = rivers.rng_state;
+        println!(
+            "{a} {b} {c} {} {} {}",
+            rivers.systems,
+            rivers.path_cells,
+            rivers.river_cells()
+        );
         return Ok(());
     }
 

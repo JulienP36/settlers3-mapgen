@@ -324,7 +324,10 @@ impl Viewer {
                             preview.grid.sculpted()[index],
                             preview.grid.relaxed()[index]
                         ));
-                        ui.monospace(format!("Terrain 0x{:02X}", preview.terrain.ids()[index]));
+                        ui.monospace(format!(
+                            "Terrain 0x{:02X}",
+                            preview.terrain_at(self.relief.stage, index)
+                        ));
                     });
                 }
             } else if let Some([height, ground, object, claim, access, resource]) =

@@ -94,6 +94,22 @@ jobs:
             if ((Get-FileHash $rgb).Hash -ne $case.rgb) { throw 'Terrain RGB mismatch' }
             Write-Host "Primary terrain and RGB match R4 for $($case.side) / $($case.seed)"
           }
+      - name: Compare native rivers with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'classique-rivers'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/classic-rivers.csv')) {
+            $result = & $inspector --relief-rivers $case.side $case.seed $output
+            if ($LASTEXITCODE -ne 0) { throw "River routing failed for $($case.side) / $($case.seed)" }
+            if ($result -cne $case.state) { throw 'River counts or RNG mismatch' }
+            foreach ($field in @('terrain', 'marker', 'variant', 'rgb')) {
+              $path = Join-Path $output "$field.bin"
+              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "River $field mismatch" }
+            }
+            Write-Host "Native river routing matches R4 for $($case.side) / $($case.seed)"
+          }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -110,6 +126,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Terrains-Classique-Windows-x64
+          name: Settlers3MapGen-Rust-Rivieres-Classique-Windows-x64
           path: windows-preview/
           if-no-files-found: error

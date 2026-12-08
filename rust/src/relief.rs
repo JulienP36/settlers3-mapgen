@@ -1,12 +1,14 @@
-//! Continental Classique relief before terrain classification, without mirror.
+//! Continental Classique relief through native river routing, without mirror.
 //! Arithmetic and traversal order follow the R4 native implementation.
 
 use std::{error::Error, fmt};
 
 mod classify;
 mod finish;
+mod rivers;
 
 pub use classify::ClassifiedTerrain;
+pub use rivers::RiverTerrain;
 
 const MAX_SIDE: usize = 768;
 const COARSE_STEP: usize = 64;
@@ -79,7 +81,14 @@ impl ClassicRelief {
 pub enum ReliefError {
     InvalidSide(InvalidSide),
     SculptureLimit,
-    RelaxationLimit { side: usize },
+    RelaxationLimit {
+        side: usize,
+    },
+    RiverRoute {
+        phase: &'static str,
+        row: i32,
+        col: i32,
+    },
 }
 
 impl fmt::Display for ReliefError {
@@ -88,6 +97,9 @@ impl fmt::Display for ReliefError {
             Self::InvalidSide(error) => error.fmt(out),
             Self::SculptureLimit => {
                 write!(out, "La sculpture native dépasse sa limite de parcours")
+            }
+            Self::RiverRoute { phase, row, col } => {
+                write!(out, "Routage natif interrompu ({phase}, case {col},{row})")
             }
             Self::RelaxationLimit { side } => {
                 write!(
@@ -123,6 +135,12 @@ impl FinishedRelief {
     /// Temporary terrain before classification.
     pub fn terrain(&self) -> &[u8] {
         &self.terrain
+    }
+
+    pub fn route_rivers(&self) -> Result<(ClassifiedTerrain, RiverTerrain), ReliefError> {
+        let primary = self.classify();
+        let rivers = rivers::route(self, &primary)?;
+        Ok((primary, rivers))
     }
 
     pub fn classify(&self) -> ClassifiedTerrain {
