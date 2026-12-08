@@ -1,0 +1,9 @@
+[package]
+name = "mapgen-edm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "mapgen-inspect"
+path = "src/main.rs"

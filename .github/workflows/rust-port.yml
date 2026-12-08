@@ -1,0 +1,40 @@
+name: Rust port Windows parity
+
+on:
+  push:
+    branches: [rust-port]
+    paths:
+      - '.github/workflows/rust-port.yml'
+      - 'rust/**'
+      - 'tests/fixtures/imported_goods_r49/1-768-Echappee.edm'
+      - 'tests/fixtures/imported_map_r50/Wokkel.map'
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --manifest-path rust/Cargo.toml
+      - run: cargo build --locked --release --manifest-path rust/Cargo.toml
+      - name: Compare raw grid and RGB with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+
+          function Assert-Parity($map, $areaHash, $rgbHash) {
+            $area = Join-Path $env:RUNNER_TEMP "$([IO.Path]::GetFileName($map)).area"
+            $rgb = Join-Path $env:RUNNER_TEMP "$([IO.Path]::GetFileName($map)).rgb"
+            & $inspector $map --area-out $area --rgb-out $rgb
+            if ($LASTEXITCODE -ne 0) { throw "Inspector failed for $map" }
+            if ((Get-FileHash $area).Hash -ne $areaHash) { throw "Area mismatch for $map" }
+            if ((Get-FileHash $rgb).Hash -ne $rgbHash) { throw "RGB mismatch for $map" }
+            Write-Host "Area and RGB match R4 for $map"
+          }
+
+          Assert-Parity 'tests/fixtures/imported_goods_r49/1-768-Echappee.edm' '5e2f04ee1ad90b2cf09da630edd0af00e8c448f367a24f4e1164c28b43e2c216' '70cffb09b24e1782d94f548457d8b0405b6c272632752ae13618d8c5568a9d04'
+          Assert-Parity 'tests/fixtures/imported_map_r50/Wokkel.map' 'a70b9d09f250c9c02210820bc367354356ccb48d167ee6ccf41b74951e421c0f' 'bb7907719d95888f6575a0742da6e0b438baf8956ec1cc162420d9c0831b2d89'
