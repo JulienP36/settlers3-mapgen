@@ -60,3 +60,16 @@ fichier contient un octet par case en lignes. Les références du CSV dans
 `rust/tests/fixtures` viennent de la R4. Deux cas, 384/42 et 768/2026093006,
 concordent aussi avec les fixtures de relecture d’instructions
 `tests/fixtures/native_terrain_r9` après relaxation en mode 0.
+
+La vue **Terrains** applique la classification primaire Classique aux
+hauteurs relaxées, avec les seuils R4 (eau 0, montagne 140, neige 190).
+Elle conserve le terrain de sculpture `0x70` et la bordure de travail.
+Les côtes, transitions et rivières correspondent à des étapes ultérieures.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-terrain 384 42 terrain.bin rgb.bin
+```
+
+Les empreintes du terrain primaire (un octet par case) et de sa couleur
+R4 (trois octets RGB par case) sont vérifiées sur les sept cas du CSV
+`rust/tests/fixtures/classic-terrain.csv`.

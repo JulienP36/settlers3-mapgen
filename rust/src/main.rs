@@ -1,12 +1,17 @@
 use std::env;
 use std::error::Error;
+use std::ffi::OsString;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::str::FromStr;
 
-use mapgen_edm::{relief::ClassicRelief, Map};
+use mapgen_edm::{
+    relief::{ClassicRelief, FinishedRelief},
+    Map,
+};
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -17,18 +22,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
 
     if input == "--relief" {
-        let side = args
-            .next()
-            .ok_or(USAGE)?
-            .into_string()
-            .map_err(|_| USAGE)?
-            .parse()?;
-        let seed = args
-            .next()
-            .ok_or(USAGE)?
-            .into_string()
-            .map_err(|_| USAGE)?
-            .parse()?;
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
         let raw_path = args.next().ok_or(USAGE)?;
         let normalized_path = args.next().ok_or(USAGE)?;
         if args.next().is_some() {
@@ -41,18 +36,8 @@ fn run() -> Result<(), Box<dyn Error>> {
     }
 
     if input == "--relief-finish" {
-        let side = args
-            .next()
-            .ok_or(USAGE)?
-            .into_string()
-            .map_err(|_| USAGE)?
-            .parse()?;
-        let seed = args
-            .next()
-            .ok_or(USAGE)?
-            .into_string()
-            .map_err(|_| USAGE)?
-            .parse()?;
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
         let sculpted_path = args.next().ok_or(USAGE)?;
         let relaxed_path = args.next().ok_or(USAGE)?;
         let terrain_path = args.next().ok_or(USAGE)?;
@@ -63,8 +48,23 @@ fn run() -> Result<(), Box<dyn Error>> {
         fs::write(sculpted_path, relief.sculpted())?;
         fs::write(relaxed_path, relief.relaxed())?;
         fs::write(terrain_path, relief.terrain())?;
-        let [a, b, c] = relief.rng_state;
-        println!("{} {a} {b} {c}", relief.passes);
+        report_relief_state(&relief);
+        return Ok(());
+    }
+
+    if input == "--relief-terrain" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let terrain_path = args.next().ok_or(USAGE)?;
+        let rgb_path = args.next().ok_or(USAGE)?;
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let relief = ClassicRelief::generate_finished(side, seed)?;
+        let terrain = relief.classify();
+        fs::write(terrain_path, terrain.ids())?;
+        fs::write(rgb_path, terrain.rgb())?;
+        report_relief_state(&relief);
         return Ok(());
     }
 
@@ -95,6 +95,17 @@ fn run() -> Result<(), Box<dyn Error>> {
         fs::write(path, map.global_rgb())?;
     }
     Ok(())
+}
+
+fn parse_number<T: FromStr>(arg: Option<OsString>) -> Result<T, &'static str> {
+    arg.and_then(|value| value.into_string().ok())
+        .and_then(|value| value.parse().ok())
+        .ok_or(USAGE)
+}
+
+fn report_relief_state(relief: &FinishedRelief) {
+    let [a, b, c] = relief.rng_state;
+    println!("{} {a} {b} {c}", relief.passes);
 }
 
 fn main() -> ExitCode {

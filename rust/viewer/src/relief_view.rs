@@ -2,7 +2,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
-use mapgen_edm::relief::{ClassicRelief, FinishedRelief, ReliefError};
+use mapgen_edm::relief::{ClassicRelief, ClassifiedTerrain, FinishedRelief, ReliefError};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReliefStage {
@@ -10,10 +10,17 @@ pub enum ReliefStage {
     Normalized,
     Sculpted,
     Relaxed,
+    Terrain,
 }
 
 impl ReliefStage {
-    const ALL: [Self; 4] = [Self::Raw, Self::Normalized, Self::Sculpted, Self::Relaxed];
+    const ALL: [Self; 5] = [
+        Self::Raw,
+        Self::Normalized,
+        Self::Sculpted,
+        Self::Relaxed,
+        Self::Terrain,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -21,15 +28,18 @@ impl ReliefStage {
             Self::Normalized => "Normalisé",
             Self::Sculpted => "Sculpté",
             Self::Relaxed => "Relaxé",
+            Self::Terrain => "Terrains",
         }
     }
 
-    fn heights(self, grid: &FinishedRelief) -> &[u8] {
+    fn image(self, grid: &FinishedRelief, terrain: &ClassifiedTerrain) -> ColorImage {
+        let dimensions = [grid.initial.side(); 2];
         match self {
-            Self::Raw => grid.initial.raw(),
-            Self::Normalized => grid.initial.normalized(),
-            Self::Sculpted => grid.sculpted(),
-            Self::Relaxed => grid.relaxed(),
+            Self::Raw => ColorImage::from_gray(dimensions, grid.initial.raw()),
+            Self::Normalized => ColorImage::from_gray(dimensions, grid.initial.normalized()),
+            Self::Sculpted => ColorImage::from_gray(dimensions, grid.sculpted()),
+            Self::Relaxed => ColorImage::from_gray(dimensions, grid.relaxed()),
+            Self::Terrain => ColorImage::from_rgb(dimensions, &terrain.rgb()),
         }
     }
 }
@@ -37,22 +47,23 @@ impl ReliefStage {
 pub struct ReliefPreview {
     pub seed: u32,
     pub grid: FinishedRelief,
-    textures: [TextureHandle; 4],
+    pub terrain: ClassifiedTerrain,
+    textures: [TextureHandle; 5],
 }
 
 impl ReliefPreview {
-    fn new(ctx: &Context, seed: u32, grid: FinishedRelief) -> Self {
-        let dimensions = [grid.initial.side(); 2];
+    fn new(ctx: &Context, seed: u32, grid: FinishedRelief, terrain: ClassifiedTerrain) -> Self {
         let textures = ReliefStage::ALL.map(|stage| {
             ctx.load_texture(
                 stage.label(),
-                ColorImage::from_gray(dimensions, stage.heights(&grid)),
+                stage.image(&grid, &terrain),
                 TextureOptions::NEAREST,
             )
         });
         Self {
             seed,
             grid,
+            terrain,
             textures,
         }
     }
@@ -64,7 +75,7 @@ impl ReliefPreview {
 
 struct Pending {
     seed: u32,
-    receiver: Receiver<Result<FinishedRelief, ReliefError>>,
+    receiver: Receiver<Result<(FinishedRelief, ClassifiedTerrain), ReliefError>>,
 }
 
 pub struct ReliefView {
@@ -84,7 +95,7 @@ impl Default for ReliefView {
             pending: None,
             error: None,
             preview: None,
-            stage: ReliefStage::Relaxed,
+            stage: ReliefStage::Terrain,
         }
     }
 }
@@ -92,7 +103,7 @@ impl Default for ReliefView {
 impl ReliefView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         ui.heading("Relief Classique");
-        ui.label("Hauteurs avant la classification des terrains.");
+        ui.label("Relief et terrains primaires, avant les rivières.");
         ui.separator();
         let working = self.pending.is_some();
         ui.add_enabled_ui(!working, |ui| {
@@ -130,7 +141,7 @@ impl ReliefView {
         }
         ui.separator();
         ui.add_enabled_ui(self.preview.is_some(), |ui| {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 for stage in ReliefStage::ALL {
                     ui.selectable_value(&mut self.stage, stage, stage.label());
                 }
@@ -154,7 +165,11 @@ impl ReliefView {
         let (sender, receiver) = mpsc::channel();
         self.error = None;
         match thread::Builder::new().name("relief".into()).spawn(move || {
-            let _ = sender.send(ClassicRelief::generate_finished(side, seed));
+            let result = ClassicRelief::generate_finished(side, seed).map(|grid| {
+                let terrain = grid.classify();
+                (grid, terrain)
+            });
+            let _ = sender.send(result);
             ctx.request_repaint();
         }) {
             Ok(_) => self.pending = Some(Pending { seed, receiver }),
@@ -175,13 +190,13 @@ impl ReliefView {
         };
         self.pending = None;
         match result {
-            Ok(grid) => {
+            Ok((grid, terrain)) => {
                 let old_side = self
                     .preview
                     .as_ref()
                     .map(|preview| preview.grid.initial.side());
                 let fit = old_side != Some(grid.initial.side());
-                self.preview = Some(ReliefPreview::new(ctx, seed, grid));
+                self.preview = Some(ReliefPreview::new(ctx, seed, grid, terrain));
                 fit
             }
             Err(error) => {

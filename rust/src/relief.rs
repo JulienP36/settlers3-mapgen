@@ -3,7 +3,10 @@
 
 use std::{error::Error, fmt};
 
+mod classify;
 mod finish;
+
+pub use classify::ClassifiedTerrain;
 
 const MAX_SIDE: usize = 768;
 const COARSE_STEP: usize = 64;
@@ -120,6 +123,10 @@ impl FinishedRelief {
     /// Temporary terrain before classification.
     pub fn terrain(&self) -> &[u8] {
         &self.terrain
+    }
+
+    pub fn classify(&self) -> ClassifiedTerrain {
+        classify::terrain(self.initial.side(), &self.relaxed, &self.terrain)
     }
 }
 

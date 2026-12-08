@@ -34,7 +34,7 @@ pub(crate) fn color(terrain: u8, object: u8) -> Rgb {
     }
 }
 
-fn terrain_color(id: u8) -> Rgb {
+pub(crate) fn terrain_color(id: u8) -> Rgb {
     match id {
         0..=7 => WATER[usize::from(id)],
         16 | 112 => [72, 148, 69],
