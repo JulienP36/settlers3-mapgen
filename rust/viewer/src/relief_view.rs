@@ -3,7 +3,7 @@ use std::thread;
 
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
 use mapgen_edm::relief::{
-    ClassicRelief, ClassifiedTerrain, FinishedRelief, ReliefError, RiverTerrain,
+    ClassicRelief, ClassifiedTerrain, FinishedRelief, ReliefError, RiverTerrain, TransitionTerrain,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -14,16 +14,18 @@ pub enum ReliefStage {
     Relaxed,
     Terrain,
     Rivers,
+    Transitions,
 }
 
 impl ReliefStage {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Raw,
         Self::Normalized,
         Self::Sculpted,
         Self::Relaxed,
         Self::Terrain,
         Self::Rivers,
+        Self::Transitions,
     ];
 
     pub fn label(self) -> &'static str {
@@ -34,64 +36,59 @@ impl ReliefStage {
             Self::Relaxed => "Relaxé",
             Self::Terrain => "Terrains",
             Self::Rivers => "Rivières",
+            Self::Transitions => "Transitions",
         }
     }
 
-    fn image(
-        self,
-        grid: &FinishedRelief,
-        terrain: &ClassifiedTerrain,
-        rivers: &RiverTerrain,
-    ) -> ColorImage {
+    fn image(self, data: &ReliefGrids) -> ColorImage {
+        let grid = &data.grid;
         let dimensions = [grid.initial.side(); 2];
         match self {
             Self::Raw => ColorImage::from_gray(dimensions, grid.initial.raw()),
             Self::Normalized => ColorImage::from_gray(dimensions, grid.initial.normalized()),
             Self::Sculpted => ColorImage::from_gray(dimensions, grid.sculpted()),
             Self::Relaxed => ColorImage::from_gray(dimensions, grid.relaxed()),
-            Self::Terrain => ColorImage::from_rgb(dimensions, &terrain.rgb()),
-            Self::Rivers => ColorImage::from_rgb(dimensions, &rivers.rgb()),
+            Self::Terrain => ColorImage::from_rgb(dimensions, &data.terrain.rgb()),
+            Self::Rivers => ColorImage::from_rgb(dimensions, &data.rivers.rgb()),
+            Self::Transitions => ColorImage::from_rgb(dimensions, &data.transitions.rgb()),
         }
     }
+}
+
+struct ReliefGrids {
+    grid: FinishedRelief,
+    terrain: ClassifiedTerrain,
+    rivers: RiverTerrain,
+    transitions: TransitionTerrain,
 }
 
 pub struct ReliefPreview {
     pub seed: u32,
-    pub grid: FinishedRelief,
-    terrain: ClassifiedTerrain,
-    rivers: RiverTerrain,
-    textures: [TextureHandle; 6],
+    data: ReliefGrids,
+    textures: [TextureHandle; 7],
 }
 
 impl ReliefPreview {
-    fn new(
-        ctx: &Context,
-        seed: u32,
-        grid: FinishedRelief,
-        terrain: ClassifiedTerrain,
-        rivers: RiverTerrain,
-    ) -> Self {
+    fn new(ctx: &Context, seed: u32, data: ReliefGrids) -> Self {
         let textures = ReliefStage::ALL.map(|stage| {
-            ctx.load_texture(
-                stage.label(),
-                stage.image(&grid, &terrain, &rivers),
-                TextureOptions::NEAREST,
-            )
+            ctx.load_texture(stage.label(), stage.image(&data), TextureOptions::NEAREST)
         });
         Self {
             seed,
-            grid,
-            terrain,
-            rivers,
+            data,
             textures,
         }
     }
 
+    pub fn grid(&self) -> &FinishedRelief {
+        &self.data.grid
+    }
+
     pub fn terrain_at(&self, stage: ReliefStage, index: usize) -> u8 {
-        if stage == ReliefStage::Rivers {
-            self.rivers.ids()[index]
-        } else {
-            self.terrain.ids()[index]
+        match stage {
+            ReliefStage::Rivers => self.data.rivers.ids()[index],
+            ReliefStage::Transitions => self.data.transitions.ids()[index],
+            _ => self.data.terrain.ids()[index],
         }
     }
 
@@ -102,7 +99,7 @@ impl ReliefPreview {
 
 struct Pending {
     seed: u32,
-    receiver: Receiver<Result<(FinishedRelief, ClassifiedTerrain, RiverTerrain), ReliefError>>,
+    receiver: Receiver<Result<ReliefGrids, ReliefError>>,
 }
 
 pub struct ReliefView {
@@ -122,7 +119,7 @@ impl Default for ReliefView {
             pending: None,
             error: None,
             preview: None,
-            stage: ReliefStage::Rivers,
+            stage: ReliefStage::Transitions,
         }
     }
 }
@@ -130,7 +127,7 @@ impl Default for ReliefView {
 impl ReliefView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         ui.heading("Relief Classique");
-        ui.label("Relief, terrains et rivières avant les transitions.");
+        ui.label("Du relief brut aux côtes et profondeurs.");
         ui.separator();
         let working = self.pending.is_some();
         ui.add_enabled_ui(!working, |ui| {
@@ -177,11 +174,11 @@ impl ReliefView {
         if let Some(preview) = &self.preview {
             ui.weak(format!(
                 "Aperçu affiché · {} × {} · graine {}",
-                preview.grid.initial.side(),
-                preview.grid.initial.side(),
+                preview.grid().initial.side(),
+                preview.grid().initial.side(),
                 preview.seed
             ));
-            ui.weak(format!("Relaxation · {} passes", preview.grid.passes));
+            ui.weak(format!("Relaxation · {} passes", preview.grid().passes));
         }
     }
 
@@ -194,7 +191,13 @@ impl ReliefView {
         match thread::Builder::new().name("relief".into()).spawn(move || {
             let result = ClassicRelief::generate_finished(side, seed).and_then(|grid| {
                 let (terrain, rivers) = grid.route_rivers()?;
-                Ok((grid, terrain, rivers))
+                let transitions = rivers.transitions();
+                Ok(ReliefGrids {
+                    grid,
+                    terrain,
+                    rivers,
+                    transitions,
+                })
             });
             let _ = sender.send(result);
             ctx.request_repaint();
@@ -217,13 +220,13 @@ impl ReliefView {
         };
         self.pending = None;
         match result {
-            Ok((grid, terrain, rivers)) => {
+            Ok(data) => {
                 let old_side = self
                     .preview
                     .as_ref()
-                    .map(|preview| preview.grid.initial.side());
-                let fit = old_side != Some(grid.initial.side());
-                self.preview = Some(ReliefPreview::new(ctx, seed, grid, terrain, rivers));
+                    .map(|preview| preview.grid().initial.side());
+                let fit = old_side != Some(data.grid.initial.side());
+                self.preview = Some(ReliefPreview::new(ctx, seed, data));
                 fit
             }
             Err(error) => {

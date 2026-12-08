@@ -110,6 +110,21 @@ jobs:
             }
             Write-Host "Native river routing matches R4 for $($case.side) / $($case.seed)"
           }
+      - name: Compare structural transitions with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $terrain = Join-Path $env:RUNNER_TEMP 'classique-transitions-terrain.bin'
+          $rgb = Join-Path $env:RUNNER_TEMP 'classique-transitions-rgb.bin'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/classic-transitions.csv')) {
+            $result = & $inspector --relief-transitions $case.side $case.seed $terrain $rgb
+            if ($LASTEXITCODE -ne 0) { throw "Transitions failed for $($case.side) / $($case.seed)" }
+            if ($result -cne $case.rng) { throw 'Post-transition RNG mismatch' }
+            if ((Get-FileHash $terrain).Hash -ne $case.terrain) { throw 'Transition terrain mismatch' }
+            if ((Get-FileHash $rgb).Hash -ne $case.rgb) { throw 'Transition RGB mismatch' }
+            Write-Host "Structural transitions match R4 for $($case.side) / $($case.seed)"
+          }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -126,6 +141,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Rivieres-Classique-Windows-x64
+          name: Settlers3MapGen-Rust-Transitions-Classique-Windows-x64
           path: windows-preview/
           if-no-files-found: error

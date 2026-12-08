@@ -234,7 +234,7 @@ impl Viewer {
                 return;
             };
             (
-                preview.grid.initial.side(),
+                preview.grid().initial.side(),
                 preview.texture(self.relief.stage),
                 &mut self.relief_camera,
             )
@@ -319,10 +319,10 @@ impl Viewer {
                         ui.strong(format!("Case {x}, {y}"));
                         ui.monospace(format!(
                             "Brut {}   Normalisé {}   Sculpté {}   Relaxé {}",
-                            preview.grid.initial.raw()[index],
-                            preview.grid.initial.normalized()[index],
-                            preview.grid.sculpted()[index],
-                            preview.grid.relaxed()[index]
+                            preview.grid().initial.raw()[index],
+                            preview.grid().initial.normalized()[index],
+                            preview.grid().sculpted()[index],
+                            preview.grid().relaxed()[index]
                         ));
                         ui.monospace(format!(
                             "Terrain 0x{:02X}",

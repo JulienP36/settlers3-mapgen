@@ -1,4 +1,4 @@
-//! Continental Classique relief through native river routing, without mirror.
+//! Continental Classique relief through structural terrain transitions, without mirror.
 //! Arithmetic and traversal order follow the R4 native implementation.
 
 use std::{error::Error, fmt};
@@ -6,9 +6,11 @@ use std::{error::Error, fmt};
 mod classify;
 mod finish;
 mod rivers;
+mod transitions;
 
 pub use classify::ClassifiedTerrain;
 pub use rivers::RiverTerrain;
+pub use transitions::TransitionTerrain;
 
 const MAX_SIDE: usize = 768;
 const COARSE_STEP: usize = 64;

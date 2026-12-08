@@ -13,6 +13,7 @@ const MOUTH: u8 = 0x0e;
 const ACTIVE: u8 = 1;
 
 pub struct RiverTerrain {
+    side: usize,
     terrain: Vec<u8>,
     markers: Vec<u8>,
     variants: Vec<u8>,
@@ -37,6 +38,10 @@ impl RiverTerrain {
 
     pub fn rgb(&self) -> Vec<u8> {
         terrain_rgb(&self.terrain)
+    }
+
+    pub fn transitions(&self) -> super::TransitionTerrain {
+        super::transitions::apply(self.side, &self.terrain)
     }
 
     pub fn river_cells(&self) -> usize {
@@ -102,6 +107,7 @@ pub(super) fn route(
     }
     grid.clean_incompatible_rivers();
     Ok(RiverTerrain {
+        side,
         terrain: grid.terrain,
         markers: grid.markers,
         variants: grid.variants,

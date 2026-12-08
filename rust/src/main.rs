@@ -11,7 +11,7 @@ use mapgen_edm::{
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -88,6 +88,23 @@ fn run() -> Result<(), Box<dyn Error>> {
             rivers.path_cells,
             rivers.river_cells()
         );
+        return Ok(());
+    }
+
+    if input == "--relief-transitions" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let terrain_path = args.next().ok_or(USAGE)?;
+        let rgb_path = args.next().ok_or(USAGE)?;
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let (_, rivers) = ClassicRelief::generate_finished(side, seed)?.route_rivers()?;
+        let linked = rivers.transitions();
+        fs::write(terrain_path, linked.ids())?;
+        fs::write(rgb_path, linked.rgb())?;
+        let [a, b, c] = rivers.rng_state;
+        println!("{a} {b} {c}");
         return Ok(());
     }
 

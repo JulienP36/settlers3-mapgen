@@ -64,7 +64,7 @@ concordent aussi avec les fixtures de relecture d’instructions
 La vue **Terrains** applique la classification primaire Classique aux
 hauteurs relaxées, avec les seuils R4 (eau 0, montagne 140, neige 190).
 Elle conserve le terrain de sculpture `0x70` et la bordure de travail.
-Les côtes et transitions correspondent à des étapes ultérieures.
+Les côtes et transitions apparaissent dans la vue dédiée, après le routage.
 
 ```sh
 cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-terrain 384 42 terrain.bin rgb.bin
@@ -88,3 +88,15 @@ trois mots du PRNG, les compteurs natifs et le nombre de cases rivière.
 La CI compare ces sorties à `rust/tests/fixtures/classic-rivers.csv`.
 Les cas 384/42 et 768/2026093006 recoupent aussi les champs indépendants
 de relecture d’instructions après rivières.
+
+La vue **Transitions** applique les passes structurelles Classique après
+routage. Elle montre les côtes, les niveaux d’eau et les raccords rocheux et
+enneigés. La bordure garde l’état intermédiaire de cette étape de la R4.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-transitions 384 42 terrain.bin rgb.bin
+```
+
+La commande affiche les trois mots du PRNG. Le CSV
+`rust/tests/fixtures/classic-transitions.csv` vérifie les identifiants de terrain
+et le rendu RGB. Deux cas recoupent les témoins natifs après transitions.
