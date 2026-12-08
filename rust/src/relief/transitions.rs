@@ -1,5 +1,6 @@
 //! Continental Classique structural terrain passes immediately after rivers.
 
+use super::terrain_grid::TerrainGrid;
 use crate::preview::terrain_rgb;
 
 const WATER: u8 = 0x00;
@@ -23,7 +24,7 @@ impl TransitionTerrain {
 }
 
 pub(super) fn apply(side: usize, terrain: &[u8]) -> TransitionTerrain {
-    let mut terrain = StructuralPass {
+    let mut terrain = TerrainGrid {
         side,
         ids: terrain.to_vec(),
     };
@@ -47,44 +48,6 @@ pub(super) fn apply(side: usize, terrain: &[u8]) -> TransitionTerrain {
     terrain.replace_touching(SNOW, 0x23, 0x81);
 
     TransitionTerrain(terrain.ids)
-}
-
-struct StructuralPass {
-    side: usize,
-    ids: Vec<u8>,
-}
-
-impl StructuralPass {
-    fn replace(&mut self, source: u8, target: u8) {
-        for row in 1..self.side - 1 {
-            let from = row * self.side + 1;
-            let to = (row + 1) * self.side - 1;
-            for id in &mut self.ids[from..to] {
-                if *id == source {
-                    *id = target;
-                }
-            }
-        }
-    }
-
-    fn replace_touching(&mut self, source: u8, neighbour: u8, target: u8) {
-        // The trigger is distinct from both other IDs in each native pass.
-        // An in-place write therefore cannot change another cell's eligibility.
-        debug_assert_ne!(neighbour, source);
-        debug_assert_ne!(neighbour, target);
-        let side = self.side;
-        for row in 1..side - 1 {
-            for i in row * side + 1..(row + 1) * side - 1 {
-                if self.ids[i] == source
-                    && [i + side, i + side + 1, i + 1, i - side, i - side - 1, i - 1]
-                        .into_iter()
-                        .any(|j| self.ids[j] == neighbour)
-                {
-                    self.ids[i] = target;
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]

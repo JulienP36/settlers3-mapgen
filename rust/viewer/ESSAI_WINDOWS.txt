@@ -14,8 +14,8 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
 
 5. Cliquer sur « Relief », conserver la taille 768 et la graine proposée,
    puis cliquer sur « Calculer le relief ». Survoler le champ de hauteurs
-   et basculer entre « Transitions » et « Rivières » pour comparer les côtes,
-   les profondeurs et le relief. Le survol affiche l’identifiant du terrain
+   et basculer entre « Surface » et « Transitions » pour comparer les
+   déserts, les marais, les zones de boue et les variantes du sol. Le survol affiche l’identifiant du terrain
    de la vue. Les vues de hauteur utilisent l’identifiant primaire.
    « Carte » revient à la carte précédente et à son point de vue.
 
@@ -24,3 +24,7 @@ La vue Terrains montre la classification primaire. Transitions affiche
 les côtes, les profondeurs, les raccords rocheux et enneigés avant les
 familles de terrain, les objets, les ressources et les départs.
 La génération d’une carte jouable et l’export viendront dans des jalons suivants.
+
+La vue Surface ajoute les familles de terrain et les variantes Classique.
+Son aperçu applique la bordure finale en eau profonde. La génération de
+contenu retrouvera la bordure de travail avant cette normalisation.

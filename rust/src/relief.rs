@@ -1,4 +1,4 @@
-//! Continental Classique relief through structural terrain transitions, without mirror.
+//! Continental Classique relief and surface generation, without mirror.
 //! Arithmetic and traversal order follow the R4 native implementation.
 
 use std::{error::Error, fmt};
@@ -6,10 +6,13 @@ use std::{error::Error, fmt};
 mod classify;
 mod finish;
 mod rivers;
+mod surface;
+mod terrain_grid;
 mod transitions;
 
 pub use classify::ClassifiedTerrain;
 pub use rivers::RiverTerrain;
+pub use surface::SurfaceTerrain;
 pub use transitions::TransitionTerrain;
 
 const MAX_SIDE: usize = 768;
@@ -125,7 +128,27 @@ pub struct FinishedRelief {
     pub rng_state: [u16; 3],
 }
 
+pub struct TerrainStages {
+    pub primary: ClassifiedTerrain,
+    pub rivers: RiverTerrain,
+    pub transitions: TransitionTerrain,
+    pub surface: SurfaceTerrain,
+}
+
 impl FinishedRelief {
+    /// The surface is ready for content placement, with the working ocean edge.
+    pub fn terrain_stages(&self) -> Result<TerrainStages, ReliefError> {
+        let (primary, rivers) = self.route_rivers()?;
+        let transitions = rivers.transitions();
+        let surface = surface::apply(self, &rivers, &transitions);
+        Ok(TerrainStages {
+            primary,
+            rivers,
+            transitions,
+            surface,
+        })
+    }
+
     pub fn sculpted(&self) -> &[u8] {
         &self.sculpted
     }

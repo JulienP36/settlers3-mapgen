@@ -100,3 +100,16 @@ cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-transit
 La commande affiche les trois mots du PRNG. Le CSV
 `rust/tests/fixtures/classic-transitions.csv` vérifie les identifiants de terrain
 et le rendu RGB. Deux cas recoupent les témoins natifs après transitions.
+
+La vue **Surface** ajoute les familles désert, marais, boue et herbe sèche,
+puis les variantes ponctuelles d’herbe et de roche. Elle représente le terrain
+sans contenu avec la bordure extérieure en eau profonde.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-surface 384 42 surface
+```
+
+Le dossier contient les identifiants avant normalisation du bord
+(`before.bin`), puis le terrain, les hauteurs et le RGB de l’aperçu.
+Le placement du contenu utilise l’état antérieur dans l’ordre R4.
+La sortie texte donne trois mots du PRNG puis trois compteurs de variantes.

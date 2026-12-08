@@ -1,0 +1,230 @@
+//! Classic Continental terrain families and variants before native content.
+
+use super::{
+    terrain_grid::TerrainGrid, FinishedRelief, NativeRng16, RiverTerrain, TransitionTerrain,
+};
+use crate::preview::terrain_rgb;
+
+const GRASS: u8 = 0x10;
+const ROCK: u8 = 0x20;
+const WORK: u8 = 0xf0;
+const GRASS_BOUNDARY: u8 = 0xf3;
+
+pub struct SurfaceTerrain {
+    side: usize,
+    ids: Vec<u8>,
+    height: Vec<u8>,
+    pub rng_state: [u16; 3],
+    pub detail_hits: [usize; 3],
+}
+
+impl SurfaceTerrain {
+    pub fn ids(&self) -> &[u8] {
+        &self.ids
+    }
+
+    pub fn height(&self) -> &[u8] {
+        &self.height
+    }
+
+    pub fn rgb(&self) -> Vec<u8> {
+        terrain_rgb(&self.ids)
+    }
+
+    /// Called after content generation for the full terrain pipeline.
+    /// The terrain-only viewer also applies it to its display result.
+    pub fn normalize_ocean_edge(&mut self) {
+        let side = self.side;
+        for col in 0..side {
+            self.ids[col] = 7;
+            self.ids[(side - 1) * side + col] = 7;
+            self.height[col] = 0;
+            self.height[(side - 1) * side + col] = 0;
+        }
+        for row in 1..side - 1 {
+            self.ids[row * side] = 7;
+            self.ids[(row + 1) * side - 1] = 7;
+            self.height[row * side] = 0;
+            self.height[(row + 1) * side - 1] = 0;
+        }
+    }
+}
+
+struct Family {
+    target: u8,
+    /// (Brush coefficient, expansion passes), in draw order.
+    operations: &'static [(usize, usize)],
+    transition: Option<[u8; 2]>,
+}
+
+const FAMILIES: [Family; 4] = [
+    Family {
+        target: 0x40,
+        operations: &[(2, 5), (1, 6)],
+        transition: Some([0x14, 0x41]),
+    },
+    Family {
+        target: 0x50,
+        operations: &[(1, 2), (1, 2), (1, 1)],
+        transition: Some([0x15, 0x51]),
+    },
+    Family {
+        target: 0x90,
+        operations: &[(1, 3), (1, 3)],
+        transition: Some([0x17, 0x91]),
+    },
+    Family {
+        target: 0x18,
+        operations: &[(3, 2), (2, 2), (1, 3)],
+        transition: None,
+    },
+];
+
+pub(super) fn apply(
+    relief: &FinishedRelief,
+    rivers: &RiverTerrain,
+    transitions: &TransitionTerrain,
+) -> SurfaceTerrain {
+    let side = relief.initial.side();
+    let mut terrain = TerrainGrid {
+        side,
+        ids: transitions.ids().to_vec(),
+    };
+    let [a, b, c] = rivers.rng_state;
+    let mut rng = NativeRng16 { a, b, c };
+    for family in FAMILIES {
+        protect_grass_boundary(&mut terrain);
+        for &(coefficient, expansions) in family.operations {
+            brush(
+                &mut terrain,
+                rivers.variants(),
+                &mut rng,
+                GRASS,
+                family.target,
+                coefficient,
+            );
+            for _ in 0..expansions {
+                terrain.replace_touching(GRASS, family.target, WORK);
+                terrain.replace(WORK, family.target);
+            }
+        }
+        terrain.replace(GRASS_BOUNDARY, GRASS);
+        for chance in [80, 60, 40, 20] {
+            erode(&mut terrain, &mut rng, family.target, chance);
+        }
+        if let Some([outer, inner]) = family.transition {
+            terrain.replace_touching(family.target, GRASS, outer);
+            terrain.replace_touching(family.target, outer, inner);
+        }
+    }
+
+    let detail_hits = [(GRASS, 0x12), (GRASS, 0x13), (ROCK, 0x22)]
+        .map(|(from, to)| brush(&mut terrain, rivers.variants(), &mut rng, from, to, 2));
+
+    SurfaceTerrain {
+        side,
+        ids: terrain.ids,
+        height: relief.relaxed().to_vec(),
+        rng_state: [rng.a, rng.b, rng.c],
+        detail_hits,
+    }
+}
+
+fn protect_grass_boundary(terrain: &mut TerrainGrid) {
+    let side = terrain.side;
+    for row in 1..side - 1 {
+        for i in row * side + 1..(row + 1) * side - 1 {
+            if terrain.ids[i] == GRASS
+                && terrain
+                    .neighbours(i)
+                    .iter()
+                    .any(|&j| !matches!(terrain.ids[j], GRASS | GRASS_BOUNDARY))
+            {
+                terrain.ids[i] = GRASS_BOUNDARY;
+            }
+        }
+    }
+}
+
+fn erode(terrain: &mut TerrainGrid, rng: &mut NativeRng16, target: u8, chance: u16) {
+    let side = terrain.side;
+    // The R4 visits candidates in row-major order. Working IDs never
+    // become grass until the pass has consumed all of its draws.
+    for row in 1..side - 1 {
+        for i in row * side + 1..(row + 1) * side - 1 {
+            if terrain.ids[i] == target
+                && terrain
+                    .neighbours(i)
+                    .iter()
+                    .any(|&j| terrain.ids[j] == GRASS)
+                && rng.scaled(100) < chance
+            {
+                terrain.ids[i] = WORK;
+            }
+        }
+    }
+    terrain.replace(WORK, GRASS);
+}
+
+fn brush(
+    terrain: &mut TerrainGrid,
+    variants: &[u8],
+    rng: &mut NativeRng16,
+    source: u8,
+    target: u8,
+    coefficient: usize,
+) -> usize {
+    let side = terrain.side;
+    let n64 = (side + (side & 0x3f)) / 64;
+    let mut hits = 0;
+    for _ in 0..n64 * n64 * coefficient / 8 {
+        let center_row = i32::from(rng.scaled(side as u16));
+        let center_col = i32::from(rng.scaled(side as u16));
+        for _ in 0..8 {
+            let row = center_row + i32::from(rng.next() & 0x1f) - 0x10;
+            let col = center_col + i32::from(rng.next() & 0x1f) - 0x10;
+            let interior = 1..side as i32 - 1;
+            if !interior.contains(&row) || !interior.contains(&col) {
+                continue;
+            }
+            let i = row as usize * side + col as usize;
+            if variants[i] == 0
+                && terrain.ids[i] == source
+                && terrain
+                    .neighbours(i)
+                    .iter()
+                    .all(|&j| terrain.ids[j] == source)
+            {
+                terrain.ids[i] = target;
+                hits += 1;
+            }
+        }
+    }
+    hits
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn final_edge_changes_only_the_perimeter_without_advancing_rng() {
+        let mut surface = SurfaceTerrain {
+            side: 4,
+            ids: vec![GRASS; 16],
+            height: vec![13; 16],
+            rng_state: [3, 5, 7],
+            detail_hits: [0; 3],
+        };
+        surface.normalize_ocean_edge();
+        assert_eq!(
+            surface.ids(),
+            &[7, 7, 7, 7, 7, GRASS, GRASS, 7, 7, GRASS, GRASS, 7, 7, 7, 7, 7]
+        );
+        assert_eq!(
+            surface.height(),
+            &[0, 0, 0, 0, 0, 13, 13, 0, 0, 13, 13, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(surface.rng_state, [3, 5, 7]);
+    }
+}

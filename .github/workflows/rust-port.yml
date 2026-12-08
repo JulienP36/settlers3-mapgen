@@ -125,6 +125,22 @@ jobs:
             if ((Get-FileHash $rgb).Hash -ne $case.rgb) { throw 'Transition RGB mismatch' }
             Write-Host "Structural transitions match R4 for $($case.side) / $($case.seed)"
           }
+      - name: Compare terrain families and ocean edge with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'classique-surface'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/classic-surface.csv')) {
+            $result = & $inspector --relief-surface $case.side $case.seed $output
+            if ($LASTEXITCODE -ne 0) { throw "Surface failed for $($case.side) / $($case.seed)" }
+            if ($result -cne $case.state) { throw 'Surface PRNG or variant counters differ' }
+            foreach ($field in @('before', 'terrain', 'height', 'rgb')) {
+              $path = Join-Path $output "$field.bin"
+              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Surface $field mismatch" }
+            }
+            Write-Host "Terrain families and ocean edge match R4 for $($case.side) / $($case.seed)"
+          }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -141,6 +157,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Transitions-Classique-Windows-x64
+          name: Settlers3MapGen-Rust-Surface-Classique-Windows-x64
           path: windows-preview/
           if-no-files-found: error

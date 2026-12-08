@@ -2,9 +2,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
-use mapgen_edm::relief::{
-    ClassicRelief, ClassifiedTerrain, FinishedRelief, ReliefError, RiverTerrain, TransitionTerrain,
-};
+use mapgen_edm::relief::{ClassicRelief, FinishedRelief, ReliefError, TerrainStages};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReliefStage {
@@ -15,10 +13,11 @@ pub enum ReliefStage {
     Terrain,
     Rivers,
     Transitions,
+    Surface,
 }
 
 impl ReliefStage {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Raw,
         Self::Normalized,
         Self::Sculpted,
@@ -26,6 +25,7 @@ impl ReliefStage {
         Self::Terrain,
         Self::Rivers,
         Self::Transitions,
+        Self::Surface,
     ];
 
     pub fn label(self) -> &'static str {
@@ -37,6 +37,7 @@ impl ReliefStage {
             Self::Terrain => "Terrains",
             Self::Rivers => "Rivières",
             Self::Transitions => "Transitions",
+            Self::Surface => "Surface",
         }
     }
 
@@ -48,24 +49,23 @@ impl ReliefStage {
             Self::Normalized => ColorImage::from_gray(dimensions, grid.initial.normalized()),
             Self::Sculpted => ColorImage::from_gray(dimensions, grid.sculpted()),
             Self::Relaxed => ColorImage::from_gray(dimensions, grid.relaxed()),
-            Self::Terrain => ColorImage::from_rgb(dimensions, &data.terrain.rgb()),
-            Self::Rivers => ColorImage::from_rgb(dimensions, &data.rivers.rgb()),
-            Self::Transitions => ColorImage::from_rgb(dimensions, &data.transitions.rgb()),
+            Self::Terrain => ColorImage::from_rgb(dimensions, &data.terrain.primary.rgb()),
+            Self::Rivers => ColorImage::from_rgb(dimensions, &data.terrain.rivers.rgb()),
+            Self::Transitions => ColorImage::from_rgb(dimensions, &data.terrain.transitions.rgb()),
+            Self::Surface => ColorImage::from_rgb(dimensions, &data.terrain.surface.rgb()),
         }
     }
 }
 
 struct ReliefGrids {
     grid: FinishedRelief,
-    terrain: ClassifiedTerrain,
-    rivers: RiverTerrain,
-    transitions: TransitionTerrain,
+    terrain: TerrainStages,
 }
 
 pub struct ReliefPreview {
     pub seed: u32,
     data: ReliefGrids,
-    textures: [TextureHandle; 7],
+    textures: [TextureHandle; 8],
 }
 
 impl ReliefPreview {
@@ -86,9 +86,10 @@ impl ReliefPreview {
 
     pub fn terrain_at(&self, stage: ReliefStage, index: usize) -> u8 {
         match stage {
-            ReliefStage::Rivers => self.data.rivers.ids()[index],
-            ReliefStage::Transitions => self.data.transitions.ids()[index],
-            _ => self.data.terrain.ids()[index],
+            ReliefStage::Rivers => self.data.terrain.rivers.ids()[index],
+            ReliefStage::Transitions => self.data.terrain.transitions.ids()[index],
+            ReliefStage::Surface => self.data.terrain.surface.ids()[index],
+            _ => self.data.terrain.primary.ids()[index],
         }
     }
 
@@ -119,7 +120,7 @@ impl Default for ReliefView {
             pending: None,
             error: None,
             preview: None,
-            stage: ReliefStage::Transitions,
+            stage: ReliefStage::Surface,
         }
     }
 }
@@ -127,7 +128,7 @@ impl Default for ReliefView {
 impl ReliefView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         ui.heading("Relief Classique");
-        ui.label("Du relief brut aux côtes et profondeurs.");
+        ui.label("Du relief brut à la surface avant contenu.");
         ui.separator();
         let working = self.pending.is_some();
         ui.add_enabled_ui(!working, |ui| {
@@ -190,14 +191,9 @@ impl ReliefView {
         self.error = None;
         match thread::Builder::new().name("relief".into()).spawn(move || {
             let result = ClassicRelief::generate_finished(side, seed).and_then(|grid| {
-                let (terrain, rivers) = grid.route_rivers()?;
-                let transitions = rivers.transitions();
-                Ok(ReliefGrids {
-                    grid,
-                    terrain,
-                    rivers,
-                    transitions,
-                })
+                let mut terrain = grid.terrain_stages()?;
+                terrain.surface.normalize_ocean_edge();
+                Ok(ReliefGrids { grid, terrain })
             });
             let _ = sender.send(result);
             ctx.request_repaint();

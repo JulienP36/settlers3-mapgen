@@ -11,7 +11,7 @@ use mapgen_edm::{
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -105,6 +105,28 @@ fn run() -> Result<(), Box<dyn Error>> {
         fs::write(rgb_path, linked.rgb())?;
         let [a, b, c] = rivers.rng_state;
         println!("{a} {b} {c}");
+        return Ok(());
+    }
+
+    if input == "--relief-surface" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let mut surface = ClassicRelief::generate_finished(side, seed)?
+            .terrain_stages()?
+            .surface;
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("before.bin"), surface.ids())?;
+        surface.normalize_ocean_edge();
+        fs::write(directory.join("terrain.bin"), surface.ids())?;
+        fs::write(directory.join("height.bin"), surface.height())?;
+        fs::write(directory.join("rgb.bin"), surface.rgb())?;
+        let [a, b, c] = surface.rng_state;
+        let [grass_a, grass_b, rock] = surface.detail_hits;
+        println!("{a} {b} {c} {grass_a} {grass_b} {rock}");
         return Ok(());
     }
 
