@@ -2,6 +2,7 @@
 
 mod camera;
 mod custom;
+mod relief_view;
 
 use std::fs;
 
@@ -13,6 +14,7 @@ use mapgen_edm::Map;
 
 use camera::{Camera, Projection};
 use custom::Custom;
+use relief_view::ReliefView;
 
 const REFERENCE: &[u8] =
     include_bytes!("../../../tests/fixtures/imported_goods_r49/1-768-Echappee.edm");
@@ -58,24 +60,6 @@ impl MapImage {
         Ok(Self { name, map, texture })
     }
 
-    fn draw(&self, painter: &egui::Painter, rect: Rect, camera: &Camera, projection: Projection) {
-        let side = self.map.side() as f32;
-        let mut mesh = Mesh::with_texture(self.texture.id());
-        let corners = [
-            (Pos2::ZERO, pos2(0., 0.)),
-            (pos2(side, 0.), pos2(1., 0.)),
-            (pos2(side, side), pos2(1., 1.)),
-            (pos2(0., side), pos2(0., 1.)),
-        ];
-        mesh.vertices.extend(corners.map(|(point, uv)| Vertex {
-            pos: camera.screen(point, rect, projection),
-            uv,
-            color: Color32::WHITE,
-        }));
-        mesh.indices.extend([0, 1, 2, 0, 2, 3]);
-        painter.add(egui::Shape::mesh(mesh));
-    }
-
     fn draw_starts(
         &self,
         painter: &egui::Painter,
@@ -106,10 +90,38 @@ impl MapImage {
     }
 }
 
+fn draw_raster(
+    painter: &egui::Painter,
+    rect: Rect,
+    camera: &Camera,
+    projection: Projection,
+    side: usize,
+    texture: &TextureHandle,
+) {
+    let side = side as f32;
+    let mut mesh = Mesh::with_texture(texture.id());
+    let corners = [
+        (Pos2::ZERO, pos2(0., 0.)),
+        (pos2(side, 0.), pos2(1., 0.)),
+        (pos2(side, side), pos2(1., 1.)),
+        (pos2(0., side), pos2(0., 1.)),
+    ];
+    mesh.vertices.extend(corners.map(|(point, uv)| Vertex {
+        pos: camera.screen(point, rect, projection),
+        uv,
+        color: Color32::WHITE,
+    }));
+    mesh.indices.extend([0, 1, 2, 0, 2, 3]);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 struct Viewer {
     image: MapImage,
     custom: Custom,
     camera: Option<Camera>,
+    relief_camera: Option<Camera>,
+    relief: ReliefView,
+    show_relief: bool,
     projection: Projection,
     show_starts: bool,
     show_custom: bool,
@@ -122,6 +134,9 @@ impl Viewer {
             image: MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned())?,
             custom: Custom::default(),
             camera: None,
+            relief_camera: None,
+            relief: ReliefView::default(),
+            show_relief: false,
             projection: Projection::Oblique,
             show_starts: true,
             show_custom: true,
@@ -133,6 +148,7 @@ impl Viewer {
         match result {
             Ok(image) => {
                 self.image = image;
+                self.show_relief = false;
                 self.error = None;
             }
             Err(error) => self.error = Some(error),
@@ -172,25 +188,35 @@ impl Viewer {
             ui.horizontal_wrapped(|ui| {
                 ui.heading("Settlers III MapGen");
                 ui.separator();
-                ui.label(RichText::new(&self.image.name).strong());
-                ui.weak(format!(
-                    "{} × {}  ·  {} départs",
-                    self.image.map.side(),
-                    self.image.map.side(),
-                    self.image.map.starts().len()
-                ));
-                if self.image.name != REFERENCE_NAME && ui.button("Carte de référence").clicked()
-                {
-                    self.replace(MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned()));
+                if self.show_relief {
+                    ui.label(RichText::new("Aperçu du relief").strong());
+                } else {
+                    ui.label(RichText::new(&self.image.name).strong());
+                    ui.weak(format!(
+                        "{} × {}  ·  {} départs",
+                        self.image.map.side(),
+                        self.image.map.side(),
+                        self.image.map.starts().len()
+                    ));
+                    if self.image.name != REFERENCE_NAME
+                        && ui.button("Carte de référence").clicked()
+                    {
+                        self.replace(MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned()));
+                    }
                 }
             });
             ui.horizontal_wrapped(|ui| {
                 ui.selectable_value(&mut self.projection, Projection::Square, "Carré");
                 ui.selectable_value(&mut self.projection, Projection::Oblique, "Oblique");
                 ui.separator();
-                ui.checkbox(&mut self.show_starts, "Départs");
-                ui.toggle_value(&mut self.show_custom, "Custom");
-                ui.weak("Déposer un fichier .EDM ou .MAP");
+                ui.selectable_value(&mut self.show_relief, false, "Carte");
+                ui.selectable_value(&mut self.show_relief, true, "Relief");
+                if !self.show_relief {
+                    ui.separator();
+                    ui.checkbox(&mut self.show_starts, "Départs");
+                    ui.toggle_value(&mut self.show_custom, "Custom");
+                    ui.weak("Déposer un fichier .EDM ou .MAP");
+                }
             });
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -200,6 +226,21 @@ impl Viewer {
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui) {
+        let (side, texture, camera) = if self.show_relief {
+            let Some(preview) = &self.relief.preview else {
+                ui.centered_and_justified(|ui| {
+                    ui.label("Calcule un relief pour afficher les hauteurs.");
+                });
+                return;
+            };
+            (
+                preview.grid.side(),
+                preview.texture(self.relief.normalized),
+                &mut self.relief_camera,
+            )
+        } else {
+            (self.image.map.side(), &self.image.texture, &mut self.camera)
+        };
         let mut zoom = 1.0;
         let mut fit = false;
         ui.horizontal(|ui| {
@@ -210,7 +251,7 @@ impl Viewer {
                 zoom = 1.25;
             }
             fit = ui.button("Ajuster").clicked();
-            if let Some(camera) = &self.camera {
+            if let Some(camera) = camera.as_ref() {
                 ui.monospace(format!("{:.0} %", 100.0 * camera.scale));
             }
             ui.separator();
@@ -223,11 +264,8 @@ impl Viewer {
         );
         let (response, painter) = ui.allocate_painter(canvas_size, Sense::drag());
         let rect = response.rect;
-        let side = self.image.map.side();
         let projection = self.projection;
-        let camera = self
-            .camera
-            .get_or_insert_with(|| Camera::fit(rect, side, projection));
+        let camera = camera.get_or_insert_with(|| Camera::fit(rect, side, projection));
         if fit {
             *camera = Camera::fit(rect, side, projection);
         } else if zoom != 1.0 {
@@ -250,8 +288,8 @@ impl Viewer {
         }
 
         painter.rect_filled(rect, 5.0, ui.visuals().extreme_bg_color);
-        self.image.draw(&painter, rect, camera, projection);
-        if self.show_starts {
+        draw_raster(&painter, rect, camera, projection, side, texture);
+        if self.show_starts && !self.show_relief {
             self.image.draw_starts(&painter, rect, camera, projection);
         }
 
@@ -274,7 +312,19 @@ impl Viewer {
                     Stroke::new(1.0, Color32::WHITE),
                 ));
             }
-            if let Some([height, ground, object, claim, access, resource]) =
+            if self.show_relief {
+                if let Some(preview) = &self.relief.preview {
+                    let index = y * side + x;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong(format!("Case {x}, {y}"));
+                        ui.monospace(format!(
+                            "Brut {}   Normalisé {}",
+                            preview.grid.raw()[index],
+                            preview.grid.normalized()[index]
+                        ));
+                    });
+                }
+            } else if let Some([height, ground, object, claim, access, resource]) =
                 self.image.map.cell(x, y)
             {
                 ui.horizontal_wrapped(|ui| {
@@ -296,8 +346,17 @@ impl Viewer {
 impl eframe::App for Viewer {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.handle_drop(ctx);
+        if self.relief.poll(ctx) {
+            self.relief_camera = None;
+        }
         self.toolbar(ctx);
-        if self.show_custom {
+        if self.show_relief {
+            egui::SidePanel::right("relief panel")
+                .resizable(true)
+                .default_width(345.0)
+                .width_range(302.0..=470.0)
+                .show(ctx, |ui| self.relief.show(ui));
+        } else if self.show_custom {
             egui::SidePanel::right("custom panel")
                 .resizable(true)
                 .default_width(345.0)

@@ -1,6 +1,7 @@
 //! Read-only EDM/MAP grid, player starts and static preview.
 
 mod preview;
+pub mod relief;
 
 use std::fmt;
 

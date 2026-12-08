@@ -1,0 +1,184 @@
+//! Continental Classique relief before sculpture, relaxation and terrain classification.
+//! Arithmetic and traversal order follow the R4 native implementation.
+
+use std::{error::Error, fmt};
+
+const MAX_SIDE: usize = 768;
+const COARSE_STEP: usize = 64;
+const SCALES: [usize; 6] = [32, 16, 8, 4, 2, 1];
+
+#[derive(Debug)]
+pub struct InvalidSide;
+
+impl fmt::Display for InvalidSide {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(out, "La taille doit être un multiple de 64 entre 64 et 768")
+    }
+}
+
+impl Error for InvalidSide {}
+
+#[derive(Debug)]
+pub struct ClassicRelief {
+    side: usize,
+    raw: Vec<u8>,
+    normalized: Vec<u8>,
+}
+
+impl ClassicRelief {
+    pub fn generate(side: usize, seed: u32) -> Result<Self, InvalidSide> {
+        if side == 0 || side > MAX_SIDE || side % COARSE_STEP != 0 {
+            return Err(InvalidSide);
+        }
+
+        let mut rng = NativeRng16::new(seed);
+        let mut raw = vec![0; side * side];
+        seed_coarse(&mut raw, side, &mut rng);
+        for scale in SCALES {
+            refine(&mut raw, side, scale, &mut rng);
+        }
+        let normalized = raw.iter().map(|value| value.saturating_sub(30)).collect();
+        Ok(Self {
+            side,
+            raw,
+            normalized,
+        })
+    }
+
+    pub fn side(&self) -> usize {
+        self.side
+    }
+
+    pub fn raw(&self) -> &[u8] {
+        &self.raw
+    }
+
+    pub fn normalized(&self) -> &[u8] {
+        &self.normalized
+    }
+}
+
+struct NativeRng16 {
+    a: u16,
+    b: u16,
+    c: u16,
+}
+
+impl NativeRng16 {
+    fn new(seed: u32) -> Self {
+        let a = seed as u16;
+        Self {
+            a,
+            b: a.wrapping_add(1000),
+            c: a.wrapping_add(2000),
+        }
+    }
+
+    fn scaled(&mut self, span: u16) -> u16 {
+        let sum_ab = self.a.wrapping_add(self.b);
+        let sum_bc = self.b.wrapping_add(self.c);
+        self.a = sum_ab ^ self.c;
+        self.b = (self.b ^ sum_bc).rotate_right(1);
+        self.c = sum_bc.rotate_right(1);
+        ((u32::from(self.a) * u32::from(span)) >> 16) as u16
+    }
+}
+
+fn seed_coarse(field: &mut [u8], side: usize, rng: &mut NativeRng16) {
+    // The column-major traversal is part of the RNG contract. The grid
+    // itself stays row-major, as in the other native map fields.
+    for col in (COARSE_STEP..side).step_by(COARSE_STEP) {
+        for row in (COARSE_STEP..side).step_by(COARSE_STEP) {
+            let from_border = row.min(col).min(side - row).min(side - col);
+            let (span, low) = if from_border <= 64 {
+                (120, 0)
+            } else if from_border <= 128 {
+                (250, 0)
+            } else {
+                (200, 50)
+            };
+            field[row * side + col] = (low + rng.scaled(span)) as u8;
+        }
+    }
+}
+
+fn midpoint(first: u8, second: u8, delta: u16, forced_zero: bool, rng: &mut NativeRng16) -> u8 {
+    // A forced zero still consumes its draw, including on the map border.
+    if forced_zero {
+        return rng.scaled(0) as u8;
+    }
+    let middle = (u16::from(first) + u16::from(second)) >> 1;
+    let low = middle.saturating_sub(delta);
+    let high = (middle + delta).min(255);
+    (low + rng.scaled(high - low)) as u8
+}
+
+fn refine(field: &mut [u8], side: usize, scale: usize, rng: &mut NativeRng16) {
+    let step = scale * 2;
+    let last = side - 1;
+    let delta = (110 * scale as u16) >> 6;
+    for col in (0..side).step_by(step) {
+        let end_col = (col + step).min(last);
+        let touches_column_edge = col == 0 || end_col == last;
+        for row in (0..side).step_by(step) {
+            let end_row = (row + step).min(last);
+            let touches_row_edge = row == 0 || end_row == last;
+            let top_left = field[row * side + col];
+
+            field[(row + scale) * side + col] = midpoint(
+                top_left,
+                field[end_row * side + col],
+                delta,
+                col == 0 || (scale <= 16 && touches_row_edge),
+                rng,
+            );
+            field[row * side + col + scale] = midpoint(
+                top_left,
+                field[row * side + end_col],
+                delta,
+                row == 0 || (scale <= 16 && touches_column_edge),
+                rng,
+            );
+            field[(row + scale) * side + col + scale] = midpoint(
+                top_left,
+                field[end_row * side + end_col],
+                delta,
+                scale <= 16 && (touches_row_edge || touches_column_edge),
+                rng,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_rng_matches_r4_at_every_relief_scale() {
+        let side = 768;
+        let mut field = vec![0; side * side];
+        let mut rng = NativeRng16::new(2026101010);
+        seed_coarse(&mut field, side, &mut rng);
+        assert_eq!((rng.a, rng.b, rng.c), (13170, 54997, 24994));
+        let expected = [
+            (6804, 13538, 46302),
+            (49639, 18706, 40102),
+            (11222, 32657, 51643),
+            (62972, 19513, 33849),
+            (15966, 44882, 30485),
+            (52922, 39309, 38167),
+        ];
+        for (scale, reference) in SCALES.into_iter().zip(expected) {
+            refine(&mut field, side, scale, &mut rng);
+            assert_eq!((rng.a, rng.b, rng.c), reference, "scale {scale}");
+        }
+    }
+
+    #[test]
+    fn refuses_sizes_outside_native_geometry() {
+        for side in [0, 1, 63, 65, 769, 832, usize::MAX] {
+            assert!(ClassicRelief::generate(side, 0).is_err(), "side {side}");
+        }
+    }
+}

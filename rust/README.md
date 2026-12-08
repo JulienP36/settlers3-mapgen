@@ -18,9 +18,6 @@ par case), tous deux dans l’ordre des lignes. Le workflow Windows compare leur
 empreintes à celles de la R4 pour l’EDM 768 et le MAP 640. Les tests Cargo
 vérifient également les départs et les bords du format.
 
-La prochaine étape est l’affichage interactif avec zoom, déplacement et
-inspection des cases.
-
 ## Premier écran
 
 ```sh
@@ -35,3 +32,19 @@ l’interface. Ces réglages restent locaux à la session.
 
 Le workflow de `rust-port` produit le ZIP d’essai Windows x64 avec
 l’exécutable et la fiche d’essai. Échappée 768 est intégrée à l’exécutable.
+
+## Première étape du moteur Classique
+
+L’onglet **Relief** expose le bloc natif des hauteurs, avant sculpture et
+relaxation. Chaque calcul produit le champ brut puis le champ normalisé.
+Le calcul s’effectue hors du fil de l’interface et le mode Carte conserve
+sa position quand on revient de l’aperçu.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief 768 2026101010 raw.bin normalized.bin
+```
+
+Les deux sorties contiennent un octet par case, ligne par ligne. Le workflow
+compare les empreintes des deux champs sur cinq cas calculés par la R4.
+Le test du PRNG vérifie aussi son état après le semis grossier et chacun
+des six raffinements.

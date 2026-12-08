@@ -4,15 +4,39 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use mapgen_edm::Map;
+use mapgen_edm::{relief::ClassicRelief, Map};
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
     let input = args.next().ok_or(USAGE)?;
     if input == "--help" || input == "-h" {
         println!("{USAGE}");
+        return Ok(());
+    }
+
+    if input == "--relief" {
+        let side = args
+            .next()
+            .ok_or(USAGE)?
+            .into_string()
+            .map_err(|_| USAGE)?
+            .parse()?;
+        let seed = args
+            .next()
+            .ok_or(USAGE)?
+            .into_string()
+            .map_err(|_| USAGE)?
+            .parse()?;
+        let raw_path = args.next().ok_or(USAGE)?;
+        let normalized_path = args.next().ok_or(USAGE)?;
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let relief = ClassicRelief::generate(side, seed)?;
+        fs::write(raw_path, relief.raw())?;
+        fs::write(normalized_path, relief.normalized())?;
         return Ok(());
     }
 

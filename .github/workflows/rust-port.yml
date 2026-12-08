@@ -39,6 +39,27 @@ jobs:
           Assert-Parity 'tests/fixtures/imported_goods_r49/1-768-Echappee.edm' '5e2f04ee1ad90b2cf09da630edd0af00e8c448f367a24f4e1164c28b43e2c216' '70cffb09b24e1782d94f548457d8b0405b6c272632752ae13618d8c5568a9d04'
           Assert-Parity 'tests/fixtures/imported_map_r50/Wokkel.map' 'a70b9d09f250c9c02210820bc367354356ccb48d167ee6ccf41b74951e421c0f' 'bb7907719d95888f6575a0742da6e0b438baf8956ec1cc162420d9c0831b2d89'
 
+      - name: Compare Classique relief with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $raw = Join-Path $env:RUNNER_TEMP 'classique-raw.bin'
+          $normalized = Join-Path $env:RUNNER_TEMP 'classique-normalized.bin'
+
+          function Assert-Relief($side, $seed, $rawHash, $normalizedHash) {
+            & $inspector --relief $side $seed $raw $normalized
+            if ($LASTEXITCODE -ne 0) { throw "Relief failed for $side / $seed" }
+            if ((Get-FileHash $raw).Hash -ne $rawHash) { throw "Raw relief mismatch for $side / $seed" }
+            if ((Get-FileHash $normalized).Hash -ne $normalizedHash) { throw "Normalized relief mismatch for $side / $seed" }
+            Write-Host "Both relief fields match R4 for $side / $seed"
+          }
+
+          Assert-Relief 64 0 'a1fab40c31e438027e60a689bcee92d87416ebb7ebe669f08d3bf82a2fba902f' 'ad7facb2586fc6e966c004d7d1d16b024f5805ff7cb47c7a85dabd8b48892ca7'
+          Assert-Relief 256 1 '7c50508c7d8f2cb1b2e20a7a0a5426de8e89ace0222101e796ac596988988a54' 'e7395192676bdc36134471d257865f3a7a9ac678502fbcb4ebeddde584a36ab3'
+          Assert-Relief 512 2026100817 '605b2c908f181ff3eab3e705ef107c1592ba849e8da14db08caa0d3369425ce1' 'b8fd3d4133e7c14c2ae6fa2e83700469c6259fb552d7841e48e11ba08b5a5f7d'
+          Assert-Relief 768 2026101010 'ffa457e916d3a3ab050ef66eb0e531ff16b78400f118f82e1487cd7031227d11' 'c362ed48ea72f7b48e9ba1bd8a8c01cd29bdcf2a8051efd778e6aeed6d8f6c1b'
+          Assert-Relief 768 4294967295 'c96bc9dc6da34d3c596514f7d9a9ee1a744522a5a716acf51a5439d87aa341dd' '332a630f430774e1b574e434aa53e848b255a91cd5e53a8a91daf66ef4ec99c2'
       - name: Test viewer navigation geometry
         run: cargo test --locked --manifest-path rust/viewer/Cargo.toml
       - name: Build Windows x64 viewer
@@ -53,6 +74,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Windows-x64
+          name: Settlers3MapGen-Rust-Relief-Windows-x64
           path: windows-preview/
           if-no-files-found: error

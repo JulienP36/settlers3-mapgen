@@ -12,5 +12,11 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
 4. Si souhaité, déposer un fichier .EDM ou .MAP sur la fenêtre.
    Le point de vue reste en place. « Ajuster » recadre la nouvelle carte.
 
-Les réglages Custom restent en mémoire pendant l’essai. L’application
-affiche des cartes existantes. La génération n’est pas encore portée.
+5. Cliquer sur « Relief », conserver la taille 768 et la graine proposée,
+   puis cliquer sur « Calculer le relief ». Survoler le champ de hauteurs
+   et basculer entre « Brut » et « Normalisé ». Changer la graine et recalculer.
+   « Carte » revient à la carte précédente et à son point de vue.
+
+Les réglages Custom restent en mémoire pendant l’essai.
+Le relief couvre les hauteurs avant sculpture, relaxation et terrains.
+La génération d’une carte jouable et l’export viendront dans des jalons suivants.
