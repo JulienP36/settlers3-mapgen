@@ -234,8 +234,8 @@ impl Viewer {
                 return;
             };
             (
-                preview.grid.side(),
-                preview.texture(self.relief.normalized),
+                preview.grid.initial.side(),
+                preview.texture(self.relief.stage),
                 &mut self.relief_camera,
             )
         } else {
@@ -318,9 +318,11 @@ impl Viewer {
                     ui.horizontal_wrapped(|ui| {
                         ui.strong(format!("Case {x}, {y}"));
                         ui.monospace(format!(
-                            "Brut {}   Normalisé {}",
-                            preview.grid.raw()[index],
-                            preview.grid.normalized()[index]
+                            "Brut {}   Normalisé {}   Sculpté {}   Relaxé {}",
+                            preview.grid.initial.raw()[index],
+                            preview.grid.initial.normalized()[index],
+                            preview.grid.sculpted()[index],
+                            preview.grid.relaxed()[index]
                         ));
                     });
                 }

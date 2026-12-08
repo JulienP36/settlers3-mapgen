@@ -1,7 +1,9 @@
-//! Continental Classique relief before sculpture, relaxation and terrain classification.
+//! Continental Classique relief before terrain classification, without mirror.
 //! Arithmetic and traversal order follow the R4 native implementation.
 
 use std::{error::Error, fmt};
+
+mod finish;
 
 const MAX_SIDE: usize = 768;
 const COARSE_STEP: usize = 64;
@@ -27,6 +29,15 @@ pub struct ClassicRelief {
 
 impl ClassicRelief {
     pub fn generate(side: usize, seed: u32) -> Result<Self, InvalidSide> {
+        Self::generate_initial(side, seed).map(|(relief, _)| relief)
+    }
+
+    pub fn generate_finished(side: usize, seed: u32) -> Result<FinishedRelief, ReliefError> {
+        let (relief, rng) = Self::generate_initial(side, seed).map_err(ReliefError::InvalidSide)?;
+        finish::finish(relief, rng)
+    }
+
+    fn generate_initial(side: usize, seed: u32) -> Result<(Self, NativeRng16), InvalidSide> {
         if side == 0 || side > MAX_SIDE || side % COARSE_STEP != 0 {
             return Err(InvalidSide);
         }
@@ -38,11 +49,14 @@ impl ClassicRelief {
             refine(&mut raw, side, scale, &mut rng);
         }
         let normalized = raw.iter().map(|value| value.saturating_sub(30)).collect();
-        Ok(Self {
-            side,
-            raw,
-            normalized,
-        })
+        Ok((
+            Self {
+                side,
+                raw,
+                normalized,
+            },
+            rng,
+        ))
     }
 
     pub fn side(&self) -> usize {
@@ -55,6 +69,57 @@ impl ClassicRelief {
 
     pub fn normalized(&self) -> &[u8] {
         &self.normalized
+    }
+}
+
+#[derive(Debug)]
+pub enum ReliefError {
+    InvalidSide(InvalidSide),
+    SculptureLimit,
+    RelaxationLimit { side: usize },
+}
+
+impl fmt::Display for ReliefError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidSide(error) => error.fmt(out),
+            Self::SculptureLimit => {
+                write!(out, "La sculpture native dépasse sa limite de parcours")
+            }
+            Self::RelaxationLimit { side } => {
+                write!(
+                    out,
+                    "La relaxation native ne converge pas pour {side} × {side}"
+                )
+            }
+        }
+    }
+}
+
+impl Error for ReliefError {}
+
+#[derive(Debug)]
+pub struct FinishedRelief {
+    pub initial: ClassicRelief,
+    sculpted: Vec<u8>,
+    relaxed: Vec<u8>,
+    terrain: Vec<u8>,
+    pub passes: usize,
+    pub rng_state: [u16; 3],
+}
+
+impl FinishedRelief {
+    pub fn sculpted(&self) -> &[u8] {
+        &self.sculpted
+    }
+
+    pub fn relaxed(&self) -> &[u8] {
+        &self.relaxed
+    }
+
+    /// Temporary terrain before classification.
+    pub fn terrain(&self) -> &[u8] {
+        &self.terrain
     }
 }
 
@@ -75,12 +140,16 @@ impl NativeRng16 {
     }
 
     fn scaled(&mut self, span: u16) -> u16 {
+        ((u32::from(self.next()) * u32::from(span)) >> 16) as u16
+    }
+
+    fn next(&mut self) -> u16 {
         let sum_ab = self.a.wrapping_add(self.b);
         let sum_bc = self.b.wrapping_add(self.c);
         self.a = sum_ab ^ self.c;
         self.b = (self.b ^ sum_bc).rotate_right(1);
         self.c = sum_bc.rotate_right(1);
-        ((u32::from(self.a) * u32::from(span)) >> 16) as u16
+        self.a
     }
 }
 

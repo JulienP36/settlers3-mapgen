@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use mapgen_edm::{relief::ClassicRelief, Map};
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -37,6 +37,34 @@ fn run() -> Result<(), Box<dyn Error>> {
         let relief = ClassicRelief::generate(side, seed)?;
         fs::write(raw_path, relief.raw())?;
         fs::write(normalized_path, relief.normalized())?;
+        return Ok(());
+    }
+
+    if input == "--relief-finish" {
+        let side = args
+            .next()
+            .ok_or(USAGE)?
+            .into_string()
+            .map_err(|_| USAGE)?
+            .parse()?;
+        let seed = args
+            .next()
+            .ok_or(USAGE)?
+            .into_string()
+            .map_err(|_| USAGE)?
+            .parse()?;
+        let sculpted_path = args.next().ok_or(USAGE)?;
+        let relaxed_path = args.next().ok_or(USAGE)?;
+        let terrain_path = args.next().ok_or(USAGE)?;
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let relief = ClassicRelief::generate_finished(side, seed)?;
+        fs::write(sculpted_path, relief.sculpted())?;
+        fs::write(relaxed_path, relief.relaxed())?;
+        fs::write(terrain_path, relief.terrain())?;
+        let [a, b, c] = relief.rng_state;
+        println!("{} {a} {b} {c}", relief.passes);
         return Ok(());
     }
 

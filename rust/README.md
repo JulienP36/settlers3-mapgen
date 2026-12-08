@@ -35,8 +35,8 @@ l’exécutable et la fiche d’essai. Échappée 768 est intégrée à l’exé
 
 ## Première étape du moteur Classique
 
-L’onglet **Relief** expose le bloc natif des hauteurs, avant sculpture et
-relaxation. Chaque calcul produit le champ brut puis le champ normalisé.
+L’onglet **Relief** expose les quatre grilles de hauteur du relief Classique
+sans miroir, du champ brut au champ relaxé.
 Le calcul s’effectue hors du fil de l’interface et le mode Carte conserve
 sa position quand on revient de l’aperçu.
 
@@ -48,3 +48,15 @@ Les deux sorties contiennent un octet par case, ligne par ligne. Le workflow
 compare les empreintes des deux champs sur cinq cas calculés par la R4.
 Le test du PRNG vérifie aussi son état après le semis grossier et chacun
 des six raffinements.
+
+Pour qualifier la sculpture et la relaxation et retrouver le terrain temporaire.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-finish 384 42 sculpted.bin relaxed.bin terrain.bin
+```
+
+La commande affiche le nombre de passes et les trois mots du PRNG. Chaque
+fichier contient un octet par case en lignes. Les références du CSV dans
+`rust/tests/fixtures` viennent de la R4. Deux cas, 384/42 et 768/2026093006,
+concordent aussi avec les fixtures de relecture d’instructions
+`tests/fixtures/native_terrain_r9` après relaxation en mode 0.

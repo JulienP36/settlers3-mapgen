@@ -60,8 +60,28 @@ jobs:
           Assert-Relief 512 2026100817 '605b2c908f181ff3eab3e705ef107c1592ba849e8da14db08caa0d3369425ce1' 'b8fd3d4133e7c14c2ae6fa2e83700469c6259fb552d7841e48e11ba08b5a5f7d'
           Assert-Relief 768 2026101010 'ffa457e916d3a3ab050ef66eb0e531ff16b78400f118f82e1487cd7031227d11' 'c362ed48ea72f7b48e9ba1bd8a8c01cd29bdcf2a8051efd778e6aeed6d8f6c1b'
           Assert-Relief 768 4294967295 'c96bc9dc6da34d3c596514f7d9a9ee1a744522a5a716acf51a5439d87aa341dd' '332a630f430774e1b574e434aa53e848b255a91cd5e53a8a91daf66ef4ec99c2'
+      - name: Compare sculpture and relaxation with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $sculpted = Join-Path $env:RUNNER_TEMP 'classique-sculpted.bin'
+          $relaxed = Join-Path $env:RUNNER_TEMP 'classique-relaxed.bin'
+          $terrain = Join-Path $env:RUNNER_TEMP 'classique-relief-terrain.bin'
+
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/classic-relief-finish.csv')) {
+            $result = & $inspector --relief-finish $case.side $case.seed $sculpted $relaxed $terrain
+            if ($LASTEXITCODE -ne 0) { throw "Relief failed for $($case.side) / $($case.seed)" }
+            if ($result -cne "$($case.passes) $($case.rng)") { throw 'Relaxation passes or RNG mismatch' }
+            if ((Get-FileHash $sculpted).Hash -ne $case.sculpted) { throw 'Sculpted height mismatch' }
+            if ((Get-FileHash $relaxed).Hash -ne $case.relaxed) { throw 'Relaxed height mismatch' }
+            if ((Get-FileHash $terrain).Hash -ne $case.terrain) { throw 'Temporary terrain mismatch' }
+            Write-Host "Sculpture and relaxation match R4 for $($case.side) / $($case.seed)"
+          }
       - name: Test viewer navigation geometry
-        run: cargo test --locked --manifest-path rust/viewer/Cargo.toml
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo test --locked --release --target x86_64-pc-windows-msvc --manifest-path rust/viewer/Cargo.toml
       - name: Build Windows x64 viewer
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -74,6 +94,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Relief-Windows-x64
+          name: Settlers3MapGen-Rust-Relief-Classique-Windows-x64
           path: windows-preview/
           if-no-files-found: error

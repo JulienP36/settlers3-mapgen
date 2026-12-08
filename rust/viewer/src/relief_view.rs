@@ -2,48 +2,69 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
-use mapgen_edm::relief::{ClassicRelief, InvalidSide};
+use mapgen_edm::relief::{ClassicRelief, FinishedRelief, ReliefError};
 
-pub struct ReliefPreview {
-    pub seed: u32,
-    pub grid: ClassicRelief,
-    raw: TextureHandle,
-    normalized: TextureHandle,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReliefStage {
+    Raw,
+    Normalized,
+    Sculpted,
+    Relaxed,
 }
 
-impl ReliefPreview {
-    fn new(ctx: &Context, seed: u32, grid: ClassicRelief) -> Self {
-        let dimensions = [grid.side(); 2];
-        let raw = ctx.load_texture(
-            "Hauteur brute",
-            ColorImage::from_gray(dimensions, grid.raw()),
-            TextureOptions::NEAREST,
-        );
-        let normalized = ctx.load_texture(
-            "Hauteur normalisée",
-            ColorImage::from_gray(dimensions, grid.normalized()),
-            TextureOptions::NEAREST,
-        );
-        Self {
-            seed,
-            grid,
-            raw,
-            normalized,
+impl ReliefStage {
+    const ALL: [Self; 4] = [Self::Raw, Self::Normalized, Self::Sculpted, Self::Relaxed];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Raw => "Brut",
+            Self::Normalized => "Normalisé",
+            Self::Sculpted => "Sculpté",
+            Self::Relaxed => "Relaxé",
         }
     }
 
-    pub fn texture(&self, normalized: bool) -> &TextureHandle {
-        if normalized {
-            &self.normalized
-        } else {
-            &self.raw
+    fn heights(self, grid: &FinishedRelief) -> &[u8] {
+        match self {
+            Self::Raw => grid.initial.raw(),
+            Self::Normalized => grid.initial.normalized(),
+            Self::Sculpted => grid.sculpted(),
+            Self::Relaxed => grid.relaxed(),
         }
+    }
+}
+
+pub struct ReliefPreview {
+    pub seed: u32,
+    pub grid: FinishedRelief,
+    textures: [TextureHandle; 4],
+}
+
+impl ReliefPreview {
+    fn new(ctx: &Context, seed: u32, grid: FinishedRelief) -> Self {
+        let dimensions = [grid.initial.side(); 2];
+        let textures = ReliefStage::ALL.map(|stage| {
+            ctx.load_texture(
+                stage.label(),
+                ColorImage::from_gray(dimensions, stage.heights(&grid)),
+                TextureOptions::NEAREST,
+            )
+        });
+        Self {
+            seed,
+            grid,
+            textures,
+        }
+    }
+
+    pub fn texture(&self, stage: ReliefStage) -> &TextureHandle {
+        &self.textures[stage as usize]
     }
 }
 
 struct Pending {
     seed: u32,
-    receiver: Receiver<Result<ClassicRelief, InvalidSide>>,
+    receiver: Receiver<Result<FinishedRelief, ReliefError>>,
 }
 
 pub struct ReliefView {
@@ -52,7 +73,7 @@ pub struct ReliefView {
     pending: Option<Pending>,
     error: Option<String>,
     pub preview: Option<ReliefPreview>,
-    pub normalized: bool,
+    pub stage: ReliefStage,
 }
 
 impl Default for ReliefView {
@@ -63,7 +84,7 @@ impl Default for ReliefView {
             pending: None,
             error: None,
             preview: None,
-            normalized: true,
+            stage: ReliefStage::Relaxed,
         }
     }
 }
@@ -71,7 +92,7 @@ impl Default for ReliefView {
 impl ReliefView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         ui.heading("Relief Classique");
-        ui.label("Aperçu des hauteurs avant sculpture, relaxation et terrains.");
+        ui.label("Hauteurs avant la classification des terrains.");
         ui.separator();
         let working = self.pending.is_some();
         ui.add_enabled_ui(!working, |ui| {
@@ -110,17 +131,19 @@ impl ReliefView {
         ui.separator();
         ui.add_enabled_ui(self.preview.is_some(), |ui| {
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.normalized, false, "Brut");
-                ui.selectable_value(&mut self.normalized, true, "Normalisé");
+                for stage in ReliefStage::ALL {
+                    ui.selectable_value(&mut self.stage, stage, stage.label());
+                }
             });
         });
         if let Some(preview) = &self.preview {
             ui.weak(format!(
                 "Aperçu affiché · {} × {} · graine {}",
-                preview.grid.side(),
-                preview.grid.side(),
+                preview.grid.initial.side(),
+                preview.grid.initial.side(),
                 preview.seed
             ));
+            ui.weak(format!("Relaxation · {} passes", preview.grid.passes));
         }
     }
 
@@ -131,7 +154,7 @@ impl ReliefView {
         let (sender, receiver) = mpsc::channel();
         self.error = None;
         match thread::Builder::new().name("relief".into()).spawn(move || {
-            let _ = sender.send(ClassicRelief::generate(side, seed));
+            let _ = sender.send(ClassicRelief::generate_finished(side, seed));
             ctx.request_repaint();
         }) {
             Ok(_) => self.pending = Some(Pending { seed, receiver }),
@@ -153,8 +176,11 @@ impl ReliefView {
         self.pending = None;
         match result {
             Ok(grid) => {
-                let old_side = self.preview.as_ref().map(|preview| preview.grid.side());
-                let fit = old_side != Some(grid.side());
+                let old_side = self
+                    .preview
+                    .as_ref()
+                    .map(|preview| preview.grid.initial.side());
+                let fit = old_side != Some(grid.initial.side());
                 self.preview = Some(ReliefPreview::new(ctx, seed, grid));
                 fit
             }
