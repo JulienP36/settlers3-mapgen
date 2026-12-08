@@ -1,6 +1,6 @@
-//! Native sculpture and slope relaxation for Continental Classique, mode 0.
+//! Native sculpture and slope relaxation for Continental Classique,.
 
-use super::{FinishedRelief, NativeRng16, ReliefError};
+use super::{FinishedRelief, MirrorMode, NativeRng16, ReliefError};
 use std::ops::Range;
 
 const ROCK: u8 = 0x70;
@@ -22,20 +22,28 @@ const SCULPTURE_NEIGHBOURS: [(i32, i32); 10] = [
 pub(super) fn finish(
     initial: super::ClassicRelief,
     mut rng: NativeRng16,
+    mirror: MirrorMode,
 ) -> Result<FinishedRelief, ReliefError> {
     let side = initial.side;
     let mut sculpted = initial.normalized.clone();
     let mut terrain = vec![0; side * side];
-    Sculptor {
-        side,
-        height: &mut sculpted,
-        terrain: &mut terrain,
+    if mirror == MirrorMode::None {
+        Sculptor {
+            side,
+            height: &mut sculpted,
+            terrain: &mut terrain,
+        }
+        .run(&mut rng)?;
     }
-    .run(&mut rng)?;
     let mut relaxed = sculpted.clone();
-    let passes = relax(side, &mut relaxed, &terrain)?;
+    let passes = if mirror == MirrorMode::None {
+        relax(side, &mut relaxed, &terrain)?
+    } else {
+        relax_mirrored(side, &mut relaxed)?
+    };
     Ok(FinishedRelief {
         initial,
+        mirror,
         sculpted,
         relaxed,
         terrain,
@@ -291,6 +299,36 @@ fn relax(side: usize, height: &mut [u8], terrain: &[u8]) -> Result<usize, Relief
                 };
                 changed |= relax_edge(height, base, left, center, center_limit);
                 changed |= relax_edge(height, base, left, south, south_limit);
+            }
+        }
+        if !changed {
+            return Ok(pass);
+        }
+    }
+    Err(ReliefError::RelaxationLimit { side })
+}
+
+fn relax_mirrored(side: usize, height: &mut [u8]) -> Result<usize, ReliefError> {
+    for pass in 1..=128 {
+        let mut changed = false;
+        for col in 2..side {
+            for row in 2..side {
+                let centre = row * side + col;
+                let northwest = centre - side - 1;
+                // Keep the original value across all three ordered writes.
+                let base = i32::from(height[northwest]);
+                changed |= relax_edge(height, base, northwest, centre - side, 5);
+                changed |= relax_edge(height, base, northwest, centre, 5);
+                let west = centre - 1;
+                let value = i32::from(height[west]);
+                if value > base + 5 {
+                    height[west] = (base + 5) as u8;
+                    changed = true;
+                } else if value < base - 5 {
+                    // The native pass raises this neighbour in steps of five.
+                    height[west] = (value + 5) as u8;
+                    changed = true;
+                }
             }
         }
         if !changed {

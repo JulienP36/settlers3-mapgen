@@ -147,3 +147,18 @@ brut à six octets par case sur carte neuve. La sortie texte contient les
 positions `slot:x:y`, les slots désactivés et les trois mots finaux du PRNG.
 Les fichiers binaires décrivent la simulation interne des villes.
 `rust/tests/fixtures/classic-starts.csv` vérifie sept cas contre la R4.
+
+
+Le menu **Miroir** active « Axe long », « Axe court » ou « Les deux ». Les
+vues intermédiaires montrent les phases avant la copie des champs. La vue
+« Contenu » affiche la carte symétrisée et les départs groupés selon les
+règles natives. Les compteurs décrivent les cases affichées après copie.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-mirror 384 42 3 2 0:1/1:1/2:1/3:1 mirror
+```
+
+Le mode est placé avant le niveau de biens. Le diagnostic comprend
+les champs de carte finaux et les champs simulés des villes préfixés
+`sim_`. Les marqueurs directionnels restent ceux du routage avant
+copie, conformément à la R4.

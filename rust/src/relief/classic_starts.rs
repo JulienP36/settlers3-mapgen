@@ -1,9 +1,9 @@
-//! Unmirrored native start selection on a fresh Area.
+//! Native start selection on a fresh Area.
 //! Town effects are simulated on a copy for later slots.
 
 use std::{error::Error, fmt};
 
-use super::{content::pattern_bank, NativeRng16};
+use super::{content::pattern_bank, MirrorMode, NativeRng16};
 
 type Point = (i32, i32);
 const MAX_SLOTS: usize = 20;
@@ -541,6 +541,82 @@ pub fn select_classic_starts(
     slots: &[ClassicSlot],
     goods: u8,
 ) -> Result<StartSelection, StartError> {
+    select_classic_starts_with_mirror(area, seed, slots, goods, MirrorMode::None)
+}
+
+// For in-bounds map coordinates the native unsigned formula reduces to
+// the axial distance on the grid with diagonal neighbours (+1,+1).
+fn distance((x, y): Point, (other_x, other_y): Point) -> i32 {
+    let (dx, dy) = (x - other_x, y - other_y);
+    dx.abs().max(dy.abs()).max((dx - dy).abs())
+}
+
+struct Partners {
+    points: [Point; 3],
+    slots: [Option<usize>; 3],
+    mode: MirrorMode,
+}
+
+impl Partners {
+    fn new(mode: MirrorMode, enabled: &[bool], placed: &[Option<(u32, u32)>]) -> Self {
+        let classes = if mode == MirrorMode::Both { 4 } else { 2 };
+        let find_slot = |class| {
+            enabled
+                .iter()
+                .zip(placed)
+                .enumerate()
+                .find(|&(i, (&live, point))| live && point.is_none() && i % classes == class)
+                .map(|(i, _)| i)
+        };
+        let mut slots = [None; 3];
+        if mode != MirrorMode::None {
+            slots[0] = find_slot(1);
+            if slots[0].is_some() && mode == MirrorMode::Both {
+                slots[1] = find_slot(2);
+                if slots[1].is_some() {
+                    slots[2] = find_slot(3);
+                }
+            }
+        }
+        Self {
+            points: [(0, 0); 3],
+            slots,
+            mode,
+        }
+    }
+
+    fn set_origin(&mut self, side: usize, x: i32, y: i32) -> bool {
+        let edge = side as i32 - 1;
+        let swap = (y, x);
+        let anti = (edge - y, edge - x);
+        self.points = [
+            if self.mode == MirrorMode::Short {
+                anti
+            } else {
+                swap
+            },
+            anti,
+            (edge - x, edge - y),
+        ];
+        (!self.mode.long() || distance((x, y), swap) > 60)
+            && (!self.mode.short() || distance((x, y), anti) > 60)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (usize, Point)> + '_ {
+        self.slots
+            .iter()
+            .zip(self.points)
+            .filter_map(|(&slot, point)| slot.map(|i| (i, point)))
+    }
+}
+
+pub fn select_classic_starts_with_mirror(
+    area: StartArea,
+    seed: u32,
+    slots: &[ClassicSlot],
+    goods: u8,
+    mirror: MirrorMode,
+) -> Result<StartSelection, StartError> {
     if area.claim.iter().any(|&owner| owner != 255) {
         return Err(StartError::Area);
     }
@@ -565,15 +641,29 @@ pub fn select_classic_starts(
         area,
     };
     let mut positions = vec![None; slots.len()];
-    let span = runtime.area.side as u16 - 31;
+    let side = runtime.area.side;
+    let margin = if matches!(mirror, MirrorMode::Long | MirrorMode::Short) {
+        32
+    } else {
+        16
+    };
+    let span = side as u16 - (2 * margin - 1) as u16;
+    let mut enabled = vec![true; slots.len()];
     let mut valid = vec![None; runtime.area.claim.len()];
     let mut scores = vec![None; runtime.area.claim.len()];
     for (i, &slot) in slots.iter().enumerate() {
+        if positions[i].is_some() {
+            continue;
+        }
+        let mut partners = Partners::new(mirror, &enabled, &positions);
         valid.fill(None);
         scores.fill(None);
         for attempt in 0..MAX_ATTEMPTS {
-            let x = 16 + i32::from(runtime.rng.scaled(span));
-            let y = 16 + i32::from(runtime.rng.scaled(span));
+            let x = margin + i32::from(runtime.rng.scaled(span));
+            let y = margin + i32::from(runtime.rng.scaled(span));
+            if mirror != MirrorMode::None && !partners.set_origin(side, x, y) {
+                continue;
+            }
             let centre = runtime
                 .area
                 .index(x, y)
@@ -590,14 +680,27 @@ pub fn select_classic_starts(
                     continue;
                 }
             }
-            runtime.town(i, slot.nation, x, y, groups, slot.kind == 2)?;
-            positions[i] = Some((x as u32, y as u32));
+            if !partners.iter().all(|(partner, (px, py))| {
+                runtime.area.index(px, py).is_some_and(|point| {
+                    runtime.valid(slots[partner].nation, point) && quality.passes(px, py, attempt)
+                })
+            }) {
+                continue;
+            }
+            // Native post-creation rechecks have no effect on the selection.
+            // They only read validity, so they don't consume any draws.
+            for (slot_id, (px, py)) in std::iter::once((i, (x, y))).chain(partners.iter()) {
+                let player = slots[slot_id];
+                runtime.town(slot_id, player.nation, px, py, groups, player.kind == 2)?;
+                positions[slot_id] = Some((px as u32, py as u32));
+            }
             if i + 1 < slots.len() {
                 [quality.unclaimed, quality.trees, quality.stones] =
                     Quality::live_fields(&runtime.area);
             }
             break;
         }
+        enabled[i] = positions[i].is_some();
     }
     Ok(StartSelection {
         positions,

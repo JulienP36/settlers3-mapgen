@@ -24,6 +24,10 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    « Transitions » pour revenir aux raccords structurels. « Carte »
    réaffiche la carte précédente et son point de vue.
 
+7. Dans « Miroir », sélectionner « Les deux », puis recalculer. La vue
+   « Contenu » affiche les deux symétries et les départs groupés.
+   Les vues intermédiaires montrent les étapes avant la copie miroir.
+
 Les réglages Custom restent en mémoire pendant l’essai. L’aperçu « Relief »
-utilise le parcours Classique sans miroir et ses valeurs par défaut.
+utilise le parcours Classique et ses valeurs par défaut.
 Les départs utilisent le niveau de biens moyen. L’export viendra dans un jalon suivant.

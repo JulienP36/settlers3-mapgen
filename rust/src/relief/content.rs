@@ -1,8 +1,8 @@
-//! Native static objects, mountain deposits and fish for unmirrored Classique.
+//! Native static objects, mountain deposits and fish for Classique.
 
 use std::sync::OnceLock;
 
-use super::NativeRng16;
+use super::{MirrorMode, NativeRng16};
 use crate::preview::color;
 
 type Offset = (i32, i32);
@@ -88,9 +88,9 @@ pub struct ContentCounts {
 }
 
 pub struct NativeContent {
-    objects: Vec<u8>,
-    flags: Vec<u8>,
-    resources: Vec<u8>,
+    pub(super) objects: Vec<u8>,
+    pub(super) flags: Vec<u8>,
+    pub(super) resources: Vec<u8>,
     pub counts: ContentCounts,
     pub rng_state: [u16; 3],
 }
@@ -147,6 +147,7 @@ pub(super) fn pattern_bank() -> &'static [Offset] {
 
 struct ContentPass<'a> {
     side: i32,
+    mirror: MirrorMode,
     terrain: &'a [u8],
     bank: &'static [Offset],
     rng: NativeRng16,
@@ -187,7 +188,11 @@ impl ContentPass<'_> {
         let collision = self.bank[..placement.collision_cells]
             .iter()
             .filter_map(|&(dr, dc)| self.index(row + dr, col + dc))
-            .any(|i| self.result.objects[i] != 0 || self.result.flags[i] & 1 != 0);
+            .any(|i| {
+                self.result.objects[i] != 0
+                    || self.result.flags[i] & 1 != 0
+                    || self.mirror.reserved(self.side as usize, i)
+            });
         (!collision).then_some(centre)
     }
 
@@ -281,11 +286,17 @@ impl ContentPass<'_> {
     }
 }
 
-pub(super) fn place(side: usize, terrain: &[u8], rng_state: [u16; 3]) -> NativeContent {
+pub(super) fn place(
+    side: usize,
+    terrain: &[u8],
+    rng_state: [u16; 3],
+    mirror: MirrorMode,
+) -> NativeContent {
     let area_blocks = (side / 64).pow(2);
     let [a, b, c] = rng_state;
     let mut pass = ContentPass {
         side: side as i32,
+        mirror,
         terrain,
         bank: pattern_bank(),
         rng: NativeRng16 { a, b, c },

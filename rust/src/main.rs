@@ -7,11 +7,14 @@ use std::process::ExitCode;
 use std::str::FromStr;
 
 use mapgen_edm::{
-    relief::{select_classic_starts, ClassicRelief, ClassicSlot, FinishedRelief, StartArea},
+    relief::{
+        select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, FinishedRelief, MirrorMode,
+        StartArea,
+    },
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -164,9 +167,14 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    if input == "--relief-starts" {
+    if input == "--relief-starts" || input == "--relief-mirror" {
         let side = parse_number(args.next())?;
         let seed = parse_number(args.next())?;
+        let mirror = if input == "--relief-mirror" {
+            MirrorMode::try_from(parse_number::<u8>(args.next())?)?
+        } else {
+            MirrorMode::None
+        };
         let goods = parse_number(args.next())?;
         let spec = args.next().ok_or(USAGE)?;
         let slots = spec
@@ -186,22 +194,52 @@ fn run() -> Result<(), Box<dyn Error>> {
         if args.next().is_some() {
             return Err(USAGE.into());
         }
+        let mut generated = None;
         let area = if let Some(path) = raw_area {
             StartArea::from_interleaved(side, &fs::read(path)?)?
         } else {
-            let mut surface = ClassicRelief::generate_finished(side, seed)?
-                .terrain_stages()?
-                .surface;
-            let content = surface.finish_content();
-            surface.start_area(&content)?
+            let finished = ClassicRelief::generate_finished_with_mirror(side, seed, mirror)?;
+            let mut terrain = finished.terrain_stages()?;
+            let content = terrain.surface.finish_content();
+            let area = terrain.surface.start_area(&content)?;
+            generated = Some((finished.passes, terrain, content));
+            area
         };
-        let selection = select_classic_starts(area, seed, &slots, goods)?;
+        let selection = select_classic_starts_with_mirror(area, seed, &slots, goods, mirror)?;
+        let mirrored_diagnostics = input == "--relief-mirror" && generated.is_some();
+        if let Some((passes, terrain, content)) = generated.filter(|_| mirrored_diagnostics) {
+            fs::create_dir_all(&directory)?;
+            let surface = terrain.surface;
+            for (file, data) in [
+                ("terrain.bin", surface.ids()),
+                ("height.bin", surface.height()),
+                ("variant.bin", surface.variants()),
+                ("marker.bin", terrain.rivers.markers()),
+                ("objects.bin", content.objects()),
+                ("flags.bin", content.flags()),
+                ("resources.bin", content.resources()),
+            ] {
+                fs::write(directory.join(file), data)?;
+            }
+            fs::write(
+                directory.join("rgb.bin"),
+                surface.rgb_with_content(&content),
+            )?;
+            let [a, b, c] = content.rng_state;
+            let [grass_a, grass_b, rock] = surface.detail_hits;
+            print!("{a} {b} {c} {passes} {grass_a} {grass_b} {rock}|");
+        }
         let area = selection.simulated;
         fs::create_dir_all(&directory)?;
-        fs::write(directory.join("claim.bin"), area.claims())?;
-        fs::write(directory.join("height.bin"), area.height())?;
-        fs::write(directory.join("objects.bin"), area.objects())?;
-        fs::write(directory.join("access.bin"), area.access())?;
+        let prefix = if mirrored_diagnostics { "sim_" } else { "" };
+        for (file, data) in [
+            ("claim.bin", area.claims()),
+            ("height.bin", area.height()),
+            ("objects.bin", area.objects()),
+            ("access.bin", area.access()),
+        ] {
+            fs::write(directory.join(format!("{prefix}{file}")), data)?;
+        }
         let [a, b, c] = selection.rng_state;
         let starts = selection
             .positions

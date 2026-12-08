@@ -1,4 +1,4 @@
-//! Continental Classique relief and surface generation, without mirror.
+//! Continental Classique relief and surface generation.
 //! Arithmetic and traversal order follow the R4 native implementation.
 
 use std::{error::Error, fmt};
@@ -7,16 +7,19 @@ mod classic_starts;
 mod classify;
 mod content;
 mod finish;
+mod mirror;
 mod rivers;
 mod surface;
 mod terrain_grid;
 mod transitions;
 
 pub use classic_starts::{
-    select_classic_starts, ClassicSlot, StartArea, StartError, StartSelection,
+    select_classic_starts, select_classic_starts_with_mirror, ClassicSlot, StartArea, StartError,
+    StartSelection,
 };
 pub use classify::ClassifiedTerrain;
 pub use content::{ContentCounts, NativeContent};
+pub use mirror::{InvalidMirrorMode, MirrorMode};
 pub use rivers::RiverTerrain;
 pub use surface::SurfaceTerrain;
 pub use transitions::TransitionTerrain;
@@ -49,8 +52,16 @@ impl ClassicRelief {
     }
 
     pub fn generate_finished(side: usize, seed: u32) -> Result<FinishedRelief, ReliefError> {
+        Self::generate_finished_with_mirror(side, seed, MirrorMode::None)
+    }
+
+    pub fn generate_finished_with_mirror(
+        side: usize,
+        seed: u32,
+        mirror: MirrorMode,
+    ) -> Result<FinishedRelief, ReliefError> {
         let (relief, rng) = Self::generate_initial(side, seed).map_err(ReliefError::InvalidSide)?;
-        finish::finish(relief, rng)
+        finish::finish(relief, rng, mirror)
     }
 
     fn generate_initial(side: usize, seed: u32) -> Result<(Self, NativeRng16), InvalidSide> {
@@ -127,6 +138,7 @@ impl Error for ReliefError {}
 #[derive(Debug)]
 pub struct FinishedRelief {
     pub initial: ClassicRelief,
+    pub mirror: MirrorMode,
     sculpted: Vec<u8>,
     relaxed: Vec<u8>,
     terrain: Vec<u8>,

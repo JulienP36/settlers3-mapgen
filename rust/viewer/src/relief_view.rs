@@ -3,8 +3,8 @@ use std::thread;
 
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
 use mapgen_edm::relief::{
-    select_classic_starts, ClassicRelief, ClassicSlot, FinishedRelief, NativeContent, ReliefError,
-    TerrainStages,
+    select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, FinishedRelief, MirrorMode,
+    NativeContent, ReliefError, TerrainStages,
 };
 
 const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
@@ -24,6 +24,13 @@ const NATIONS: [(u8, &str); 5] = [
     (1, "Égyptiens"),
     (2, "Asiatiques"),
     (3, "Amazones"),
+];
+
+const MIRRORS: [(MirrorMode, &str); 4] = [
+    (MirrorMode::None, "Aucun"),
+    (MirrorMode::Long, "Axe long"),
+    (MirrorMode::Short, "Axe court"),
+    (MirrorMode::Both, "Les deux"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -90,6 +97,7 @@ struct ReliefGrids {
     grid: FinishedRelief,
     terrain: TerrainStages,
     content: NativeContent,
+    content_counts: (usize, usize, usize),
     starts: Result<Vec<Option<(u32, u32)>>, String>,
 }
 
@@ -152,6 +160,7 @@ pub struct ReliefView {
     seed: u32,
     players: usize,
     nations: [u8; 20],
+    mirror: MirrorMode,
     pending: Option<Pending>,
     error: Option<String>,
     pub preview: Option<ReliefPreview>,
@@ -165,6 +174,7 @@ impl Default for ReliefView {
             seed: 2026101010,
             players: 4,
             nations: [255; 20],
+            mirror: MirrorMode::None,
             pending: None,
             error: None,
             preview: None,
@@ -206,6 +216,15 @@ impl ReliefView {
                 ui.label("Joueurs");
                 let limit = SIZES_AND_PLAYERS[(self.side - 256) / 64].1;
                 ui.add(egui::DragValue::new(&mut self.players).range(2..=limit));
+                ui.end_row();
+                ui.label("Miroir");
+                egui::ComboBox::from_id_salt("relief mirror")
+                    .selected_text(MIRRORS[self.mirror as usize].1)
+                    .show_ui(ui, |ui| {
+                        for (mode, label) in MIRRORS {
+                            ui.selectable_value(&mut self.mirror, mode, label);
+                        }
+                    });
                 ui.end_row();
             });
             if ui.button("Calculer le relief").clicked() {
@@ -262,7 +281,11 @@ impl ReliefView {
                 preview.grid().initial.side(),
                 preview.seed
             ));
-            ui.weak(format!("Relaxation · {} passes", preview.grid().passes));
+            ui.weak(format!(
+                "Miroir · {}   Relaxation · {} passes",
+                MIRRORS[preview.grid().mirror as usize].1,
+                preview.grid().passes
+            ));
             if self.stage == ReliefStage::Content {
                 match &preview.data.starts {
                     Ok(positions) => {
@@ -282,12 +305,9 @@ impl ReliefView {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }
                 }
-                let counts = &preview.content().counts;
+                let (objects, minerals, fish) = preview.data.content_counts;
                 ui.weak(format!(
-                    "Objets {} · cases de minerai {} · cases avec poissons {}",
-                    counts.fixed_objects + counts.ranged_objects,
-                    counts.mineral_cells.iter().sum::<usize>(),
-                    counts.fish_cells
+                    "Objets {objects} · cases de minerai {minerals} · cases avec poissons {fish}"
                 ));
             }
         }
@@ -296,6 +316,7 @@ impl ReliefView {
     fn start(&mut self, ctx: &Context) {
         let side = self.side;
         let seed = self.seed;
+        let mirror = self.mirror;
         let slots: Vec<_> = self.nations[..self.players]
             .iter()
             .map(|&nation| ClassicSlot { nation, kind: 1 })
@@ -304,22 +325,35 @@ impl ReliefView {
         let (sender, receiver) = mpsc::channel();
         self.error = None;
         match thread::Builder::new().name("relief".into()).spawn(move || {
-            let result = ClassicRelief::generate_finished(side, seed).and_then(|grid| {
-                let mut terrain = grid.terrain_stages()?;
-                let content = terrain.surface.finish_content();
-                let starts = terrain
-                    .surface
-                    .start_area(&content)
-                    .and_then(|area| select_classic_starts(area, seed, &slots, 2))
-                    .map(|selection| selection.positions)
-                    .map_err(|error| error.to_string());
-                Ok(ReliefGrids {
-                    grid,
-                    terrain,
-                    content,
-                    starts,
-                })
-            });
+            let result =
+                ClassicRelief::generate_finished_with_mirror(side, seed, mirror).and_then(|grid| {
+                    let mut terrain = grid.terrain_stages()?;
+                    let content = terrain.surface.finish_content();
+                    let starts = terrain
+                        .surface
+                        .start_area(&content)
+                        .and_then(|area| {
+                            select_classic_starts_with_mirror(area, seed, &slots, 2, mirror)
+                        })
+                        .map(|selection| selection.positions)
+                        .map_err(|error| error.to_string());
+                    let content_counts = (
+                        content.objects().iter().filter(|&&id| id != 0).count(),
+                        content.resources().iter().filter(|&&id| id >= 16).count(),
+                        content
+                            .resources()
+                            .iter()
+                            .filter(|&&id| (1..16).contains(&id))
+                            .count(),
+                    );
+                    Ok(ReliefGrids {
+                        grid,
+                        terrain,
+                        content,
+                        content_counts,
+                        starts,
+                    })
+                });
             let _ = sender.send(result);
             ctx.request_repaint();
         }) {

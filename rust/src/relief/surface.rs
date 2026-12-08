@@ -1,8 +1,8 @@
 //! Classic Continental terrain families and variants before native content.
 
 use super::{
-    content, terrain_grid::TerrainGrid, FinishedRelief, NativeContent, NativeRng16, RiverTerrain,
-    TransitionTerrain,
+    content, terrain_grid::TerrainGrid, FinishedRelief, MirrorMode, NativeContent, NativeRng16,
+    RiverTerrain, TransitionTerrain,
 };
 use crate::preview::terrain_rgb;
 
@@ -15,6 +15,8 @@ pub struct SurfaceTerrain {
     side: usize,
     ids: Vec<u8>,
     height: Vec<u8>,
+    variants: Vec<u8>,
+    mirror: MirrorMode,
     pub rng_state: [u16; 3],
     pub detail_hits: [usize; 3],
 }
@@ -28,13 +30,35 @@ impl SurfaceTerrain {
         &self.height
     }
 
+    pub fn variants(&self) -> &[u8] {
+        &self.variants
+    }
+
     pub fn rgb(&self) -> Vec<u8> {
         terrain_rgb(&self.ids)
     }
 
     /// Places native content using the working surface and finalizes the coastline.
     pub fn finish_content(&mut self) -> NativeContent {
-        let content = content::place(self.side, &self.ids, self.rng_state);
+        let mut content = content::place(self.side, &self.ids, self.rng_state, self.mirror);
+        if self.mirror != MirrorMode::None {
+            for (i, variant) in self.variants.iter_mut().enumerate() {
+                if self.mirror.reserved(self.side, i) {
+                    *variant = 0;
+                }
+            }
+            self.mirror.copy_fields(
+                self.side,
+                [
+                    &mut self.height,
+                    &mut self.ids,
+                    &mut self.variants,
+                    &mut content.objects,
+                    &mut content.resources,
+                    &mut content.flags,
+                ],
+            );
+        }
         self.normalize_ocean_edge();
         content
     }
@@ -145,13 +169,23 @@ pub(super) fn apply(
         }
     }
 
+    let mut variants = rivers.variants().to_vec();
+    if relief.mirror != MirrorMode::None {
+        for (i, variant) in variants.iter_mut().enumerate() {
+            if relief.mirror.reserved(side, i) {
+                *variant = 0xff;
+            }
+        }
+    }
     let detail_hits = [(GRASS, 0x12), (GRASS, 0x13), (ROCK, 0x22)]
-        .map(|(from, to)| brush(&mut terrain, rivers.variants(), &mut rng, from, to, 2));
+        .map(|(from, to)| brush(&mut terrain, &variants, &mut rng, from, to, 2));
 
     SurfaceTerrain {
         side,
         ids: terrain.ids,
         height: relief.relaxed().to_vec(),
+        variants,
+        mirror: relief.mirror,
         rng_state: [rng.a, rng.b, rng.c],
         detail_hits,
     }
@@ -240,6 +274,8 @@ mod tests {
             side: 4,
             ids: vec![GRASS; 16],
             height: vec![13; 16],
+            variants: vec![0; 16],
+            mirror: MirrorMode::None,
             rng_state: [3, 5, 7],
             detail_hits: [0; 3],
         };
