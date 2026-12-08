@@ -141,6 +141,22 @@ jobs:
             }
             Write-Host "Terrain families and ocean edge match R4 for $($case.side) / $($case.seed)"
           }
+      - name: Compare objects, minerals and fish with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'classique-content'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/classic-content.csv')) {
+            $result = & $inspector --relief-content $case.side $case.seed $output
+            if ($LASTEXITCODE -ne 0) { throw "Content failed for $($case.side) / $($case.seed)" }
+            if ($result -cne $case.state) { throw 'Content PRNG or placement counters differ' }
+            foreach ($field in @('objects', 'flags', 'resources', 'rgb')) {
+              $path = Join-Path $output "$field.bin"
+              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Content $field mismatch for $($case.side) / $($case.seed)" }
+            }
+            Write-Host "Objects, minerals and fish match R4 for $($case.side) / $($case.seed)"
+          }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -157,6 +173,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Surface-Classique-Windows-x64
+          name: Settlers3MapGen-Rust-Contenu-Classique-Windows-x64
           path: windows-preview/
           if-no-files-found: error

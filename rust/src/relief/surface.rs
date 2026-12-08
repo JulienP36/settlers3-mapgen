@@ -1,7 +1,8 @@
 //! Classic Continental terrain families and variants before native content.
 
 use super::{
-    terrain_grid::TerrainGrid, FinishedRelief, NativeRng16, RiverTerrain, TransitionTerrain,
+    content, terrain_grid::TerrainGrid, FinishedRelief, NativeContent, NativeRng16, RiverTerrain,
+    TransitionTerrain,
 };
 use crate::preview::terrain_rgb;
 
@@ -31,8 +32,18 @@ impl SurfaceTerrain {
         terrain_rgb(&self.ids)
     }
 
-    /// Called after content generation for the full terrain pipeline.
-    /// The terrain-only viewer also applies it to its display result.
+    /// Places native content using the working surface and finalizes the coastline.
+    pub fn finish_content(&mut self) -> NativeContent {
+        let content = content::place(self.side, &self.ids, self.rng_state);
+        self.normalize_ocean_edge();
+        content
+    }
+
+    pub fn rgb_with_content(&self, content: &NativeContent) -> Vec<u8> {
+        content.rgb(&self.ids)
+    }
+
+    /// Applies final ocean depth for the terrain-only diagnostic.
     pub fn normalize_ocean_edge(&mut self) {
         let side = self.side;
         for col in 0..side {

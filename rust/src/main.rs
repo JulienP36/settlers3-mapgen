@@ -11,7 +11,7 @@ use mapgen_edm::{
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -127,6 +127,40 @@ fn run() -> Result<(), Box<dyn Error>> {
         let [a, b, c] = surface.rng_state;
         let [grass_a, grass_b, rock] = surface.detail_hits;
         println!("{a} {b} {c} {grass_a} {grass_b} {rock}");
+        return Ok(());
+    }
+
+    if input == "--relief-content" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let mut surface = ClassicRelief::generate_finished(side, seed)?
+            .terrain_stages()?
+            .surface;
+        let content = surface.finish_content();
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("objects.bin"), content.objects())?;
+        fs::write(directory.join("flags.bin"), content.flags())?;
+        fs::write(directory.join("resources.bin"), content.resources())?;
+        fs::write(
+            directory.join("rgb.bin"),
+            surface.rgb_with_content(&content),
+        )?;
+        let [a, b, c] = content.rng_state;
+        let stats = &content.counts;
+        let [m50, m40, m30, m20, m10] = stats.mineral_cells;
+        println!(
+            "{a} {b} {c} {} {} {} {} {m50} {m40} {m30} {m20} {m10} {} {}",
+            stats.fixed_attempts,
+            stats.fixed_objects,
+            stats.ranged_attempts,
+            stats.ranged_objects,
+            stats.fish_writes,
+            stats.fish_cells
+        );
         return Ok(());
     }
 

@@ -4,6 +4,7 @@
 use std::{error::Error, fmt};
 
 mod classify;
+mod content;
 mod finish;
 mod rivers;
 mod surface;
@@ -11,6 +12,7 @@ mod terrain_grid;
 mod transitions;
 
 pub use classify::ClassifiedTerrain;
+pub use content::{ContentCounts, NativeContent};
 pub use rivers::RiverTerrain;
 pub use surface::SurfaceTerrain;
 pub use transitions::TransitionTerrain;

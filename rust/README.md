@@ -113,3 +113,18 @@ Le dossier contient les identifiants avant normalisation du bord
 (`before.bin`), puis le terrain, les hauteurs et le RGB de l’aperçu.
 Le placement du contenu utilise l’état antérieur dans l’ordre R4.
 La sortie texte donne trois mots du PRNG puis trois compteurs de variantes.
+
+La vue **Contenu**, sélectionnée par défaut, ajoute les objets, minerais et
+poissons Classique sans miroir. Le survol affiche les octets d’objet et de
+ressource. Le rendu global montre les objets et le panneau compte les cases
+occupées par les minerais et les poissons. « Surface » affiche le terrain seul.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-content 384 42 content
+```
+
+La commande écrit `objects.bin`, `flags.bin`, `resources.bin` et `rgb.bin`.
+Les sept témoins R4 de `tests/fixtures/classic-content.csv` vérifient ces
+fichiers, l’état final du PRNG et les compteurs de placement. Le PRNG du
+contenu reprend exactement après les pinceaux de variantes. La bordure
+d’eau profonde est normalisée après le placement.

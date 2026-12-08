@@ -328,6 +328,14 @@ impl Viewer {
                             "Terrain 0x{:02X}",
                             preview.terrain_at(self.relief.stage, index)
                         ));
+                        if self.relief.stage == relief_view::ReliefStage::Content {
+                            let content = preview.content();
+                            let object = content.objects()[index];
+                            let resource = content.resources()[index];
+                            ui.monospace(format!(
+                                "Objet 0x{object:02X}   Ressource 0x{resource:02X}"
+                            ));
+                        }
                     });
                 }
             } else if let Some([height, ground, object, claim, access, resource]) =

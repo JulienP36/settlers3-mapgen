@@ -166,7 +166,90 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   sans imposer une superficie par joueur. Contrats insulaires conservés. Qualification/essai utilisateur R3
   distincts ; tirage des équipes « ? » reste le lot R1.
 
-## v2.1 — ouverture
+## Portage Rust — décision du 8 décembre 2026
+
+- [x] Étape 0 : fixer le périmètre, la reprise GitHub, les références R4 et
+  la provenance du futur jeu de sprites.
+- [x] Étape 1 — lecteur EDM/MAP et rendu global carré. Parité R4 confirmée
+  sur Échappée 768 et Wokkel 640, pour la grille, l’ordre des départs et le
+  raster RGB. Premier commit `afa2672` sur `rust-port`.
+- [x] Étape 2 — premier écran `egui/eframe` avec zoom, déplacement, inspection
+  des cases et panneau Custom dense. Navigation vérifiée sur un bureau Linux.
+- [x] Étape 3 — ZIP d’essai Windows x64 produit et vérifié par GitHub Actions
+  sur `fdadc23` (run 47984874207, artefact 16133979741).
+- [x] Premier écran Windows accepté par Julien le 8 décembre (retour général).
+- [x] Porter le semis, le raffinement et la normalisation Classique, avec
+  aperçu des hauteurs à graine et taille réglables. Parité R4 sur cinq cas.
+- [x] Porter sculpture et relaxation Classique sans miroir, puis comparer
+  hauteurs, terrain temporaire et état du PRNG à la R4.
+- [x] Porter la classification primaire Classique sans miroir et comparer
+  les grilles, le rendu RGB et l’état du PRNG à la R4.
+- [x] Porter les rivières Classique sans miroir et vérifier le terrain,
+  les marqueurs, les variantes et le PRNG à la sortie du routage natif.
+- [x] Porter les transitions structurelles Classique sans miroir après le
+  routage (côtes, profondeurs et raccords de relief).
+- [x] Porter les familles de terrain Classique sans miroir, leurs variantes
+  et la normalisation de la bordure extérieure.
+- [x] Porter les objets, minerais et poissons Classique sans miroir.
+  Grilles, rendu et PRNG identiques à la R4 sur sept cas.
+- [ ] Porter les départs, puis les profils et les formats d’export.
+- [ ] Reprendre la structure et le design de l’interface après portage des
+  fonctions. Priorité au moteur et à la parité, accord de Julien le 8 décembre.
+  Voir `references/SETTLERS3_RUST_PORT.md`.
+
+## v2.1 — travaux de la référence Python
+
+- [x] R3 : intégrer le sprite lune redessiné par Julien le 23 novembre 2026.
+
+- [ ] R2 — passe interne d’optimisation prête pour essai Windows : candidats
+  minéraux, comptages, survol des graphiques, préférences et callback de
+  progression. Bilan : docs/CODE_REVIEW_2_1_DEV1_R2.md.
+### Études techniques prévues pour 2.1 — décision Julien du 18 novembre
+
+Les quatre pistes issues de la revue R2 font partie du travail à étudier pour
+la 2.1. Après validation de leurs conclusions, les améliorations retenues
+seront implémentées dans cette version. Leur inscription ne vaut pas
+validation de la solution technique ni validation utilisateur de R2.
+
+- [ ] Découpage du contrôleur Custom : définir les responsabilités et les
+  interfaces, puis extraire progressivement les blocs retenus.
+- [ ] Séparation calcul/interface : étudier le cycle des tâches, les échanges
+  avec Tk, la fermeture et l’annulation avant de déplacer les calculs.
+- [ ] Copies de configurations et empreintes : mesurer le coût avec masques,
+  puis proposer une réduction compatible avec la mutabilité des données.
+- [ ] Boucles natives coûteuses : mesurer les options d’accélération et
+  établir l’équivalence des cartes, départs et flux aléatoires.
+
+Chaque étude doit préciser le bénéfice attendu ou mesuré, le coût, les risques
+et les critères de non-régression. Pas d’optimisation sans intérêt démontré.
+Les moteurs Classique et Amélioré restent indépendants ; leurs résultats
+doivent être conservés. Détails techniques : docs/CODE_REVIEW_2_1_DEV1_R2.md.
+
+- [x] R3 : rapport « Départs valides » partagé entre inspecteur et rendu,
+  calcul de validité sans champs de sélection et tables de couleurs indexées.
+- [ ] R3 : valider sous Windows la vue Départs valides, le rendu et le sprite
+  lune avec les scénarios de DEV_CANDIDATE_NOTES.md.
+- [ ] R4 : vérifier sous Windows le zoom continu à la molette et au curseur,
+  le déplacement et le redimensionnement de la vue. Le signalement R3
+  reproduit une temporisation déjà présente en R2.
+- [ ] Pistes moteur mesurées le 24 novembre : limiter l’extraction des
+  formes de marais de départ à leur rectangle, et examiner le parcours
+  HEX6 commun de distance au rivage. Qualifier le gain sur la génération
+  complète selon la revue R2.
+
+- [ ] Correction locale Amélioré : le quota global par minerai ne peut plus
+  devenir négatif ni attribuer un reliquat au soufre désactivé. Cas signalé :
+  Continental 768, 13 joueurs, seed 1596900407, départs Par équipes, Custom.
+  Correction des arrondis distincte du problème de pose sur support morcelé.
+
+- [ ] Continental : essai utilisateur de l’ajustement facultatif des seuils
+  montagne/neige à l’amplitude manuelle, préparé localement. Décocher restaure
+  les seuils saisis. L’adaptation à la taille des îles reste séparée.
+- [ ] Continental : reproduire le retour en jeu sur un départ légal mais trop
+  pentu et peu propice à la construction. Comparer les zones constructibles
+  accessibles autour des départs sur la même carte. Si le défaut est confirmé,
+  évaluer une préférence de placement ciblée en conservant les règles de
+  validité, l’espacement et le Classique natif.
 
 - [x] Audit issu de DEV8 (20 septembre, R29/R30), repris en DEV11 R1 : docs/DEV11_SURFACE_AUDIT.md.
 - [x] DEV11 R2 — quotas par supports implémentés ; référence médiane de cinq
@@ -211,14 +294,13 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
 - Nombre de zones par minerai : déprogrammé indéfiniment ; reprendre seulement
   sur demande explicite. Pixel art manuel dédié à planifier.
 
-## Préparation STABLE sur dev — sans étape RC
+## Publication 2.0 autorisée — sans étape RC
 
-- [ ] Geler fonctionnalités, qualifier ressources/exports/settings et données utilisateur,
+- [x] Fonctionnalités gelées ; ressources/exports/settings et données utilisateur de recette qualifiés,
   intégrité et lancement sans dépendances à télécharger ; ZIP source et Windows portable.
 - [x] Présentation courante des README français/anglais actualisée en R14/R15 ;
   historique détaillé conservé dans CHANGELOG et les références du ZIP.
-- [ ] À la publication : revoir captures réelles, About/Topics et icône manuelle ;
-  contrôler les informations publiques au moment de publier.
+- [x] Captures réelles et icônes acceptées ; About/Topics vérifiés le 1er novembre.
 - [x] Notes et snapshot synchronisés avant promotion DEV10 ; nom sans suffixe R.
   Publication sur dev autorisée ; main/tags/releases exigent instruction explicite.
 
@@ -239,8 +321,8 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
 - [x] Passe d’essai Windows R15 acceptée globalement : petite/grande version selon
   l’affichage réel ; vérifier Explorer, raccourcis, fenêtres, Alt+Tab, barre des
   tâches et Gestionnaire des tâches là où Windows permet cette présentation.
-- [ ] À la publication 2.0 seulement : supprimer la branche GitHub rc ;
-  autorisation explicite de Julien le 20 octobre, pas de suppression anticipée.
+- Suppression de rc : étape automatique du workflow 2.0 après publication réussie ;
+  autorisation reçue, pointe protégée contre un changement concurrent.
 - [x] R11 — audit source entre versions : chemins communs, préférences, configurations
   et masques ; corrige l’oubli du filtre de départs dans la sauvegarde GUI.
 - [x] Passe de conservation des données du portable R15 acceptée globalement par Julien le 1er novembre ; détails des cas individuels non précisés.
