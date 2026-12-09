@@ -118,6 +118,8 @@ Aucune nouvelle attestation exhaustive de jeu/éditeur n’est inventée.
 - Terrain insulaire classifié, rivières Amélioré et départs avant les bonus.
   L’aperçu propose le préréglage individuel simplex et conserve la variante
   ondulée de l’itération précédente.
+- Build d’essai `66bdb7ecd2a83b6dc575a17e23e4901fec100b13`, CI Windows
+  48247442626 réussie. ZIP Windows x64 téléchargé et contrôlé.
 - Prochaine tâche moteur. Enchaîner bonus, familles de terrain, contenu
   et validations finales des îles. Voir l’étape 16 dans
   `SETTLERS3_RUST_PORT.md`.

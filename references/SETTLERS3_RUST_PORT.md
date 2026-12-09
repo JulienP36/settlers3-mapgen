@@ -347,6 +347,10 @@ comme historique de la R4.
 
 ## Étape 16 — terrain, rivières et départs insulaires
 
+- Version d’essai `66bdb7ecd2a83b6dc575a17e23e4901fec100b13` sur `rust-port`.
+  [CI Windows réussie](https://github.com/JulienP36/settlers3-mapgen/actions/runs/48247442626).
+  Artefact 16257271495 vérifié après téléchargement (empreinte GitHub,
+  exécutable PE x64 et fiche d’essai).
 - L’aperçu précédent utilisait la source individuelle à points milieux
   (`large_islands_r21`). Elle reste disponible sous « Îles individuelles —
   relief ondulé ». Le préréglage individuel R4 (`large_islands`) utilise le
