@@ -14,7 +14,7 @@ use mapgen_edm::{
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -319,6 +319,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         "--island-starts",
         "--island-relief",
         "--island-terrain",
+        "--island-content",
     ]
     .iter()
     .any(|&flag| input == flag)
@@ -358,11 +359,63 @@ fn run() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        let nations = if input == "--island-content" {
+            args.next()
+                .map(|arg| {
+                    arg.to_str()
+                        .ok_or(USAGE)?
+                        .split('/')
+                        .map(str::parse)
+                        .collect::<Result<Vec<u8>, _>>()
+                        .map_err(|error| error.to_string())
+                })
+                .transpose()?
+                .unwrap_or_else(|| vec![255; teams.len()])
+        } else {
+            Vec::new()
+        };
         if args.next().is_some() {
             return Err(USAGE.into());
         }
         let layout = IslandGeometry::generate(side, seed, kind, &teams)?;
         fs::create_dir_all(&directory)?;
+        if input == "--island-content" {
+            let terrain = IslandTerrain::generate(&layout)?;
+            let result = terrain.finish_content(&nations)?;
+            let bonus = result
+                .bonus_reservation
+                .iter()
+                .copied()
+                .map(u8::from)
+                .collect::<Vec<_>>();
+            for (name, data) in [
+                ("bonus", bonus.as_slice()),
+                ("terrain", result.area.terrain()),
+                ("height", result.area.height()),
+                ("objects", result.content.objects()),
+                ("resources", result.content.resources()),
+                ("flags", result.content.flags()),
+                ("access", result.area.access()),
+            ] {
+                fs::write(directory.join(format!("{name}.bin")), data)?;
+            }
+            let (starts, _) = format_slots(&terrain.starts.players.positions);
+            let swamps = result
+                .swamp_cells_by_slot
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let [a, b, c] = result.surface_rng;
+            let [d, e, f] = result.content.rng_state;
+            let checks: String = result
+                .checks
+                .iter()
+                .map(|check| if check.passed { '1' } else { '0' })
+                .collect();
+            println!("{a} {b} {c}|{d} {e} {f}|{swamps}|{starts}|{checks}");
+            return Ok(());
+        }
         if input == "--island-terrain" {
             let result = IslandTerrain::generate(&layout)?;
             for (name, data) in [

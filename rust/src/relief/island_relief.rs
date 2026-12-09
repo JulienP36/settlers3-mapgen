@@ -52,6 +52,10 @@ pub struct IslandRelief {
 
 /// Preset terrain at the R4 departure stage, before start bonuses and content.
 pub struct IslandTerrain {
+    pub(super) side: usize,
+    pub(super) seed: u32,
+    pub(super) kind: IslandKind,
+    pub(super) player_labels: Vec<u8>,
     pub relief: IslandRelief,
     pub primary: super::ClassifiedTerrain,
     pub rivers: super::RiverTerrain,
@@ -100,6 +104,10 @@ impl IslandTerrain {
         )
         .map_err(IslandReliefError::Starts)?;
         Ok(Self {
+            side,
+            seed: geometry.seed,
+            kind: geometry.kind,
+            player_labels: geometry.player_labels.clone(),
             relief,
             primary,
             rivers,

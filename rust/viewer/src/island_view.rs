@@ -1,9 +1,12 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
-use mapgen_edm::relief::{IslandGeometry, IslandKind, IslandRelief, IslandTerrain};
+use mapgen_edm::relief::{IslandContent, IslandGeometry, IslandKind, IslandRelief, IslandTerrain};
 
-use crate::{relief_view::SIZES_AND_PLAYERS, PLAYER_COLORS};
+use crate::{
+    relief_view::{NATIONS, SIZES_AND_PLAYERS},
+    PLAYER_COLORS,
+};
 
 fn name(kind: IslandKind) -> &'static str {
     match kind {
@@ -18,12 +21,20 @@ pub enum IslandStage {
     Contours,
     Relief,
     Terrain,
+    Content,
+}
+
+impl IslandStage {
+    pub fn shows_starts(self) -> bool {
+        matches!(self, Self::Terrain | Self::Content)
+    }
 }
 
 struct IslandLayers {
     grid: IslandTerrain,
     relief: TextureHandle,
     terrain: TextureHandle,
+    content: Option<(IslandContent, TextureHandle)>,
 }
 
 pub struct IslandPreview {
@@ -39,6 +50,10 @@ impl IslandPreview {
         match (&self.layers, stage) {
             (Some(layers), IslandStage::Relief) => &layers.relief,
             (Some(layers), IslandStage::Terrain) => &layers.terrain,
+            (Some(layers), IslandStage::Content) => layers
+                .content
+                .as_ref()
+                .map_or(&layers.terrain, |(_, texture)| texture),
             _ => &self.contour_texture,
         }
     }
@@ -71,8 +86,14 @@ impl IslandPreview {
             return geographic_label;
         };
         let relief = &layers.grid.relief;
-        if stage == IslandStage::Terrain {
-            let terrain = layers.grid.transitions.ids()[index];
+        if stage.shows_starts() {
+            let final_area = layers
+                .content
+                .as_ref()
+                .map(|(content, _)| &content.area)
+                .filter(|_| stage == IslandStage::Content);
+            let terrain =
+                final_area.map_or(layers.grid.transitions.ids()[index], |a| a.terrain()[index]);
             let label = if (0x60..=0x63).contains(&terrain) {
                 "Rivière".into()
             } else if (0x30..=0x31).contains(&terrain) {
@@ -82,10 +103,14 @@ impl IslandPreview {
             } else {
                 geographic_label
             };
-            return format!(
-                "{label} · terrain 0x{terrain:02X} · hauteur {}",
-                relief.height[index]
-            );
+            let height = final_area.map_or(relief.height[index], |a| a.height()[index]);
+            return if let Some(area) = final_area {
+                let object = area.objects()[index];
+                let resource = area.resources()[index];
+                format!("{label} · terrain 0x{terrain:02X} · hauteur {height} · objet 0x{object:02X} · ressource 0x{resource:02X}")
+            } else {
+                format!("{label} · terrain 0x{terrain:02X} · hauteur {height}")
+            };
         }
         if contour_label != 0 && relief.labels[index] == 0 {
             format!("Île {contour_label} · lac intérieur")
@@ -99,7 +124,7 @@ impl IslandPreview {
 
 struct IslandResult {
     geometry: IslandGeometry,
-    layers: Result<IslandTerrain, String>,
+    layers: Result<(IslandTerrain, Result<IslandContent, String>), String>,
     kind: IslandKind,
     seed: u32,
 }
@@ -112,6 +137,7 @@ pub struct IslandView {
     players: usize,
     kind: IslandKind,
     teams: [u8; 20],
+    nations: [u8; 20],
     pending: Option<Receiver<IslandJob>>,
     error: Option<String>,
     pub preview: Option<IslandPreview>,
@@ -126,10 +152,11 @@ impl Default for IslandView {
             players: 6,
             kind: IslandKind::IndividualSimplex,
             teams: [0; 20],
+            nations: [255; 20],
             pending: None,
             error: None,
             preview: None,
-            stage: IslandStage::Terrain,
+            stage: IslandStage::Content,
         }
     }
 }
@@ -193,6 +220,7 @@ impl IslandView {
             if ui.button("Calculer les îles").clicked() {
                 let (side, seed, kind) = (self.side, self.seed, self.kind);
                 let teams = self.teams[..self.players].to_vec();
+                let nations = self.nations[..self.players].to_vec();
                 let (sender, receiver) = mpsc::channel();
                 let ctx = ui.ctx().clone();
                 match std::thread::Builder::new()
@@ -201,6 +229,12 @@ impl IslandView {
                         let result = IslandGeometry::generate(side, seed, kind, &teams)
                             .map(|geometry| {
                                 let layers = IslandTerrain::generate(&geometry)
+                                    .map(|grid| {
+                                        let content = grid
+                                            .finish_content(&nations)
+                                            .map_err(|error| error.to_string());
+                                        (grid, content)
+                                    })
                                     .map_err(|error| error.to_string());
                                 IslandResult {
                                     geometry,
@@ -220,6 +254,32 @@ impl IslandView {
                     Err(error) => self.error = Some(error.to_string()),
                 }
             }
+            ui.collapsing("Civilisations", |ui| {
+                egui::ScrollArea::vertical()
+                    .max_height(155.0)
+                    .show(ui, |ui| {
+                        egui::Grid::new("island nations").show(ui, |ui| {
+                            for (slot, nation) in
+                                self.nations[..self.players].iter_mut().enumerate()
+                            {
+                                ui.label(format!("Joueur {}", slot + 1));
+                                let index = if *nation == 255 {
+                                    0
+                                } else {
+                                    usize::from(*nation) + 1
+                                };
+                                egui::ComboBox::from_id_salt(("island nation", slot))
+                                    .selected_text(NATIONS[index].1)
+                                    .show_ui(ui, |ui| {
+                                        for (id, name) in NATIONS {
+                                            ui.selectable_value(nation, id, name);
+                                        }
+                                    });
+                                ui.end_row();
+                            }
+                        });
+                    });
+            });
         });
         if self.pending.is_some() {
             ui.spinner();
@@ -235,6 +295,12 @@ impl IslandView {
                 ui.add_enabled_ui(preview.layers.is_some(), |ui| {
                     ui.selectable_value(&mut self.stage, IslandStage::Relief, "Relief et lacs");
                     ui.selectable_value(&mut self.stage, IslandStage::Terrain, "Terrain");
+                    ui.add_enabled_ui(
+                        preview.layers.as_ref().is_some_and(|p| p.content.is_some()),
+                        |ui| {
+                            ui.selectable_value(&mut self.stage, IslandStage::Content, "Contenu");
+                        },
+                    );
                 });
             });
             ui.weak(format!(
@@ -270,6 +336,39 @@ impl IslandView {
                 }
             }
             egui::ScrollArea::vertical().show(ui, |ui| {
+                if self.stage == IslandStage::Content {
+                    if let Some((content, _)) = preview
+                        .layers
+                        .as_ref()
+                        .and_then(|layer| layer.content.as_ref())
+                    {
+                        let counts = &content.content.counts;
+                        let deposits: usize = counts.mineral_cells.iter().sum();
+                        let swamps = content
+                            .swamp_cells_by_slot
+                            .iter()
+                            .filter(|&&count| count > 0)
+                            .count();
+                        ui.weak(format!(
+                            "{deposits} cases de minerai · {} cases de poisson",
+                            counts.fish_cells
+                        ));
+                        ui.weak(format!("{swamps} départs avec mini-marais"));
+                        let passed = content.checks.iter().filter(|check| check.passed).count();
+                        ui.collapsing(
+                            format!("{passed}/{} contrôles", content.checks.len()),
+                            |ui| {
+                                for check in &content.checks {
+                                    if check.passed {
+                                        ui.label(check.label);
+                                    } else {
+                                        ui.colored_label(ui.visuals().warn_fg_color, check.label);
+                                    }
+                                }
+                            },
+                        );
+                    }
+                }
                 for (i, (&cells, profile)) in g.contour_sizes.iter().zip(&g.calibration).enumerate()
                 {
                     let slots = g
@@ -340,7 +439,7 @@ impl IslandView {
                 let contour_texture =
                     ctx.load_texture("Island contours", image, TextureOptions::NEAREST);
                 let layers = match layers {
-                    Ok(grid) => {
+                    Ok((grid, content)) => {
                         let relief = ctx.load_texture(
                             "Island relief",
                             relief_image(&geometry, &grid.relief),
@@ -351,10 +450,28 @@ impl IslandView {
                             ColorImage::from_rgb([side, side], &grid.transitions.rgb()),
                             TextureOptions::NEAREST,
                         );
+                        let content = match content {
+                            Ok(content) => {
+                                let texture = ctx.load_texture(
+                                    "Island content",
+                                    ColorImage::from_rgb([side, side], &content.rgb()),
+                                    TextureOptions::NEAREST,
+                                );
+                                Some((content, texture))
+                            }
+                            Err(error) => {
+                                if self.stage == IslandStage::Content {
+                                    self.stage = IslandStage::Terrain;
+                                }
+                                self.error = Some(error);
+                                None
+                            }
+                        };
                         Some(IslandLayers {
                             grid,
                             relief,
                             terrain,
+                            content,
                         })
                     }
                     Err(error) => {

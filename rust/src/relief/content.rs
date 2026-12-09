@@ -153,6 +153,7 @@ struct ContentPass<'a> {
     rng: NativeRng16,
     result: NativeContent,
     protected: Vec<bool>,
+    live_collision: Option<Vec<bool>>,
 }
 
 impl ContentPass<'_> {
@@ -194,12 +195,28 @@ impl ContentPass<'_> {
                     || self.result.flags[i] & 1 != 0
                     || self.mirror.reserved(self.side as usize, i)
                     || self.protected.get(i).copied().unwrap_or(false)
+                    || self.live_collision.as_ref().is_some_and(|mask| mask[i])
             });
         (!collision).then_some(centre)
     }
 
     fn put_object(&mut self, centre: usize, id: u8, flag: u8) {
         self.result.objects[centre] = id;
+        if let Some(mask) = &mut self.live_collision {
+            let row = centre as i32 / self.side;
+            let col = centre as i32 % self.side;
+            for dy in -2..=2 {
+                for dx in -2..=2 {
+                    if super::player_starts::hex_distance((dx, dy), (0, 0)) <= 2 {
+                        if let Some(i) =
+                            super::player_starts::index(self.side as usize, col + dx, row + dy)
+                        {
+                            mask[i] = true;
+                        }
+                    }
+                }
+            }
+        }
         if flag > 0 {
             self.result.flags[centre] |= 1;
         }
@@ -302,6 +319,7 @@ fn prepare(
         bank: pattern_bank(),
         rng: NativeRng16 { a, b, c },
         protected: Vec::new(),
+        live_collision: None,
         result: NativeContent {
             objects: vec![0; terrain.len()],
             flags: vec![0; terrain.len()],
@@ -348,4 +366,29 @@ pub(super) fn place_with_departures<T, E>(
     pass.place_fixed(area);
     pass.place_ranged(area);
     Ok((finish(pass), selection))
+}
+
+pub(super) fn place_island_objects(
+    side: usize,
+    terrain: &[u8],
+    rng_state: [u16; 3],
+    protected: Vec<bool>,
+    resources: Vec<u8>,
+) -> NativeContent {
+    let area = (side / 64).pow(2);
+    let mut pass = prepare(side, terrain, rng_state, MirrorMode::None);
+    pass.protected = protected;
+    pass.live_collision = Some(vec![false; terrain.len()]);
+    for &stock in &resources {
+        match stock >> 4 {
+            0 if stock != 0 => pass.result.counts.fish_cells += 1,
+            family @ 1..=5 => pass.result.counts.mineral_cells[usize::from(family - 1)] += 1,
+            _ => {}
+        }
+    }
+    pass.result.counts.fish_writes = pass.result.counts.fish_cells;
+    pass.result.resources = resources;
+    pass.place_fixed(area);
+    pass.place_ranged(area);
+    finish(pass)
 }

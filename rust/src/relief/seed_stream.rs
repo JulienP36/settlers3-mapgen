@@ -36,7 +36,7 @@ fn mix_block(v: &mut [u64; 16], [a, b, c, d]: [usize; 4], x: u64, y: u64) {
 
 // Named stream payloads fit one BLAKE2b block. The digest-size parameter
 // is part of the hash; truncating a 64-byte digest gives another stream.
-fn entropy(seed: u32, stage: &str) -> [u32; 4] {
+pub(super) fn entropy(seed: u32, stage: &str) -> [u32; 4] {
     let payload = format!("settlers3-mapgen/v2/{seed}/{stage}");
     let mut block = [0; 128];
     block[..payload.len()].copy_from_slice(payload.as_bytes());
@@ -171,6 +171,25 @@ impl SeedStream {
                 return (product >> 32) as usize;
             }
         }
+    }
+
+    /// NumPy's uint8 uniform loop consumes four draws per 32-bit word.
+    /// Its byte buffer is local to each array invocation.
+    pub(super) fn resource_quantities(&mut self, count: usize) -> impl Iterator<Item = u8> + '_ {
+        let mut word = 0;
+        let mut remaining = 0;
+        (0..count).map(move |_| loop {
+            if remaining == 0 {
+                word = self.next_word();
+                remaining = 4;
+            }
+            let product = u16::from(word as u8) * 15;
+            word >>= 8;
+            remaining -= 1;
+            if product as u8 >= 1 {
+                break (product >> 8) as u8 + 1;
+            }
+        })
     }
 
     fn interval(&mut self, maximum: usize) -> usize {

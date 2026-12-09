@@ -199,6 +199,7 @@ impl SurfaceTerrain {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Family {
     target: u8,
     /// (Brush coefficient, expansion passes), in draw order.
@@ -234,59 +235,105 @@ pub(super) fn apply(
     rivers: &RiverTerrain,
     transitions: &TransitionTerrain,
 ) -> SurfaceTerrain {
-    let side = relief.initial.side();
+    apply_fields(
+        relief.initial.side(),
+        relief.relaxed(),
+        relief.mirror,
+        rivers,
+        transitions.ids(),
+        &[],
+    )
+}
+
+pub(super) fn apply_fields(
+    side: usize,
+    height: &[u8],
+    mirror: MirrorMode,
+    rivers: &RiverTerrain,
+    terrain: &[u8],
+    protected: &[bool],
+) -> SurfaceTerrain {
     let mut terrain = TerrainGrid {
         side,
-        ids: transitions.ids().to_vec(),
+        ids: terrain.to_vec(),
     };
     let [a, b, c] = rivers.rng_state;
     let mut rng = NativeRng16 { a, b, c };
     for family in FAMILIES {
-        protect_grass_boundary(&mut terrain);
-        for &(coefficient, expansions) in family.operations {
-            brush(
-                &mut terrain,
-                rivers.variants(),
-                &mut rng,
-                GRASS,
-                family.target,
-                coefficient,
-            );
-            for _ in 0..expansions {
-                terrain.replace_touching(GRASS, family.target, WORK);
-                terrain.replace(WORK, family.target);
-            }
-        }
-        terrain.replace(GRASS_BOUNDARY, GRASS);
-        for chance in [80, 60, 40, 20] {
-            erode(&mut terrain, &mut rng, family.target, chance);
-        }
-        if let Some([outer, inner]) = family.transition {
-            terrain.replace_touching(family.target, GRASS, outer);
-            terrain.replace_touching(family.target, outer, inner);
-        }
+        apply_family(&mut terrain, rivers.variants(), &mut rng, family, protected);
     }
-
     let mut variants = rivers.variants().to_vec();
-    if relief.mirror != MirrorMode::None {
+    if mirror != MirrorMode::None {
         for (i, variant) in variants.iter_mut().enumerate() {
-            if relief.mirror.reserved(side, i) {
+            if mirror.reserved(side, i) {
                 *variant = 0xff;
             }
         }
     }
     let detail_hits = [(GRASS, 0x12), (GRASS, 0x13), (ROCK, 0x22)]
-        .map(|(from, to)| brush(&mut terrain, &variants, &mut rng, from, to, 2));
+        .map(|(from, to)| brush(&mut terrain, &variants, &mut rng, from, to, 2, protected));
 
     SurfaceTerrain {
         side,
         ids: terrain.ids,
-        height: relief.relaxed().to_vec(),
+        height: height.to_vec(),
         variants,
-        mirror: relief.mirror,
+        mirror,
         rng_state: [rng.a, rng.b, rng.c],
         detail_hits,
     }
+}
+
+fn apply_family(
+    terrain: &mut TerrainGrid,
+    variants: &[u8],
+    rng: &mut NativeRng16,
+    family: Family,
+    protected: &[bool],
+) {
+    protect_grass_boundary(terrain);
+    for &(coefficient, expansions) in family.operations {
+        brush(
+            terrain,
+            variants,
+            rng,
+            GRASS,
+            family.target,
+            coefficient,
+            protected,
+        );
+        for _ in 0..expansions {
+            terrain.replace_touching_except(GRASS, family.target, WORK, protected);
+            terrain.replace(WORK, family.target);
+        }
+    }
+    terrain.replace(GRASS_BOUNDARY, GRASS);
+    for chance in [80, 60, 40, 20] {
+        erode(terrain, rng, family.target, chance, protected);
+    }
+    if let Some([outer, inner]) = family.transition {
+        terrain.replace_touching(family.target, GRASS, outer);
+        terrain.replace_touching(family.target, outer, inner);
+    }
+}
+
+pub(super) fn swamp_footprint_field(seed: u32) -> TerrainGrid {
+    let side = 256;
+    let mut terrain = TerrainGrid {
+        side,
+        ids: vec![GRASS; side * side],
+    };
+    let mut rng = NativeRng16::new(seed);
+    // The radius-two preset uses 120%, which rounds each operation count
+    // of the native swamp plan back to its unscaled value.
+    apply_family(
+        &mut terrain,
+        &vec![0; side * side],
+        &mut rng,
+        FAMILIES[1],
+        &[],
+    );
+    terrain
 }
 
 fn protect_grass_boundary(terrain: &mut TerrainGrid) {
@@ -305,13 +352,20 @@ fn protect_grass_boundary(terrain: &mut TerrainGrid) {
     }
 }
 
-fn erode(terrain: &mut TerrainGrid, rng: &mut NativeRng16, target: u8, chance: u16) {
+fn erode(
+    terrain: &mut TerrainGrid,
+    rng: &mut NativeRng16,
+    target: u8,
+    chance: u16,
+    protected: &[bool],
+) {
     let side = terrain.side;
     // The R4 visits candidates in row-major order. Working IDs never
     // become grass until the pass has consumed all of its draws.
     for row in 1..side - 1 {
         for i in row * side + 1..(row + 1) * side - 1 {
             if terrain.ids[i] == target
+                && !protected.get(i).copied().unwrap_or(false)
                 && terrain
                     .neighbours(i)
                     .iter()
@@ -332,6 +386,7 @@ fn brush(
     source: u8,
     target: u8,
     coefficient: usize,
+    protected: &[bool],
 ) -> usize {
     let side = terrain.side;
     let n64 = (side + (side & 0x3f)) / 64;
@@ -348,6 +403,7 @@ fn brush(
             }
             let i = row as usize * side + col as usize;
             if variants[i] == 0
+                && !protected.get(i).copied().unwrap_or(false)
                 && terrain.ids[i] == source
                 && terrain
                     .neighbours(i)

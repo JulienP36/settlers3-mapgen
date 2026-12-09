@@ -18,7 +18,7 @@ pub(crate) const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
     (704, 20),
     (768, 20),
 ];
-const NATIONS: [(u8, &str); 5] = [
+pub(crate) const NATIONS: [(u8, &str); 5] = [
     (255, "Choisir"),
     (0, "Romains"),
     (1, "Égyptiens"),

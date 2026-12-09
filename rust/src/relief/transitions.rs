@@ -28,6 +28,10 @@ impl TransitionTerrain {
 }
 
 impl TransitionTerrain {
+    pub(super) fn from_ids(ids: Vec<u8>) -> Self {
+        Self(ids)
+    }
+
     pub(super) fn normalize_ocean_edge(&mut self, side: usize) {
         self.0[..side].fill(7);
         self.0[side * (side - 1)..].fill(7);

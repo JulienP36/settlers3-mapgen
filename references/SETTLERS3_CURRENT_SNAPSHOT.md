@@ -120,9 +120,11 @@ Aucune nouvelle attestation exhaustive de jeu/éditeur n’est inventée.
   ondulée de l’itération précédente.
 - Build d’essai `66bdb7ecd2a83b6dc575a17e23e4901fec100b13`, CI Windows
   48247442626 réussie. ZIP Windows x64 téléchargé et contrôlé.
-- Prochaine tâche moteur. Enchaîner bonus, familles de terrain, contenu
-  et validations finales des îles. Voir l’étape 16 dans
-  `SETTLERS3_RUST_PORT.md`.
+- Contenu final des îles Legacy, mini-marais par civilisation, familles de
+  terrain, ressources, objets et contrôles. Neuf témoins R4, dont un cas
+  ondulé avec une alerte de topologie héritée et reproduite.
+- Prochaine tâche moteur. Autres profils, bonus optionnels et export.
+  Voir l’étape 17 dans `SETTLERS3_RUST_PORT.md`.
 
 - Lecture du 23 novembre : les apports du wiki, de Companion et d’Analyst
   sont recensés dans `SETTLERS3_SISTER_PROJECTS_REFERENCE.md`. Ils aident à

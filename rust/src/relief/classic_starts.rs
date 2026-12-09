@@ -245,12 +245,20 @@ impl StartArea {
         }
     }
 
+    pub fn terrain(&self) -> &[u8] {
+        &self.terrain
+    }
+
     pub fn height(&self) -> &[u8] {
         &self.height
     }
     pub fn objects(&self) -> &[u8] {
         &self.objects
     }
+    pub fn resources(&self) -> &[u8] {
+        &self.resources
+    }
+
     pub fn claims(&self) -> &[u8] {
         &self.claim
     }

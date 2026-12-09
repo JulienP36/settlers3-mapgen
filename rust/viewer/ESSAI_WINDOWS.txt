@@ -34,15 +34,15 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    ce terrain. Les joueurs sans position sont indiqués sous l’aperçu.
 
 9. Ouvrir « Îles », choisir « Îles individuelles », taille 768,
-   graine 2026101010, six joueurs, puis calculer. « Terrain » affiche le
-   relief classifié, les rives, les rivières et les départs numérotés.
-   Basculer entre « Contours », « Relief et lacs » et « Terrain »,
-   puis masquer et réafficher les départs.
+   graine 2026101010, six joueurs, puis calculer. « Contenu » affiche les
+   terrains finaux, les objets et les départs. Le survol indique le terrain,
+   la hauteur et les octets objet/ressource. Le panneau affiche les nombres
+   de cases de minerai et de poisson ainsi que les contrôles.
 10. Essayer « Îles par équipe » à 512, graine 2026100817 et quatre
-    joueurs, avec les équipes 1/1/2/2. Vérifier deux départs par île.
-    « Îles individuelles — relief ondulé » reprend le préréglage de
-    l’aperçu précédent. À 768, graine 42 et deux joueurs, il donne un
-    lac par île. Le terrain est affiché avant les bonus et le contenu.
+    joueurs, avec les équipes 1/1/2/2. Les quatre joueurs « Choisir »
+    doivent avoir un mini-marais. Dans « Civilisations », passer le
+    joueur 1 en « Romains » et recalculer. Il reste trois mini-marais.
+    La vue « Terrain » conserve la grille utilisée pour choisir les départs.
 
 Les réglages Custom restent en mémoire pendant l’essai. L’aperçu « Relief »
 utilise le parcours Classique et ses valeurs par défaut.

@@ -204,8 +204,9 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
 - [x] Classer le terrain insulaire par seuils locaux, porter les rivières
   Amélioré, les raccords et les départs avant les bonus. Port du profil
   standard des Îles individuelles et conservation de sa variante ondulée.
-- [ ] Enchaîner les bonus de départ insulaires et les couches de contenu,
-  puis les validations finales. Porter les autres profils et les formats d’export.
+- [x] Enchaîner le mini-marais, les familles de terrain, les ressources et
+  les objets des préréglages insulaires Legacy. Contrôles sur la carte finale.
+- [ ] Porter les autres profils, les bonus optionnels et les formats d’export.
 - [ ] Reprendre la structure et le design de l’interface après portage des
   fonctions. Priorité au moteur et à la parité, accord de Julien le 8 décembre.
   Voir `references/SETTLERS3_RUST_PORT.md`.

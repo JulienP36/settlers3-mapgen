@@ -15,7 +15,7 @@ use mapgen_edm::Map;
 
 use camera::{Camera, Projection};
 use custom::Custom;
-use island_view::{IslandStage, IslandView};
+use island_view::IslandView;
 use relief_view::ReliefView;
 
 const REFERENCE: &[u8] =
@@ -226,7 +226,7 @@ impl Viewer {
                 ui.separator();
                 ui.selectable_value(&mut self.view, View::Map, "Carte");
                 ui.selectable_value(&mut self.view, View::Relief, "Relief");
-                if self.view != View::Islands || self.islands.stage == IslandStage::Terrain {
+                if self.view != View::Islands || self.islands.stage.shows_starts() {
                     ui.separator();
                     ui.checkbox(&mut self.show_starts, "Départs");
                 }
@@ -323,7 +323,7 @@ impl Viewer {
             if self.view == View::Map {
                 let starts = self.image.map.starts().iter().copied().enumerate();
                 draw_starts(&painter, rect, camera, projection, side, starts);
-            } else if self.view == View::Islands && self.islands.stage == IslandStage::Terrain {
+            } else if self.view == View::Islands && self.islands.stage.shows_starts() {
                 if let Some(preview) = &self.islands.preview {
                     draw_starts(&painter, rect, camera, projection, side, preview.starts());
                 }

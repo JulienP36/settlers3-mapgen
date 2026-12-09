@@ -373,6 +373,29 @@ comme historique de la R4.
   des familles de terrain et du contenu insulaire, puis les validations
   finales. Les positions de cette étape précèdent les bonus et le contenu.
 
+## Étape 17 — contenu et contrôles des îles Legacy
+
+- Les trois géographies disponibles suivent le préréglage Legacy de la R4.
+  Le mini-marais est le seul bonus de départ activé par ce préréglage.
+  Sa forme vient du plan natif dans un domaine de travail. Le placement
+  respecte la masse terrestre du joueur et la sélection de civilisation
+  Asiatiques ou Choisir. Le terrain réservé et ses abords sont protégés.
+- Les familles de terrain reprennent le flux natif des rivières. Le profil
+  insulaire distribue les minerais selon Legacy et les poissons selon sa
+  distribution uniforme, puis place les objets natifs avec dégagement.
+  Le moteur contrôle les départs après les écritures finales.
+- Neuf témoins vérifient les sept grilles de `island-content.csv` (réservation,
+  terrain, hauteur, objets, ressources, drapeaux et accessibilité).
+  La sortie texte vérifie les deux états du PRNG, les mini-marais par slot,
+  les positions et onze contrôles regroupés de la R4. Comme dans la R4,
+  le témoin ondulé 768, graine 42, deux joueurs, signale que le nombre
+  de masses terrestres finales diffère du nombre d’îles demandé.
+- « Contenu » affiche la carte finale. « Terrain » montre la grille avant
+  les bonus, utilisée pour le choix des départs. Le panneau Civilisations
+  permet de tester l’éligibilité au mini-marais.
+- Restent les autres profils de génération, les bonus optionnels et
+  l’export EDM/MAP.
+
 ## Périmètre MapGen et Analyst
 
 - MapGen couvre la génération, l’inspection et la comparaison de cartes
