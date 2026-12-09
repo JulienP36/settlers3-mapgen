@@ -206,9 +206,18 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   standard des Îles individuelles et conservation de sa variante ondulée.
 - [x] Enchaîner le mini-marais, les familles de terrain, les ressources et
   les objets des préréglages insulaires Legacy. Contrôles sur la carte finale.
-- [ ] Porter les autres profils, les bonus optionnels et les formats d’export.
-- [ ] Reprendre la structure et le design de l’interface après portage des
-  fonctions. Priorité au moteur et à la parité, accord de Julien le 8 décembre.
+- [x] Lot 1 — écran de génération commun, inspection et export EDM/MAP
+  des moteurs déjà portés. Essai réel Windows, éditeur et jeu attendu.
+- [ ] Lot 2 — génération standard. Amélioré, Continental moderne, presets,
+  civilisations, équipes et départs dans l’écran commun.
+- [ ] Lot 3 — inspection, diagnostics, statistiques et graphiques R4.
+- [ ] Lot 4 — générateur Custom et bonus optionnels.
+- [ ] Lot 5 — historique, comparaison A/B, configurations et lots.
+- [ ] Lot 6 — archétypes personnalisés, formules et masques.
+- [ ] Lot 7 — lecture SAV et conversion en nouvelle carte.
+- [ ] Lot 8 — préférences et finition de l’interface, puis qualification.
+  R4 fixe la parité fonctionnelle. Companion et le wiki complètent les
+  références de rendu, d’interaction et de règles du jeu.
   Voir `references/SETTLERS3_RUST_PORT.md`.
 
 ## v2.1 — travaux de la référence Python

@@ -7,17 +7,7 @@ use mapgen_edm::relief::{
     NativeContent, TerrainStages,
 };
 
-pub(crate) const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
-    (256, 4),
-    (320, 6),
-    (384, 8),
-    (448, 11),
-    (512, 15),
-    (576, 19),
-    (640, 20),
-    (704, 20),
-    (768, 20),
-];
+pub(crate) use mapgen_edm::relief::SIZES_AND_PLAYERS;
 pub(crate) const NATIONS: [(u8, &str); 5] = [
     (255, "Choisir"),
     (0, "Romains"),

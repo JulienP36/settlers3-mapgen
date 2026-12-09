@@ -7,20 +7,103 @@ use std::process::ExitCode;
 use std::str::FromStr;
 
 use mapgen_edm::{
+    export::{self, ExportFormat, ExportPlayers},
     relief::{
-        select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, FinishedRelief,
-        IslandGeometry, IslandKind, IslandRelief, IslandTerrain, MirrorMode, StartArea,
+        select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, DepartureMode,
+        FinishedRelief, Geography, IslandGeometry, IslandKind, IslandRelief, IslandTerrain,
+        MapRequest, MirrorMode, PlayerOptions, StartArea,
     },
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --playable SIDE SEED classic|individual|individual-simplex|teams MIRROR STARTS TEAMS NATIONS OUTPUT_DIR [test|empty]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
     let input = args.next().ok_or(USAGE)?;
     if input == "--help" || input == "-h" {
         println!("{USAGE}");
+        return Ok(());
+    }
+
+    if input == "--playable" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let geography = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+            Some("classic") => Geography::Classic,
+            Some("individual") => Geography::Islands(IslandKind::Individual),
+            Some("individual-simplex") => Geography::Islands(IslandKind::IndividualSimplex),
+            Some("teams") => Geography::Islands(IslandKind::Teams),
+            _ => return Err(USAGE.into()),
+        };
+        let mirror = MirrorMode::try_from(parse_number::<u8>(args.next())?)?;
+        let departure = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+            Some("auto") => DepartureMode::Automatic,
+            Some("classic") => DepartureMode::Classic,
+            Some("spacing") => DepartureMode::Spacing,
+            Some("fair") => DepartureMode::Fair,
+            Some("teams") => DepartureMode::Teams,
+            Some("islands") => DepartureMode::Islands,
+            _ => return Err(USAGE.into()),
+        };
+        let parse_slots = |arg: Option<OsString>| -> Result<Vec<u8>, Box<dyn Error>> {
+            Ok(arg
+                .ok_or(USAGE)?
+                .to_str()
+                .ok_or(USAGE)?
+                .split('/')
+                .map(str::parse)
+                .collect::<Result<Vec<_>, _>>()?)
+        };
+        let teams = parse_slots(args.next())?;
+        let nations = parse_slots(args.next())?;
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        if teams.len() != nations.len() {
+            return Err(USAGE.into());
+        }
+        let players = teams
+            .into_iter()
+            .zip(nations)
+            .map(|(team, nation)| PlayerOptions { team, nation })
+            .collect();
+        let selection = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+            None => ExportPlayers::All,
+            Some("test") => ExportPlayers::Placed,
+            Some("empty") => ExportPlayers::Empty,
+            _ => return Err(USAGE.into()),
+        };
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let result = MapRequest {
+            side,
+            seed,
+            geography,
+            departure,
+            mirror,
+            players,
+        }
+        .generate()?;
+        let edm = export::encode(&result.map, &result.slots, ExportFormat::Edm, selection)?;
+        let map = if selection == ExportPlayers::All {
+            Some(export::encode(
+                &result.map,
+                &result.slots,
+                ExportFormat::Map,
+                selection,
+            )?)
+        } else {
+            None
+        };
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("preview.area"), result.map.area())?;
+        fs::write(directory.join("generated.edm"), edm)?;
+        if let Some(map) = map {
+            fs::write(directory.join("generated.map"), map)?;
+        }
+        let positions: Vec<_> = result.slots.iter().map(|slot| slot.position).collect();
+        let (starts, disabled) = format_slots(&positions);
+        println!("{starts}|{disabled}");
         return Ok(());
     }
 

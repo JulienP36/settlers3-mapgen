@@ -1,0 +1,307 @@
+//! EDM/MAP output through the verified R4 scaffolds.
+
+use crate::{decrypt, read_u32, Map, CELL_BYTES, HEADER_BYTES, PLAYER_BYTES};
+use std::fmt;
+
+const EDM: &[u8] = include_bytes!("../../data/scaffold_768.edm");
+const MAP: &[u8] = include_bytes!("../../data/scaffold_768.map");
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    Edm,
+    Map,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum ExportPlayers {
+    #[default]
+    All,
+    Placed,
+    Empty,
+}
+
+#[derive(Debug)]
+pub enum ExportError {
+    Incomplete,
+    TestRequiresEdm,
+    InvalidMap,
+    InvalidScaffold,
+    HeightCorrection,
+}
+
+impl fmt::Display for ExportError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(match self {
+            Self::Incomplete => "Des joueurs sont sans départ. Utiliser un EDM de test.",
+            Self::TestRequiresEdm => "L’export de test est réservé aux EDM.",
+            Self::InvalidMap => "Grille ou données joueurs invalides.",
+            Self::InvalidScaffold => "Structure du modèle EDM/MAP invalide.",
+            Self::HeightCorrection => "La correction des hauteurs de l’éditeur ne converge pas.",
+        })
+    }
+}
+
+impl std::error::Error for ExportError {}
+
+/// Slot parameters captured when the displayed map was generated.
+#[derive(Clone, Copy)]
+pub struct ExportSlot {
+    pub position: Option<(u32, u32)>,
+    pub nation: u8,
+    pub team: u8,
+}
+
+pub fn encode(
+    map: &Map,
+    slots: &[ExportSlot],
+    format: ExportFormat,
+    players: ExportPlayers,
+) -> Result<Vec<u8>, ExportError> {
+    let side = map.side();
+    if !(256..=768).contains(&side) || side % 64 != 0 || slots.len() > 20 {
+        return Err(ExportError::InvalidMap);
+    }
+    if format == ExportFormat::Map && players != ExportPlayers::All {
+        return Err(ExportError::TestRequiresEdm);
+    }
+    if players == ExportPlayers::All && slots.iter().any(|slot| slot.position.is_none()) {
+        return Err(ExportError::Incomplete);
+    }
+    let players: Vec<_> = if players == ExportPlayers::Empty {
+        Vec::new()
+    } else {
+        slots
+            .iter()
+            .filter_map(|slot| slot.position.map(|point| (point, slot.nation, slot.team)))
+            .collect()
+    };
+    if players.iter().any(|&((x, y), nation, team)| {
+        x as usize >= side || y as usize >= side || !matches!(nation, 0..=3 | 255) || team > 20
+    }) {
+        return Err(ExportError::InvalidMap);
+    }
+    let mut area = map.area().to_vec();
+    prepare_editor(&mut area, side)?;
+    let template = match format {
+        ExportFormat::Edm => EDM,
+        ExportFormat::Map => MAP,
+    };
+    let mut version = read_u32(&template[4..8]);
+    let mut output = vec![0; HEADER_BYTES];
+    let mut seen = [false; 7];
+    let mut offset = HEADER_BYTES;
+    let mut terminal = false;
+    while let Some(header) = template[offset..].get(..HEADER_BYTES) {
+        let kind = read_u32(&header[..4]);
+        let length = read_u32(&header[4..8]) as usize;
+        if length < HEADER_BYTES || length > template.len() - offset {
+            return Err(ExportError::InvalidScaffold);
+        }
+        let whole_part = &template[offset..offset + length];
+        let payload = &whole_part[HEADER_BYTES..];
+        offset += length;
+        let mut replacement = None;
+        match kind {
+            1 if !seen[1] && payload.len() >= 24 => {
+                let mut info = decrypt(&payload[..24], 1);
+                info[4..8].copy_from_slice(&(players.len() as u32).to_le_bytes());
+                info[8..12].copy_from_slice(&2_u32.to_le_bytes()); // Legacy goods: Medium.
+                replacement = Some(info);
+                seen[1] = true;
+            }
+            2 if !seen[2] => {
+                let mut records = vec![0; players.len() * PLAYER_BYTES];
+                for (bytes, &((x, y), nation, _)) in
+                    records.chunks_exact_mut(PLAYER_BYTES).zip(&players)
+                {
+                    bytes[..4].copy_from_slice(&u32::from(nation).to_le_bytes());
+                    bytes[4..8].copy_from_slice(&x.to_le_bytes());
+                    bytes[8..12].copy_from_slice(&y.to_le_bytes());
+                    if nation == 3 {
+                        version = version.max(11);
+                    }
+                }
+                replacement = Some(records);
+                seen[2] = true;
+            }
+            3 if !seen[3] && payload.len() >= 33 => {
+                let mut setup = decrypt(&payload[..33], 3);
+                let mut alliances = [None; 21];
+                let mut next = 0;
+                for &(_, _, team) in &players {
+                    let mut allocation = || {
+                        let id = next;
+                        next += 1;
+                        id
+                    };
+                    let encoded = if team == 0 {
+                        allocation()
+                    } else {
+                        *alliances[usize::from(team)].get_or_insert_with(allocation)
+                    };
+                    setup.extend([encoded, 0]);
+                }
+                replacement = Some(setup);
+                seen[3] = true;
+            }
+            4 => replacement = Some(minimap(&area, side)),
+            6 if !seen[6] && crate::read_area(payload).is_some() => {
+                let mut encoded = (side as u32).to_le_bytes().to_vec();
+                encoded.extend_from_slice(&area);
+                replacement = Some(encoded);
+                seen[6] = true;
+            }
+            9 if payload.len() >= 4 => {
+                let goods = decrypt(payload, 9);
+                if 8_u64 * u64::from(read_u32(&goods[..4])) + 4 == goods.len() as u64
+                    && goods[4..].chunks_exact(8).any(|record| record[4] > 33)
+                {
+                    version = version.max(11);
+                }
+            }
+            _ => {}
+        }
+        if let Some(replacement) = replacement {
+            output.extend_from_slice(&kind.to_le_bytes());
+            output.extend_from_slice(&((replacement.len() + HEADER_BYTES) as u32).to_le_bytes());
+            let mut key = kind as u8;
+            output.extend(replacement.into_iter().map(|byte| {
+                let encoded = byte ^ key;
+                key = (key << 1) ^ byte;
+                encoded
+            }));
+        } else {
+            output.extend_from_slice(whole_part);
+        }
+        terminal = kind == 0 && length == HEADER_BYTES;
+    }
+    if !terminal || ![1, 2, 3, 6].into_iter().all(|i| seen[i]) {
+        return Err(ExportError::InvalidScaffold);
+    }
+    let remainder = output.len() % 4;
+    if remainder != 0 {
+        output.extend_from_slice(&(remainder as u32).to_le_bytes()[..4 - remainder]);
+    }
+    output[4..8].copy_from_slice(&version.to_le_bytes());
+    let checksum = output[8..].chunks_exact(4).fold(0_u32, |acc, word| {
+        (acc >> 31) | ((acc << 1) ^ read_u32(word))
+    });
+    output[..4].copy_from_slice(&checksum.to_le_bytes());
+    Ok(output)
+}
+
+fn minimap(area: &[u8], side: usize) -> Vec<u8> {
+    const SIZE: usize = 256;
+    let mut bytes = (SIZE as u32).to_le_bytes().to_vec();
+    bytes.reserve(SIZE * SIZE * 2);
+    for row in 0..SIZE {
+        let y = (2 * row + 1) * side / (2 * SIZE);
+        for col in 0..SIZE {
+            let x = (2 * col + 1) * side / (2 * SIZE);
+            let i = (y * side + x) * CELL_BYTES;
+            let [r, g, b] = crate::preview::color(area[i + 1], area[i + 2]);
+            let pixel = u16::from(r >> 3) << 10 | u16::from(g >> 3) << 5 | u16::from(b >> 3);
+            bytes.extend_from_slice(&pixel.to_le_bytes());
+        }
+    }
+    bytes
+}
+
+fn prepare_editor(area: &mut [u8], side: usize) -> Result<(), ExportError> {
+    for y in 1..side - 1 {
+        for x in 1..side - 1 {
+            let cell = y * side + x;
+            let i = cell * CELL_BYTES;
+            match area[i + 1] {
+                48 if [
+                    cell - side - 1,
+                    cell - side,
+                    cell - 1,
+                    cell + 1,
+                    cell + side,
+                    cell + side + 1,
+                ]
+                .into_iter()
+                .any(|neighbor| area[neighbor * CELL_BYTES + 1] == 0) =>
+                {
+                    area[i + 1] = 250;
+                    area[i + 4] |= 1;
+                    area[i] = 0;
+                }
+                48 => {
+                    area[i + 4] &= 254;
+                    area[i] = area[i].max(1);
+                }
+                80 | 81 => area[i + 4] &= 254,
+                _ => {}
+            }
+        }
+    }
+
+    let mut height: Vec<i32> = area
+        .chunks_exact(CELL_BYTES)
+        .map(|cell| {
+            if cell[1] <= 7 || cell[1] == 250 {
+                0
+            } else {
+                i32::from(cell[0].max(1))
+            }
+        })
+        .collect();
+    for _ in 0..1024 {
+        let mut changed = false;
+        for y in 0..side {
+            for x in 0..side {
+                let i = y * side + x;
+                let center = height[i];
+                let (north_a, north_b) = if y > 0 {
+                    (height[i - side], height[i - side - usize::from(x > 0)])
+                } else {
+                    (center, center)
+                };
+                let (south_a, south_b) = if y + 1 < side {
+                    (
+                        height[i + side],
+                        height[i + side + usize::from(x + 1 < side)],
+                    )
+                } else {
+                    (center, center)
+                };
+                let north_min = if y > 0 {
+                    north_a.min(north_b).min(225)
+                } else {
+                    center
+                };
+                let south_min = if y + 1 < side {
+                    south_a.min(south_b).min(225)
+                } else {
+                    center
+                };
+                let lower =
+                    (center - north_a.max(north_b) + 7).min(center - south_a.max(south_b) + 5);
+                let upper = (north_min - center + 5).min(south_min - center + 7);
+                if upper < 0 || lower < 0 {
+                    if (upper + lower >= 0 && upper < 0) || (upper + lower < 0 && upper < lower) {
+                        height[i] = (center + upper.min(0)).max(0);
+                    }
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            for (cell, height) in area.chunks_exact_mut(CELL_BYTES).zip(height) {
+                cell[0] = height as u8;
+                match cell[1] {
+                    80 | 81 => cell[4] |= 1,
+                    250 => {
+                        cell[1] = 48;
+                        cell[4] &= 254;
+                    }
+                    _ => {}
+                }
+            }
+            return Ok(());
+        }
+    }
+    Err(ExportError::HeightCorrection)
+}

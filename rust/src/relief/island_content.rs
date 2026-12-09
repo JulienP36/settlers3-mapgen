@@ -206,7 +206,7 @@ fn starts_spaced(positions: &[Option<(u32, u32)>]) -> bool {
     true
 }
 
-fn native_checks(area: &StartArea) -> [IslandCheck; 5] {
+pub(super) fn native_checks(area: &StartArea) -> [IslandCheck; 5] {
     let terrain = area.terrain();
     let side = area.side;
     let mut edge = true;

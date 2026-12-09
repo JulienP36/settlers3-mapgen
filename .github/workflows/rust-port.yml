@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/rust-port.yml'
       - 'rust/**'
+      - 'data/scaffold_768.edm'
+      - 'data/scaffold_768.map'
       - 'tests/fixtures/imported_goods_r49/1-768-Echappee.edm'
       - 'tests/fixtures/imported_map_r50/Wokkel.map'
 
@@ -274,6 +276,35 @@ jobs:
               if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Island $field differs for $($case.kind) / $($case.side) / $($case.seed)" }
             }
           }
+      - name: Compare generated EDM and MAP exports with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'playable'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/playable.csv')) {
+            if (Test-Path $output) { Remove-Item -Recurse $output }
+            $params = @('--playable', $case.side, $case.seed, $case.kind, $case.mirror, $case.starts, $case.teams, $case.nations, $output)
+            if ($case.players -ne 'all') { $params += $case.players }
+            $starts = & $inspector @params
+            if ($LASTEXITCODE -ne 0 -or $starts -cne $case.slots) { throw "Generated departures differ: $($case.kind) / $($case.seed): $starts" }
+            $fields = @{ 'preview.area' = $case.area; 'generated.edm' = $case.edm; 'generated.map' = $case.map }
+            foreach ($name in $fields.Keys) {
+              $path = Join-Path $output $name
+              if (!$fields[$name]) {
+                if (Test-Path $path) { throw "Unexpected $name in test export" }
+                continue
+              }
+              if ((Get-FileHash $path).Hash -ne $fields[$name]) { throw "Export $name differs: $($case.kind) / $($case.seed)" }
+              if ($name -ne 'preview.area') {
+                & $inspector $path
+                if ($LASTEXITCODE -ne 0) { throw "Cannot reopen $name" }
+              }
+            }
+          }
+          $incomplete = Join-Path $env:RUNNER_TEMP 'incomplete-normal'
+          & $inspector --playable 256 0 classic 3 auto 0/0/5/5 255/0/3/1 $incomplete
+          if ($LASTEXITCODE -eq 0 -or (Test-Path $incomplete)) { throw "Incomplete normal export was accepted" }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -290,6 +321,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Contenu-Iles-Windows-x64
+          name: Settlers3MapGen-Rust-Generation-Export-Windows-x64
           path: windows-preview/
           if-no-files-found: error

@@ -3,47 +3,22 @@ Settlers III MapGen — Prototype Rust pour Windows x64
 Extraire le ZIP puis ouvrir Settlers3MapGen-Rust.exe.
 La carte de référence Échappée 768 et ses 12 départs sont intégrés.
 
-1. Zoomer à la molette près d’un repère, puis glisser pour déplacer la carte.
-   « Ajuster » revient à une vue d’ensemble.
-2. Survoler la carte pour lire les coordonnées et les six valeurs natives
-   en bas. Essayer les projections « Carré » et « Oblique ».
-3. Faire défiler le panneau Custom jusqu’aux Arbres, modifier un champ,
-   tester les sections repliables et redimensionner la fenêtre.
-4. Si souhaité, déposer un fichier .EDM ou .MAP sur la fenêtre.
-   Le point de vue reste en place. « Ajuster » recadre la nouvelle carte.
-
-5. Cliquer sur « Relief », conserver la taille 768 et la graine proposée,
-   choisir le nombre de joueurs, ouvrir « Civilisations » au besoin,
-   puis cliquer sur « Calculer le relief ». La vue « Contenu » affiche les
-   départs numérotés et les objets, et compte les cases de minerais et de poissons.
-   La case « Départs » masque ou affiche les repères.
-   Survoler une case pour lire les octets d’objet et de ressource.
-   Le dernier chiffre hexadécimal code le stock. Un premier chiffre nul
-   associé à un stock positif indique des poissons.
-6. Basculer sur « Surface » pour examiner le terrain seul, puis
-   « Transitions » pour revenir aux raccords structurels. « Carte »
-   réaffiche la carte précédente et son point de vue.
-
-7. Dans « Miroir », sélectionner « Les deux », puis recalculer. La vue
-   « Contenu » affiche les deux symétries et les départs groupés.
-   Les vues intermédiaires montrent les étapes avant la copie miroir.
-
-8. Dans le menu « Départs », sélectionner « Équilibré », puis recalculer.
-   Essayer « Éloignement », ou « Par équipes » avec les groupes 1/1/2/2
-   dans le panneau « Équipes ». « Automatique » utilise Éloignement sur
-   ce terrain. Les joueurs sans position sont indiqués sous l’aperçu.
-
-9. Ouvrir « Îles », choisir « Îles individuelles », taille 768,
-   graine 2026101010, six joueurs, puis calculer. « Contenu » affiche les
-   terrains finaux, les objets et les départs. Le survol indique le terrain,
-   la hauteur et les octets objet/ressource. Le panneau affiche les nombres
-   de cases de minerai et de poisson ainsi que les contrôles.
-10. Essayer « Îles par équipe » à 512, graine 2026100817 et quatre
-    joueurs, avec les équipes 1/1/2/2. Les quatre joueurs « Choisir »
-    doivent avoir un mini-marais. Dans « Civilisations », passer le
-    joueur 1 en « Romains » et recalculer. Il reste trois mini-marais.
-    La vue « Terrain » conserve la grille utilisée pour choisir les départs.
-
-Les réglages Custom restent en mémoire pendant l’essai. L’aperçu « Relief »
-utilise le parcours Classique et ses valeurs par défaut.
-Les départs utilisent le niveau de biens moyen. L’export viendra dans un jalon suivant.
+1. Dans « Carte », ouvre le panneau « Génération ». Avec Classique, 512,
+   graine 2026100817 et quatre joueurs, clique sur « Générer la carte ».
+   Vérifie les départs et le résultat des contrôles. Survole quelques cases,
+   zoome et déplace la carte.
+2. Clique sur « Exporter EDM ou MAP… ». Choisis « EDM · éditeur », vérifie
+   le chemin de destination et enregistre. Refais l’opération avec
+   « MAP · jeu ». Le dossier proposé est output, à côté de l’exécutable.
+3. « Ouvrir le dossier » retrouve les fichiers. « Ouvrir le fichier » passe
+   par les associations Windows. Dans l’éditeur Settlers III, utilise aussi
+   la commande d’ouverture pour sélectionner l’EDM et vérifier la taille et
+   les positions. Charge le MAP comme carte personnalisée dans Settlers III,
+   après l’avoir placé dans le dossier de cartes de ton installation si besoin.
+4. Génère « Îles par équipe », 512, graine 2026100817, équipes 1/1/2/2.
+   Après export, vérifie deux départs par île et deux équipes.
+5. Pour vérifier le cas incomplet, choisis Classique, 256, graine 0, quatre
+   joueurs, départs Automatique et miroir « Les deux ». L’export MAP est
+   refusé si des départs manquent. L’EDM de test garde les départs disponibles.
+6. Dépose un EDM ou MAP exporté dans MapGen pour contrôler sa réouverture.
+   L’export applique à une copie la préparation d’altitude de l’éditeur.

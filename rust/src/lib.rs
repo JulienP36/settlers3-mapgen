@@ -1,5 +1,6 @@
-//! Read-only EDM/MAP grid, player starts and static preview.
+//! EDM/MAP grid, player starts and static preview.
 
+pub mod export;
 mod preview;
 pub mod relief;
 

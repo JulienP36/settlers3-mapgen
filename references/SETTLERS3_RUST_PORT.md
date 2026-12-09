@@ -402,6 +402,27 @@ comme historique de la R4.
 - Restent les autres profils de génération, les bonus optionnels et
   l’export EDM/MAP.
 
+## Étape 18 — génération, inspection et export de la carte
+
+- Priorité validée par Julien. Le panneau commun « Génération » produit et
+  inspecte les cartes Legacy Classique et insulaires. La carte est affichée
+  avec ses départs et contrôles, puis exportable sans modifier la session.
+  La R4 fixe le comportement. Companion éclaire le rendu et les interactions,
+  le wiki et autres projets apparentés documentent les mécanismes du jeu.
+- L’export reprend les scaffolds R4, la préparation United des hauteurs,
+  les métadonnées joueurs, la miniature MAP RGB555, l’alignement et le
+  checksum. L’EDM de test permet un résultat avec départs incomplets,
+  l’EDM vide en retire tous. Le MAP normal demande des départs complets.
+- Huit cas R4 concordent au niveau des grilles avant export, des positions
+  et des fichiers complets. La CI rouvre les fichiers avec le lecteur
+  Rust. Le bouton d’ouverture utilise l’association Windows. Le joueur
+  peut également sélectionner le fichier dans l’éditeur ou le jeu.
+- L’ouverture dans les applications Settlers III reste à essayer sur
+  un poste Windows équipé. Suivre la fiche d’essai du ZIP.
+- Suite validée. Génération standard Amélioré et Continental moderne,
+  puis inspection, Custom, session/configurations/lots, archétype,
+  SAV et finition.
+
 ## Périmètre MapGen et Analyst
 
 - MapGen couvre la génération, l’inspection et la comparaison de cartes

@@ -18,6 +18,7 @@ mod island_relief;
 mod island_resources;
 mod island_starts;
 mod mirror;
+mod playable;
 mod player_starts;
 mod python_random;
 mod river_policy;
@@ -39,6 +40,9 @@ pub use island_layout::{IslandCalibration, IslandError, IslandGeometry, IslandKi
 pub use island_relief::{IslandRelief, IslandReliefError, IslandTerrain};
 pub use island_starts::{select_island_starts, IslandStarts};
 pub use mirror::{InvalidMirrorMode, MirrorMode};
+pub use playable::{
+    DepartureMode, Geography, MapRequest, PlayableMap, PlayerOptions, SIZES_AND_PLAYERS,
+};
 pub use player_starts::{select_spacing_starts, PlayerStarts};
 pub use rivers::RiverTerrain;
 pub use surface::SurfaceTerrain;

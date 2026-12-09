@@ -2,10 +2,11 @@
 
 mod camera;
 mod custom;
+mod generation;
 mod island_view;
 mod relief_view;
 
-use std::fs;
+use std::{fs, sync::Arc};
 
 use eframe::egui::{
     self, epaint::Vertex, pos2, vec2, Color32, Context, Mesh, Pos2, Rect, RichText, Sense, Stroke,
@@ -15,7 +16,12 @@ use mapgen_edm::Map;
 
 use camera::{Camera, Projection};
 use custom::Custom;
+use generation::Generation;
 use island_view::IslandView;
+use mapgen_edm::{
+    export::ExportSlot,
+    relief::{IslandCheck, PlayableMap},
+};
 use relief_view::ReliefView;
 
 const REFERENCE: &[u8] =
@@ -44,22 +50,54 @@ const PLAYER_COLORS: [(u8, u8, u8); 20] = [
     (125, 160, 205),
 ];
 
+struct GeneratedData {
+    slots: Vec<ExportSlot>,
+    checks: Vec<IslandCheck>,
+}
+
 struct MapImage {
     name: String,
-    map: Map,
+    map: Arc<Map>,
     texture: TextureHandle,
+    generated: Option<GeneratedData>,
 }
 
 impl MapImage {
     fn load(ctx: &Context, bytes: &[u8], name: String) -> Result<Self, String> {
         let map = Map::from_bytes(bytes).map_err(|error| error.to_string())?;
+        Self::new(ctx, map, name, None)
+    }
+
+    fn generated(ctx: &Context, name: String, result: PlayableMap) -> Result<Self, String> {
+        Self::new(
+            ctx,
+            result.map,
+            name,
+            Some(GeneratedData {
+                slots: result.slots,
+                checks: result.checks,
+            }),
+        )
+    }
+
+    fn new(
+        ctx: &Context,
+        map: Map,
+        name: String,
+        generated: Option<GeneratedData>,
+    ) -> Result<Self, String> {
         let side = map.side();
         if side == 0 || side > ctx.input(|input| input.max_texture_side) {
             return Err(format!("Dimension non affichable ({side} × {side})"));
         }
         let image = egui::ColorImage::from_rgb([side, side], &map.global_rgb());
         let texture = ctx.load_texture(&name, image, TextureOptions::NEAREST);
-        Ok(Self { name, map, texture })
+        Ok(Self {
+            name,
+            map: Arc::new(map),
+            texture,
+            generated,
+        })
     }
 }
 
@@ -127,6 +165,7 @@ enum View {
 struct Viewer {
     image: MapImage,
     custom: Custom,
+    generation: Generation,
     camera: Option<Camera>,
     relief_camera: Option<Camera>,
     relief: ReliefView,
@@ -144,6 +183,7 @@ impl Viewer {
         Ok(Self {
             image: MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned())?,
             custom: Custom::default(),
+            generation: Generation::default(),
             camera: None,
             relief_camera: None,
             relief: ReliefView::default(),
@@ -152,7 +192,7 @@ impl Viewer {
             island_camera: None,
             projection: Projection::Oblique,
             show_starts: true,
-            show_custom: true,
+            show_custom: false,
             error: None,
         })
     }
@@ -160,6 +200,7 @@ impl Viewer {
     fn replace(&mut self, result: Result<MapImage, String>) {
         match result {
             Ok(image) => {
+                self.generation.close_export();
                 self.image = image;
                 self.view = View::Map;
                 self.error = None;
@@ -321,8 +362,17 @@ impl Viewer {
         draw_raster(&painter, rect, camera, projection, side, texture);
         if self.show_starts {
             if self.view == View::Map {
-                let starts = self.image.map.starts().iter().copied().enumerate();
-                draw_starts(&painter, rect, camera, projection, side, starts);
+                if let Some(data) = &self.image.generated {
+                    let starts = data
+                        .slots
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, slot)| slot.position.map(|point| (i, point)));
+                    draw_starts(&painter, rect, camera, projection, side, starts);
+                } else {
+                    let starts = self.image.map.starts().iter().copied().enumerate();
+                    draw_starts(&painter, rect, camera, projection, side, starts);
+                }
             } else if self.view == View::Islands && self.islands.stage.shows_starts() {
                 if let Some(preview) = &self.islands.preview {
                     draw_starts(&painter, rect, camera, projection, side, preview.starts());
@@ -410,6 +460,10 @@ impl Viewer {
 impl eframe::App for Viewer {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.handle_drop(ctx);
+        if let Some(result) = self.generation.poll() {
+            self.replace(result.and_then(|(name, result)| MapImage::generated(ctx, name, result)));
+            self.show_custom = false;
+        }
         if self.relief.poll(ctx) {
             self.relief_camera = None;
         }
@@ -435,7 +489,14 @@ impl eframe::App for Viewer {
                 .default_width(345.0)
                 .width_range(302.0..=470.0)
                 .show(ctx, |ui| self.custom.show(ui));
+        } else {
+            egui::SidePanel::right("generation panel")
+                .resizable(true)
+                .default_width(345.0)
+                .width_range(302.0..=500.0)
+                .show(ctx, |ui| self.generation.panel(ui, &self.image));
         }
+        self.generation.export_dialog(ctx, &self.image);
         egui::CentralPanel::default().show(ctx, |ui| self.canvas(ui));
     }
 }

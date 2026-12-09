@@ -125,8 +125,12 @@ Aucune nouvelle attestation exhaustive de jeu/éditeur n’est inventée.
   ondulé avec une alerte de topologie héritée et reproduite.
 - Build d’essai `7681622113e113e110ea1fb4b3d5dcec0f99d7d5`, CI Windows
   48293171022 réussie. ZIP Windows x64 téléchargé et contrôlé.
-- Prochaine tâche moteur. Autres profils, bonus optionnels et export.
-  Voir l’étape 17 dans `SETTLERS3_RUST_PORT.md`.
+- Lot 1 de la feuille de route révisée. Écran commun pour générer,
+  inspecter et exporter les cartes Legacy Classique et insulaires.
+  Huit témoins R4 concordent sur les fichiers EDM/MAP complets.
+  Ouverture réelle dans l’éditeur et le jeu à confirmer sous Windows.
+- Prochaine tâche. Génération standard Amélioré et Continental moderne.
+  Voir l’étape 18 dans `SETTLERS3_RUST_PORT.md`.
 
 - Lecture du 23 novembre : les apports du wiki, de Companion et d’Analyst
   sont recensés dans `SETTLERS3_SISTER_PROJECTS_REFERENCE.md`. Ils aident à
