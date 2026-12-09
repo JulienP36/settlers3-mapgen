@@ -41,6 +41,10 @@ impl TransitionTerrain {
         }
     }
 
+    pub(super) fn into_ids(self) -> Vec<u8> {
+        self.0
+    }
+
     pub(super) fn prune_disconnected_rivers(&mut self, side: usize) {
         let river = |terrain: u8| (0x60..=0x63).contains(&terrain);
         let neighbours = |i: usize| {

@@ -1,8 +1,8 @@
-//! Shared request and final map for the Legacy generation workflow.
+//! Shared request and final map for the standard generation workflow.
 
 use super::{
     select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, IslandCheck, IslandGeometry,
-    IslandKind, IslandTerrain, MirrorMode, StartArea,
+    IslandKind, IslandRelief, IslandTerrain, MirrorMode, StartArea, SurfaceTerrain,
 };
 use crate::{export::ExportSlot, Map, CELL_BYTES};
 
@@ -22,6 +22,7 @@ pub const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
 pub enum Geography {
     #[default]
     Classic,
+    Continental,
     Islands(IslandKind),
 }
 
@@ -84,7 +85,7 @@ impl MapRequest {
         }
         let teams: Vec<_> = self.players.iter().map(|p| p.team).collect();
         let (area, starts, mut checks) = match self.geography {
-            Geography::Classic => self.classic(&teams)?,
+            Geography::Classic | Geography::Continental => self.continental_map(&teams)?,
             Geography::Islands(kind) => {
                 if self.mirror != MirrorMode::None
                     || !matches!(
@@ -122,7 +123,7 @@ impl MapRequest {
                 team: player.team,
             })
             .collect();
-        if self.geography == Geography::Classic {
+        if !matches!(self.geography, Geography::Islands(_)) {
             checks.push(IslandCheck {
                 label: "Tous les joueurs ont un départ",
                 passed: starts.iter().all(Option::is_some),
@@ -152,26 +153,81 @@ impl MapRequest {
         Ok(PlayableMap { map, slots, checks })
     }
 
-    fn classic(
+    fn continental_surface(&self) -> Result<SurfaceTerrain, String> {
+        let layout =
+            IslandGeometry::continental(self.side, self.seed).map_err(|error| error.to_string())?;
+        let relief = IslandRelief::generate(&layout).map_err(|error| error.to_string())?;
+        let primary = super::classify::island_terrain(
+            self.side,
+            &relief.height,
+            &relief.labels,
+            &layout.calibration,
+        );
+        let rivers =
+            super::rivers::route_continental(self.side, &relief.height, &primary, self.seed)
+                .map_err(|error| error.to_string())?;
+        let mut transitions = rivers.transitions();
+        transitions.prune_disconnected_rivers(self.side);
+        Ok(super::surface::apply_fields(
+            self.side,
+            &relief.height,
+            self.mirror,
+            &rivers,
+            transitions.ids(),
+            &[],
+        ))
+    }
+
+    fn finish_continental_content(
+        &self,
+        surface: &mut SurfaceTerrain,
+        content: &mut super::NativeContent,
+    ) {
+        if self.geography == Geography::Continental {
+            surface.prune_disconnected_rivers();
+            content.resources = self.continental_resources(surface.ids());
+        }
+    }
+
+    fn continental_resources(&self, terrain: &[u8]) -> Vec<u8> {
+        let reservation = vec![false; terrain.len()];
+        super::island_resources::place(self.side, terrain, &reservation, self.seed)
+    }
+
+    fn continental_map(
         &self,
         teams: &[u8],
     ) -> Result<(StartArea, Vec<Option<(u32, u32)>>, Vec<IslandCheck>), String> {
         if self.departure == DepartureMode::Islands {
             return Err("Le placement insulaire exige un archétype d’îles.".into());
         }
-        let grid = ClassicRelief::generate_finished_with_mirror(self.side, self.seed, self.mirror)
-            .map_err(|error| error.to_string())?;
-        let mut stages = grid.terrain_stages().map_err(|error| error.to_string())?;
-        let surface = &mut stages.surface;
+        let mut surface = if self.geography == Geography::Continental {
+            self.continental_surface()?
+        } else {
+            ClassicRelief::generate_finished_with_mirror(self.side, self.seed, self.mirror)
+                .and_then(|grid| grid.terrain_stages())
+                .map_err(|error| error.to_string())?
+                .surface
+        };
         let (content, positions) = match self.departure {
             DepartureMode::Fair => {
-                let (content, selection) = surface
-                    .finish_content_with_fair_starts(self.seed, teams.len())
+                let (mut content, selection) = surface
+                    .finish_content_with_fair_resources(
+                        self.seed,
+                        teams.len(),
+                        |terrain, resources| {
+                            if self.geography == Geography::Continental {
+                                *resources = self.continental_resources(terrain);
+                            }
+                        },
+                    )
                     .map_err(|error| error.to_string())?;
+                self.finish_continental_content(&mut surface, &mut content);
                 (content, selection.positions)
             }
             mode => {
-                let content = surface.finish_content();
+                let mut content = surface.finish_content();
+                self.finish_continental_content(&mut surface, &mut content);
                 let positions = match mode {
                     DepartureMode::Classic => {
                         let slots: Vec<_> = self

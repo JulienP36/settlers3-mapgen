@@ -276,6 +276,22 @@ jobs:
               if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Island $field differs for $($case.kind) / $($case.side) / $($case.seed)" }
             }
           }
+      - name: Compare modern Continental relief and lakes with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'continental-relief'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/continental_relief.csv')) {
+            $counts = & $inspector --continental-relief $case.side $case.seed $output
+            if ($LASTEXITCODE -ne 0) { throw "Continental relief failed: $($case.side) / $($case.seed)" }
+            $lakes, $lakeCells = $counts.Split(';')[0..1]
+            if ($lakes -ne $case.lakes -or $lakeCells -ne $case.lake_cells) { throw "Continental lakes differ" }
+            foreach ($field in @('contour', 'labels', 'height')) {
+              $path = Join-Path $output "$field.bin"
+              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Continental $field differs: $($case.side) / $($case.seed)" }
+            }
+          }
       - name: Compare generated EDM and MAP exports with MapGen R4
         shell: pwsh
         run: |
@@ -322,6 +338,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Generation-Export-Windows-x64
+          name: Settlers3MapGen-Rust-Continental-Windows-x64
           path: windows-preview/
           if-no-files-found: error

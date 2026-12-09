@@ -125,10 +125,6 @@ impl IslandRelief {
         let count = geometry.calibration.len();
         let mut labels = geometry.labels().to_vec();
         let depth = distance_field(side, |i| labels[i] == 0, i32::MAX).expect("island channel");
-        let mut groups = vec![0; count];
-        for &label in &geometry.player_labels {
-            groups[usize::from(label - 1)] += 1;
-        }
         let mut members = vec![Vec::new(); count];
         for (i, &label) in labels.iter().enumerate() {
             if label != 0 {
@@ -159,7 +155,7 @@ impl IslandRelief {
                 let points = local_points(cells, side);
                 let depths: Vec<f32> = cells.iter().map(|&i| depth[i] as f32).collect();
                 let radius = area_radius(cells.len());
-                let team_size = groups[island].min(8);
+                let team_size = geometry.relief_scale[island].min(8);
                 let power = (1.0 - 0.55 * libm::log2(team_size as f64) / libm::log2(20.0)) as f32;
                 let maximum_depth = cells.iter().map(|&i| depth[i]).max().unwrap();
                 let scale = (0.45 * f64::from(maximum_depth)).max(16.0);

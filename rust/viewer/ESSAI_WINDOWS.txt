@@ -15,10 +15,14 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    la commande d’ouverture pour sélectionner l’EDM et vérifier la taille et
    les positions. Charge le MAP comme carte personnalisée dans Settlers III,
    après l’avoir placé dans le dossier de cartes de ton installation si besoin.
-4. Génère « Îles par équipe », 512, graine 2026100817, équipes 1/1/2/2.
+4. Sélectionne « Continental » dans Archétype sous le moteur Classique.
+   Essaie 512, graine 2026100817, quatre joueurs, équipes 1/1/2/2 et départs
+   « Par équipes ». La carte a un continent, trois lacs de relief et quatre
+   départs. Exporte EDM et MAP, puis ouvre-les par le même parcours.
+5. Génère « Îles par équipe », 512, graine 2026100817, équipes 1/1/2/2.
    Après export, vérifie deux départs par île et deux équipes.
-5. Pour vérifier le cas incomplet, choisis Classique, 256, graine 0, quatre
+6. Pour vérifier le cas incomplet, choisis Classique, 256, graine 0, quatre
    joueurs, départs Automatique et miroir « Les deux ». L’export MAP est
    refusé si des départs manquent. L’EDM de test garde les départs disponibles.
-6. Dépose un EDM ou MAP exporté dans MapGen pour contrôler sa réouverture.
+7. Dépose un EDM ou MAP exporté dans MapGen pour contrôler sa réouverture.
    L’export applique à une copie la préparation d’altitude de l’éditeur.

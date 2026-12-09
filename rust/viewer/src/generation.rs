@@ -17,8 +17,9 @@ use mapgen_edm::{
 
 use crate::{relief_view::NATIONS, MapImage};
 
-const GEOGRAPHIES: [(Geography, &str); 4] = [
+const GEOGRAPHIES: [(Geography, &str); 5] = [
     (Geography::Classic, "Classique"),
+    (Geography::Continental, "Continental"),
     (
         Geography::Islands(IslandKind::IndividualSimplex),
         "Îles individuelles",
@@ -129,7 +130,8 @@ impl Generation {
                         .selected_text(name)
                         .show_ui(ui, |ui| {
                             for (id, name) in DEPARTURES {
-                                let available = if self.geography == Geography::Classic {
+                                let available = if !matches!(self.geography, Geography::Islands(_))
+                                {
                                     id != DepartureMode::Islands
                                 } else {
                                     matches!(id, DepartureMode::Automatic | DepartureMode::Islands)
@@ -140,7 +142,7 @@ impl Generation {
                             }
                         });
                     ui.end_row();
-                    if self.geography == Geography::Classic {
+                    if !matches!(self.geography, Geography::Islands(_)) {
                         ui.label("Miroir");
                         let modes = [
                             (MirrorMode::None, "Aucun"),
@@ -397,6 +399,7 @@ impl Generation {
         };
         let geography = match self.geography {
             Geography::Classic => "Classique",
+            Geography::Continental => "Continental",
             Geography::Islands(IslandKind::IndividualSimplex) => "Iles-individuelles",
             Geography::Islands(IslandKind::Teams) => "Iles-par-equipe",
             Geography::Islands(IslandKind::Individual) => "Iles-ondulées",

@@ -82,6 +82,7 @@ pub struct IslandGeometry {
     labels: Vec<u8>,
     pub(super) seed: u32,
     pub(super) kind: IslandKind,
+    pub(super) relief_scale: Vec<usize>,
     pub centres: Vec<Centre>,
     pub contour_sizes: Vec<usize>,
     pub calibration: Vec<IslandCalibration>,
@@ -134,6 +135,49 @@ impl IslandGeometry {
             player_labels.push(label);
         }
         let contour_sizes = targets(side, kind, &capacities);
+        Self::pack(
+            side,
+            seed,
+            kind,
+            capacities,
+            contour_sizes,
+            player_labels,
+            false,
+        )
+    }
+
+    /// The Continental preset uses one contour and a physical relief scale.
+    /// Its land budget and elevation do not depend on players or teams.
+    pub fn continental(side: usize, seed: u32) -> Result<Self, IslandError> {
+        if !(256..=768).contains(&side) || side % 64 != 0 {
+            return Err(IslandError::Side);
+        }
+        let terrain_cells = side.pow(2) as f64;
+        let scale = (terrain_cells * continental_reference(side) / 100.0 / 60_000.0)
+            .round_ties_even()
+            .clamp(2.0, 8.0) as usize;
+        let contour =
+            (terrain_cells * continental_ocean_reference(side) / 100.0).round_ties_even() as usize;
+        Self::pack(
+            side,
+            seed,
+            IslandKind::Teams,
+            vec![scale],
+            vec![contour],
+            Vec::new(),
+            true,
+        )
+    }
+
+    fn pack(
+        side: usize,
+        seed: u32,
+        kind: IslandKind,
+        capacities: Vec<usize>,
+        contour_sizes: Vec<usize>,
+        player_labels: Vec<u8>,
+        continental: bool,
+    ) -> Result<Self, IslandError> {
         let channel = 8.max((side as f64 * 0.015).round_ties_even() as usize);
         for layout_attempt in 0..12 {
             let (centres, owners) = layout(
@@ -169,11 +213,20 @@ impl IslandGeometry {
                     seed,
                     kind,
                     centres,
-                    calibration: contour_sizes
-                        .iter()
-                        .copied()
-                        .map(IslandCalibration::from_area)
-                        .collect(),
+                    calibration: if continental {
+                        vec![IslandCalibration {
+                            amplitude_percent: 100,
+                            mountain: 140,
+                            snow: 200,
+                        }]
+                    } else {
+                        contour_sizes
+                            .iter()
+                            .copied()
+                            .map(IslandCalibration::from_area)
+                            .collect()
+                    },
+                    relief_scale: capacities,
                     contour_sizes,
                     player_labels,
                     channel,
@@ -195,18 +248,10 @@ fn interpolate(side: usize, samples: &[(usize, f64)]) -> f64 {
     samples.last().unwrap().1
 }
 
-fn targets(side: usize, kind: IslandKind, capacities: &[usize]) -> Vec<usize> {
-    let count = capacities.len();
-    let base = 56.5;
-    if kind != IslandKind::Teams {
-        return vec![
-            (side.pow(2) as f64 * base / 100.0 / count as f64).round_ties_even() as usize;
-            count
-        ];
-    }
-    let reference = if side < 384 {
+fn continental_reference(side: usize) -> f64 {
+    if side < 384 {
         let inland = (1.0 - 2.0 * 40.26 / side as f64).max(0.0);
-        base.max(inland * inland * 100.0)
+        56.5_f64.max(inland * inland * 100.0)
     } else {
         interpolate(
             side,
@@ -220,8 +265,24 @@ fn targets(side: usize, kind: IslandKind, capacities: &[usize]) -> Vec<usize> {
                 (768, 79.78),
             ],
         )
-    };
-    let ocean = reference + interpolate(side, &[(256, 0.0), (384, 3.0), (512, 2.25), (768, 1.5)]);
+    }
+}
+
+fn continental_ocean_reference(side: usize) -> f64 {
+    continental_reference(side)
+        + interpolate(side, &[(256, 0.0), (384, 3.0), (512, 2.25), (768, 1.5)])
+}
+
+fn targets(side: usize, kind: IslandKind, capacities: &[usize]) -> Vec<usize> {
+    let count = capacities.len();
+    let base = 56.5;
+    if kind != IslandKind::Teams {
+        return vec![
+            (side.pow(2) as f64 * base / 100.0 / count as f64).round_ties_even() as usize;
+            count
+        ];
+    }
+    let ocean = continental_ocean_reference(side);
     let percent = base + (ocean - base) / count as f64;
     let total = (side.pow(2) as f64 * percent / 100.0).round_ties_even() as usize;
     let players = capacities.iter().sum::<usize>();

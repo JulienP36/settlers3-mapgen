@@ -208,8 +208,10 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   les objets des préréglages insulaires Legacy. Contrôles sur la carte finale.
 - [x] Lot 1 — écran de génération commun, inspection et export EDM/MAP
   des moteurs déjà portés. Essai réel Windows, éditeur et jeu attendu.
-- [ ] Lot 2 — génération standard. Amélioré, Continental moderne, presets,
-  civilisations, équipes et départs dans l’écran commun.
+- [ ] Lot 2 — génération standard. Continental moderne est raccordé au
+  moteur Classique dans l’écran commun, avec départs et exports. Restent
+  le moteur Amélioré et les choix de joueurs de la R4 encore à porter, comme
+  les équipes aléatoires.
 - [ ] Lot 3 — inspection, diagnostics, statistiques et graphiques R4.
 - [ ] Lot 4 — générateur Custom et bonus optionnels.
 - [ ] Lot 5 — historique, comparaison A/B, configurations et lots.

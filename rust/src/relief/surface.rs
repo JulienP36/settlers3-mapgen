@@ -50,6 +50,15 @@ impl SurfaceTerrain {
         seed: u32,
         players: usize,
     ) -> Result<(NativeContent, super::PlayerStarts), super::StartError> {
+        self.finish_content_with_fair_resources(seed, players, |_, _| {})
+    }
+
+    pub(super) fn finish_content_with_fair_resources(
+        &mut self,
+        seed: u32,
+        players: usize,
+        replace_resources: impl FnOnce(&[u8], &mut Vec<u8>),
+    ) -> Result<(NativeContent, super::PlayerStarts), super::StartError> {
         use super::{
             fair_starts,
             player_starts::{dilate, index, START_OFFSETS},
@@ -63,6 +72,7 @@ impl SurfaceTerrain {
                 let mut ids = self.ids.clone();
                 let mut resources = resources.to_vec();
                 mirror.copy_fields(side, [&mut height, &mut ids, &mut resources]);
+                replace_resources(&ids, &mut resources);
                 let objects = vec![0; ids.len()];
                 let mut area =
                     super::StartArea::generated(side, &height, &ids, &objects, &resources);
@@ -123,6 +133,12 @@ impl SurfaceTerrain {
             );
         }
         self.normalize_ocean_edge();
+    }
+
+    pub(super) fn prune_disconnected_rivers(&mut self) {
+        let mut terrain = super::TransitionTerrain::from_ids(std::mem::take(&mut self.ids));
+        terrain.prune_disconnected_rivers(self.side);
+        self.ids = terrain.into_ids();
     }
 
     pub fn start_area(

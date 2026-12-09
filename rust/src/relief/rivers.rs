@@ -63,6 +63,18 @@ pub(super) fn route(
     Ok(grid.finish(rng, systems, path_cells))
 }
 
+pub(super) fn route_continental(
+    side: usize,
+    heights: &[u8],
+    primary: &ClassifiedTerrain,
+    seed: u32,
+) -> Result<RiverTerrain, ReliefError> {
+    let mut grid = RoutingGrid::new(side, heights, primary);
+    let mut rng = NativeRng16::new(seed);
+    let (systems, path_cells) = scan(&mut grid, &mut rng, 100, Some(seed), true)?;
+    Ok(grid.finish(rng, systems, path_cells))
+}
+
 pub(super) fn route_islands(
     side: usize,
     heights: &[u8],

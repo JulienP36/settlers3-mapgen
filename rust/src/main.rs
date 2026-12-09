@@ -16,7 +16,7 @@ use mapgen_edm::{
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --playable SIDE SEED classic|individual|individual-simplex|teams MIRROR STARTS TEAMS NATIONS OUTPUT_DIR [test|empty]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --playable SIDE SEED classic|continental|individual|individual-simplex|teams MIRROR STARTS TEAMS NATIONS OUTPUT_DIR [test|empty]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --continental-relief SIDE SEED OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -31,6 +31,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         let seed = parse_number(args.next())?;
         let geography = match args.next().as_deref().and_then(|arg| arg.to_str()) {
             Some("classic") => Geography::Classic,
+            Some("continental") => Geography::Continental,
             Some("individual") => Geography::Islands(IslandKind::Individual),
             Some("individual-simplex") => Geography::Islands(IslandKind::IndividualSimplex),
             Some("teams") => Geography::Islands(IslandKind::Teams),
@@ -397,6 +398,18 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
+    if input == "--continental-relief" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let layout = IslandGeometry::continental(side, seed)?;
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("contour.bin"), layout.labels())?;
+        return write_island_relief(&layout, &directory);
+    }
     if [
         "--island-layout",
         "--island-starts",
@@ -523,33 +536,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         if input == "--island-relief" {
-            let relief = IslandRelief::generate(&layout)?;
-            for (name, data) in [
-                ("labels", &relief.labels),
-                ("raw", &relief.raw),
-                ("coastal", &relief.coastal),
-                ("relaxed", &relief.relaxed),
-                ("height", &relief.height),
-            ] {
-                fs::write(directory.join(format!("{name}.bin")), data)?;
-            }
-            let format_counts = |counts: &[usize]| {
-                counts
-                    .iter()
-                    .map(usize::to_string)
-                    .collect::<Vec<_>>()
-                    .join("/")
-            };
-            println!(
-                "{};{};{};{};{};{}",
-                format_counts(&relief.lake_counts),
-                format_counts(&relief.lake_cells),
-                format_counts(&relief.attempts),
-                relief.relaxation_passes,
-                relief.detail_changed_cells,
-                relief.detail_passes
-            );
-            return Ok(());
+            return write_island_relief(&layout, &directory);
         }
         fs::write(directory.join("labels.bin"), layout.labels())?;
         let centres = layout
@@ -637,6 +624,39 @@ fn parse_number<T: FromStr>(arg: Option<OsString>) -> Result<T, &'static str> {
 fn report_relief_state(relief: &FinishedRelief) {
     let [a, b, c] = relief.rng_state;
     println!("{} {a} {b} {c}", relief.passes);
+}
+
+fn write_island_relief(
+    layout: &IslandGeometry,
+    directory: &std::path::Path,
+) -> Result<(), Box<dyn Error>> {
+    let relief = IslandRelief::generate(layout)?;
+    for (name, data) in [
+        ("labels", &relief.labels),
+        ("raw", &relief.raw),
+        ("coastal", &relief.coastal),
+        ("relaxed", &relief.relaxed),
+        ("height", &relief.height),
+    ] {
+        fs::write(directory.join(format!("{name}.bin")), data)?;
+    }
+    let format_counts = |counts: &[usize]| {
+        counts
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join("/")
+    };
+    println!(
+        "{};{};{};{};{};{}",
+        format_counts(&relief.lake_counts),
+        format_counts(&relief.lake_cells),
+        format_counts(&relief.attempts),
+        relief.relaxation_passes,
+        relief.detail_changed_cells,
+        relief.detail_passes
+    );
+    Ok(())
 }
 
 fn main() -> ExitCode {
