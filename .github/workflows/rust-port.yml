@@ -300,7 +300,7 @@ jobs:
           $output = Join-Path $env:RUNNER_TEMP 'upgraded-stages'
           foreach ($case in (Import-Csv 'rust/tests/fixtures/upgraded_stages.csv')) {
             $starts = & $inspector --upgraded-objects $case.side $case.seed $case.kind $case.mirror $output $case.starts $case.teams
-            if ($LASTEXITCODE -ne 0 -or [string]$starts -cne $case.slots) { throw "Upgraded departures differ: $($case.kind) / $($case.seed)" }
+            if ($LASTEXITCODE -ne 0 -or ([string]$starts) -cne ([string]$case.slots)) { throw "Upgraded departures differ: $($case.kind) / $($case.seed)" }
             foreach ($field in @('height', 'terrain', 'minerals', 'fish', 'trees', 'decorations', 'stones')) {
               $path = Join-Path $output "$field.bin"
               if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Upgraded $field differs: $($case.kind) / $($case.seed)" }
