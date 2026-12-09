@@ -232,10 +232,15 @@ pub(super) fn native_checks(area: &StartArea) -> [IslandCheck; 5] {
             1..=15 => water,
             _ => matches!(id, 0x20..=0x23 | 0x80 | 0x81) && (stock & 0x0f) != 0,
         };
-        objects &= object == 0
-            || (!water
-                && !matches!(id, 17 | 32..=35 | 128 | 129)
-                && access == u8::from(object != 127));
+        objects &= match object {
+            0 => true,
+            111..=114 => id == 7 && access == 1,
+            _ => {
+                !water
+                    && !matches!(id, 17 | 32..=35 | 128 | 129)
+                    && access == u8::from(object != 127)
+            }
+        };
         hydro &= (!water || (area.height()[i] == 0 && access == 1))
             && (!matches!(id, 0x80 | 0x81 | 0x70) || access == 1);
         if matches!(id, 96..=99) {
