@@ -123,6 +123,8 @@ Aucune nouvelle attestation exhaustive de jeu/éditeur n’est inventée.
 - Contenu final des îles Legacy, mini-marais par civilisation, familles de
   terrain, ressources, objets et contrôles. Neuf témoins R4, dont un cas
   ondulé avec une alerte de topologie héritée et reproduite.
+- Build d’essai `7681622113e113e110ea1fb4b3d5dcec0f99d7d5`, CI Windows
+  48293171022 réussie. ZIP Windows x64 téléchargé et contrôlé.
 - Prochaine tâche moteur. Autres profils, bonus optionnels et export.
   Voir l’étape 17 dans `SETTLERS3_RUST_PORT.md`.
 

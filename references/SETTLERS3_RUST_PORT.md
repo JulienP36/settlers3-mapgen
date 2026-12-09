@@ -375,6 +375,12 @@ comme historique de la R4.
 
 ## Étape 17 — contenu et contrôles des îles Legacy
 
+- Version d’essai `7681622113e113e110ea1fb4b3d5dcec0f99d7d5` sur `rust-port`.
+  [CI Windows réussie](https://github.com/JulienP36/settlers3-mapgen/actions/runs/48293171022).
+  Artefact 16277248484 vérifié après téléchargement (empreinte GitHub,
+  exécutable PE x64 et fiche d’essai).
+- Aperçu testé sous Linux sur le préréglage individuel 768, graine
+  2026101010, avec six départs, six mini-marais et onze contrôles réussis.
 - Les trois géographies disponibles suivent le préréglage Legacy de la R4.
   Le mini-marais est le seul bonus de départ activé par ce préréglage.
   Sa forme vient du plan natif dans un domaine de travail. Le placement
