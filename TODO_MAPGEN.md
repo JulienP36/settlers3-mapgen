@@ -212,7 +212,10 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   couvrent Classique, Continental et les deux archétypes insulaires, avec
   départs, exports et tirage reproductible des équipes. Ouverture en jeu
   et dans l’éditeur à confirmer sous Windows.
-- [ ] Lot 3 — inspection, diagnostics, statistiques et graphiques R4.
+- [ ] Lot 3 — premier ensemble disponible pour essai. Inspection par case,
+  vues globale/altitudes/ressources, diagnostics, statistiques et 16
+  graphiques. Poursuivre la parité R4 pour les calques spécialisés, les
+  départs valides (éditeur/jeu) et les interactions carte–graphiques.
 - [ ] Lot 4 — générateur Custom et bonus optionnels.
 - [ ] Lot 5 — historique, comparaison A/B, configurations et lots.
 - [ ] Lot 6 — archétypes personnalisés, formules et masques.

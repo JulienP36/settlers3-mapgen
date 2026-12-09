@@ -1,5 +1,6 @@
 //! EDM/MAP grid, player starts and static preview.
 
+pub mod analysis;
 pub mod export;
 mod preview;
 pub mod relief;

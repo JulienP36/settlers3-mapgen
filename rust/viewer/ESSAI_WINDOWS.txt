@@ -35,3 +35,9 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    refusé si des départs manquent. L’EDM de test garde les départs disponibles.
 8. Dépose un EDM ou MAP exporté dans MapGen pour contrôler sa réouverture.
    L’export applique à une copie la préparation d’altitude de l’éditeur.
+9. Dans « Carte », ouvre « Diagnostics », « Statistiques » et « Graphiques ».
+   Échappée doit afficher 12 départs et 392 892 unités de poisson. Essaie les
+   graphiques « Stock minier » et « Minerais proches ». Passe de « Vue globale »
+   à « Altitudes » ou « Ressources », puis survole une case pour lire son
+   altitude et sa pente maximale. Génère ensuite une nouvelle carte et vérifie
+   que les panneaux affichent les valeurs de cette nouvelle carte.

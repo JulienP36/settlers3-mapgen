@@ -1,12 +1,17 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod analysis_view;
 mod camera;
 mod custom;
 mod generation;
 mod island_view;
 mod relief_view;
 
-use std::{fs, sync::Arc};
+use std::{
+    cell::OnceCell,
+    fs,
+    sync::{mpsc, Arc},
+};
 
 use eframe::egui::{
     self, epaint::Vertex, pos2, vec2, Color32, Context, Mesh, Pos2, Rect, RichText, Sense, Stroke,
@@ -14,11 +19,13 @@ use eframe::egui::{
 };
 use mapgen_edm::Map;
 
+use analysis_view::{Layer, Panel};
 use camera::{Camera, Projection};
 use custom::Custom;
 use generation::Generation;
 use island_view::IslandView;
 use mapgen_edm::{
+    analysis::MapStats,
     export::{ExportGoods, ExportSlot},
     relief::{IslandCheck, PlayableMap},
 };
@@ -56,11 +63,21 @@ struct GeneratedData {
     checks: Vec<IslandCheck>,
 }
 
+enum Analysis {
+    Idle,
+    Pending(mpsc::Receiver<Box<MapStats>>),
+    Ready(Box<MapStats>),
+    Failed,
+}
+
 struct MapImage {
     name: String,
     map: Arc<Map>,
     texture: TextureHandle,
     generated: Option<GeneratedData>,
+    stats: Analysis,
+    height: OnceCell<TextureHandle>,
+    resources: OnceCell<TextureHandle>,
 }
 
 impl MapImage {
@@ -99,7 +116,56 @@ impl MapImage {
             map: Arc::new(map),
             texture,
             generated,
+            stats: Analysis::Idle,
+            height: OnceCell::new(),
+            resources: OnceCell::new(),
         })
+    }
+
+    fn texture(&self, layer: Layer, ctx: &Context) -> &TextureHandle {
+        match layer {
+            Layer::Global => &self.texture,
+            Layer::Height => self.height.get_or_init(|| layer.texture(&self.map, ctx)),
+            Layer::Resources => self.resources.get_or_init(|| layer.texture(&self.map, ctx)),
+        }
+    }
+
+    fn request_analysis(&mut self, ctx: &Context) {
+        match &self.stats {
+            Analysis::Idle => {
+                let (send, receive) = mpsc::channel();
+                let map = Arc::clone(&self.map);
+                let starts: Vec<_> = match &self.generated {
+                    Some(data) => data
+                        .slots
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, slot)| slot.position.map(|pos| (i, pos)))
+                        .collect(),
+                    None => map.starts().iter().copied().enumerate().collect(),
+                };
+                let ctx = ctx.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("map analysis".into())
+                    .spawn(move || {
+                        let stats = MapStats::from_map(&map, starts);
+                        if send.send(Box::new(stats)).is_ok() {
+                            ctx.request_repaint();
+                        }
+                    });
+                self.stats = if spawned.is_ok() {
+                    Analysis::Pending(receive)
+                } else {
+                    Analysis::Failed
+                };
+            }
+            Analysis::Pending(receive) => match receive.try_recv() {
+                Ok(stats) => self.stats = Analysis::Ready(stats),
+                Err(mpsc::TryRecvError::Disconnected) => self.stats = Analysis::Failed,
+                Err(mpsc::TryRecvError::Empty) => (),
+            },
+            Analysis::Ready(_) | Analysis::Failed => (),
+        }
     }
 }
 
@@ -177,6 +243,9 @@ struct Viewer {
     projection: Projection,
     show_starts: bool,
     show_custom: bool,
+    panel: Panel,
+    layer: Layer,
+    chart: usize,
     error: Option<String>,
 }
 
@@ -195,6 +264,9 @@ impl Viewer {
             projection: Projection::Oblique,
             show_starts: true,
             show_custom: false,
+            panel: Panel::Generation,
+            layer: Layer::Global,
+            chart: 0,
             error: None,
         })
     }
@@ -275,7 +347,29 @@ impl Viewer {
                 }
                 ui.selectable_value(&mut self.view, View::Islands, "Îles");
                 if self.view == View::Map {
+                    egui::ComboBox::from_id_salt("map layer")
+                        .selected_text(self.layer.label())
+                        .show_ui(ui, |ui| {
+                            for layer in [Layer::Global, Layer::Height, Layer::Resources] {
+                                ui.selectable_value(&mut self.layer, layer, layer.label());
+                            }
+                        });
                     ui.toggle_value(&mut self.show_custom, "Custom");
+                    ui.separator();
+                    for (panel, label) in [
+                        (Panel::Generation, "Génération"),
+                        (Panel::Diagnostics, "Diagnostics"),
+                        (Panel::Statistics, "Statistiques"),
+                        (Panel::Charts, "Graphiques"),
+                    ] {
+                        if ui
+                            .selectable_label(!self.show_custom && self.panel == panel, label)
+                            .clicked()
+                        {
+                            self.show_custom = false;
+                            self.panel = panel;
+                        }
+                    }
                     ui.weak("Déposer un fichier .EDM ou .MAP");
                 }
             });
@@ -312,7 +406,11 @@ impl Viewer {
                 &mut self.relief_camera,
             )
         } else {
-            (self.image.map.side(), &self.image.texture, &mut self.camera)
+            (
+                self.image.map.side(),
+                self.image.texture(self.layer, ui.ctx()),
+                &mut self.camera,
+            )
         };
         let mut zoom = 1.0;
         let mut fit = false;
@@ -440,18 +538,8 @@ impl Viewer {
                         }
                     });
                 }
-            } else if let Some([height, ground, object, claim, access, resource]) =
-                self.image.map.cell(x, y)
-            {
-                ui.horizontal_wrapped(|ui| {
-                    ui.strong(format!("Case {x}, {y}"));
-                    ui.monospace(format!(
-                        "Haut. {height}   Terrain {ground}   Objet {object}"
-                    ));
-                    ui.monospace(format!(
-                        "Territoire {claim}   Accès {access}   Ressource {resource}"
-                    ));
-                });
+            } else if let Some(cell) = self.image.map.cell(x, y) {
+                analysis_view::inspect(ui, x, y, &self.image.map, *cell);
             }
         } else {
             ui.weak("Survoler la carte pour lire une case.");
@@ -491,6 +579,15 @@ impl eframe::App for Viewer {
                 .default_width(345.0)
                 .width_range(302.0..=470.0)
                 .show(ctx, |ui| self.custom.show(ui));
+        } else if self.panel != Panel::Generation {
+            self.image.request_analysis(ctx);
+            egui::SidePanel::right("analysis panel")
+                .resizable(true)
+                .default_width(430.0)
+                .width_range(302.0..=620.0)
+                .show(ctx, |ui| {
+                    analysis_view::show(ui, &self.image, self.panel, &mut self.chart)
+                });
         } else {
             egui::SidePanel::right("generation panel")
                 .resizable(true)
