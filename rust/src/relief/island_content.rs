@@ -91,6 +91,24 @@ impl IslandTerrain {
             content.resources(),
         );
         validate_final(&area, &self.starts.players)?;
+        let (features, checks) = self.checks(&area, nations);
+        Ok(IslandContent {
+            area,
+            content,
+            surface_rng: surface.rng_state,
+            swamp_cells_by_slot,
+            features,
+            checks,
+            bonus_reservation,
+        })
+    }
+    pub(super) fn checks(
+        &self,
+        area: &StartArea,
+        nations: &[u8],
+    ) -> (Vec<IslandFeatures>, Vec<IslandCheck>) {
+        let side = self.side;
+        let positions = &self.starts.players.positions;
         let mut features: Vec<_> = (0..self.player_labels.iter().copied().max().unwrap_or(0))
             .map(|_| IslandFeatures::default())
             .collect();
@@ -116,7 +134,7 @@ impl IslandTerrain {
                 required_swamps[usize::from(self.player_labels[slot] - 1)] = true;
             }
         }
-        let mut checks = Vec::from(native_checks(&area));
+        let mut checks = Vec::from(native_checks(area));
         checks.extend([
             IslandCheck {
                 label: "Départs dégagés et espacés",
@@ -146,15 +164,7 @@ impl IslandTerrain {
                 passed: features.iter().all(|island| island.river_cells != 0),
             },
         ]);
-        Ok(IslandContent {
-            area,
-            content,
-            surface_rng: surface.rng_state,
-            swamp_cells_by_slot,
-            features,
-            checks,
-            bonus_reservation,
-        })
+        (features, checks)
     }
 }
 

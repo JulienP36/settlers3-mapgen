@@ -20,6 +20,7 @@ mod island_starts;
 mod mirror;
 mod playable;
 mod player_starts;
+mod player_teams;
 mod python_random;
 mod quota_seed;
 mod river_policy;

@@ -48,6 +48,7 @@ pub struct Generation {
     mirror: MirrorMode,
     count: usize,
     players: [PlayerOptions; 20],
+    random_team_count: u8,
     pending: Option<Receiver<Result<(String, PlayableMap), String>>>,
     export_path: Option<String>,
     saving: Option<Receiver<Result<PathBuf, String>>>,
@@ -67,6 +68,7 @@ impl Default for Generation {
             mirror: MirrorMode::None,
             count: 4,
             players: [PlayerOptions::default(); 20],
+            random_team_count: 2,
             pending: None,
             export_path: None,
             saving: None,
@@ -91,18 +93,7 @@ impl Generation {
                         })
                         .show_ui(ui, |ui| {
                             ui.selectable_value(&mut self.engine, EngineMode::Classic, "Classique");
-                            if ui
-                                .selectable_value(
-                                    &mut self.engine,
-                                    EngineMode::Upgraded,
-                                    "Amélioré",
-                                )
-                                .changed()
-                                && matches!(self.geography, Geography::Islands(_))
-                            {
-                                self.geography = Geography::Continental;
-                                self.departure = DepartureMode::Automatic;
-                            }
+                            ui.selectable_value(&mut self.engine, EngineMode::Upgraded, "Amélioré");
                         });
                     ui.end_row();
                     ui.label("Archétype");
@@ -115,11 +106,6 @@ impl Generation {
                         .selected_text(name)
                         .show_ui(ui, |ui| {
                             for (id, name) in GEOGRAPHIES {
-                                if self.engine == EngineMode::Upgraded
-                                    && matches!(id, Geography::Islands(_))
-                                {
-                                    continue;
-                                }
                                 if ui.selectable_value(&mut self.geography, id, name).changed() {
                                     self.departure = DepartureMode::Automatic;
                                     self.mirror = MirrorMode::None;
@@ -162,7 +148,13 @@ impl Generation {
                                 {
                                     id != DepartureMode::Islands
                                 } else {
-                                    matches!(id, DepartureMode::Automatic | DepartureMode::Islands)
+                                    matches!(
+                                        id,
+                                        DepartureMode::Automatic
+                                            | DepartureMode::Islands
+                                            | DepartureMode::Spacing
+                                    ) || (self.geography == Geography::Islands(IslandKind::Teams)
+                                        && id == DepartureMode::Teams)
                                 };
                                 if available {
                                     ui.selectable_value(&mut self.departure, id, name);
@@ -209,11 +201,36 @@ impl Generation {
                                         ui.selectable_value(&mut player.nation, id, name);
                                     }
                                 });
-                            ui.add(egui::DragValue::new(&mut player.team).range(0..=20));
+                            let label = match player.team {
+                                -1 => "?".into(),
+                                0 => "—".into(),
+                                number => number.to_string(),
+                            };
+                            egui::ComboBox::from_id_salt(("team", i))
+                                .selected_text(label)
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut player.team, -1, "? · Aléatoire");
+                                    ui.selectable_value(&mut player.team, 0, "— · Sans équipe");
+                                    for team in 1..=20 {
+                                        ui.selectable_value(
+                                            &mut player.team,
+                                            team,
+                                            team.to_string(),
+                                        );
+                                    }
+                                });
                             ui.end_row();
                         }
                     });
-                    ui.weak("0 · Sans équipe");
+                    if self.players[..self.count]
+                        .iter()
+                        .any(|player| player.team == -1)
+                    {
+                        ui.horizontal(|ui| {
+                            ui.label("Nombre d’équipes");
+                            ui.add(egui::DragValue::new(&mut self.random_team_count).range(2..=20));
+                        });
+                    }
                 });
                 if ui.button("Générer la carte").clicked() {
                     self.start(ui.ctx());
@@ -243,6 +260,17 @@ impl Generation {
                         ui.visuals().warn_fg_color,
                         format!("Sans départ · {missing}"),
                     );
+                }
+                if result.slots.iter().any(|slot| slot.team > 0) {
+                    ui.collapsing("Équipes de cette carte", |ui| {
+                        for (i, slot) in result.slots.iter().enumerate() {
+                            if slot.team == 0 {
+                                ui.label(format!("J{} · Sans équipe", i + 1));
+                            } else {
+                                ui.label(format!("J{} · Équipe {}", i + 1, slot.team));
+                            }
+                        }
+                    });
                 }
                 let passed = result.checks.iter().filter(|c| c.passed).count();
                 ui.collapsing(
@@ -426,6 +454,7 @@ impl Generation {
             departure: self.departure,
             mirror: self.mirror,
             players: self.players[..self.count].to_vec(),
+            random_team_count: self.random_team_count,
         };
         let geography = match self.geography {
             Geography::Classic => "Classique",

@@ -371,6 +371,17 @@ pub fn select_island_starts(
     kind: IslandKind,
     seed: u32,
 ) -> Result<IslandStarts, StartError> {
+    select_in_stream(area, labels, player_labels, kind, seed, "starts_bridge")
+}
+
+pub(super) fn select_in_stream(
+    area: &StartArea,
+    labels: &[u8],
+    player_labels: &[u8],
+    kind: IslandKind,
+    seed: u32,
+    stream: &str,
+) -> Result<IslandStarts, StartError> {
     let players = player_labels.len();
     validate_input(area, players)?;
     if labels.len() != area.side * area.side {
@@ -419,7 +430,7 @@ pub fn select_island_starts(
         }
     }
 
-    let mut rng = SeedStream::new(seed, "starts_bridge");
+    let mut rng = SeedStream::new(seed, stream);
     let mut selected = vec![None; players];
     let mut occupied = Vec::new();
     let mut singles = vec![Vec::new(); count];

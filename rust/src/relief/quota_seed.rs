@@ -16,10 +16,11 @@ const ROUND: [u32; 64] = [
 
 pub(super) fn uniform(seed: u32, channel: &str) -> f64 {
     let token = format!("mapgen-object-quota-v1:{seed}:{channel}");
-    (sha256_prefix(token.into_bytes()) as f64) / (1_u128 << 64) as f64
+    let [a, b, ..] = sha256(token.into_bytes());
+    (((u64::from(a) << 32) | u64::from(b)) as f64) / (1_u128 << 64) as f64
 }
 
-fn sha256_prefix(mut message: Vec<u8>) -> u64 {
+pub(super) fn sha256(mut message: Vec<u8>) -> [u32; 8] {
     let bit_count = message.len() as u64 * 8;
     message.push(0x80);
     let block_count = (message.len() + 8).div_ceil(64);
@@ -59,7 +60,7 @@ fn sha256_prefix(mut message: Vec<u8>) -> u64 {
             *value = value.wrapping_add(add);
         }
     }
-    (u64::from(hash[0]) << 32) | u64::from(hash[1])
+    hash
 }
 
 #[cfg(test)]
@@ -67,7 +68,7 @@ mod tests {
     use super::*;
     #[test]
     fn sha256_prefix_processes_one_and_multiple_blocks() {
-        assert_eq!(sha256_prefix(b"abc".to_vec()), 0xba7816bf8f01cfea);
-        assert_eq!(sha256_prefix(vec![b'a'; 128]), 0x6836cf13bac400e9);
+        assert_eq!(sha256(b"abc".to_vec())[..2], [0xba7816bf, 0x8f01cfea]);
+        assert_eq!(sha256(vec![b'a'; 128])[..2], [0x6836cf13, 0xbac400e9]);
     }
 }

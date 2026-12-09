@@ -208,11 +208,10 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   les objets des préréglages insulaires Legacy. Contrôles sur la carte finale.
 - [x] Lot 1 — écran de génération commun, inspection et export EDM/MAP
   des moteurs déjà portés. Essai réel Windows, éditeur et jeu attendu.
-- [ ] Lot 2 — génération standard. Continental moderne est raccordé au
-  moteur Classique dans l’écran commun, avec départs et exports. Le moteur
-  Amélioré est raccordé aux archétypes Classique et Continental. Restent la
-  passe Amélioré des îles avec leur mini-marais, et les choix de joueurs de
-  la R4 encore à porter, comme les équipes aléatoires.
+- [x] Lot 2 — génération standard. Les moteurs Classique et Amélioré
+  couvrent Classique, Continental et les deux archétypes insulaires, avec
+  départs, exports et tirage reproductible des équipes. Ouverture en jeu
+  et dans l’éditeur à confirmer sous Windows.
 - [ ] Lot 3 — inspection, diagnostics, statistiques et graphiques R4.
 - [ ] Lot 4 — générateur Custom et bonus optionnels.
 - [ ] Lot 5 — historique, comparaison A/B, configurations et lots.

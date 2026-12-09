@@ -90,6 +90,22 @@ pub(super) fn paint(
     nations: &[u8],
     seed: u32,
 ) -> (Vec<bool>, Vec<usize>) {
+    paint_with_rng(
+        side,
+        terrain,
+        positions,
+        nations,
+        &mut PythonRandom::new(seed, "legacy_custom_start_bonuses"),
+    )
+}
+
+pub(super) fn paint_with_rng(
+    side: usize,
+    terrain: &mut [u8],
+    positions: &[Option<(u32, u32)>],
+    nations: &[u8],
+    rng: &mut PythonRandom,
+) -> (Vec<bool>, Vec<usize>) {
     let mut reservation = vec![false; terrain.len()];
     let mut counts = vec![0; positions.len()];
     let mut technical = reservation.clone();
@@ -112,7 +128,6 @@ pub(super) fn paint(
         }
     }
 
-    let mut rng = PythonRandom::new(seed, "legacy_custom_start_bonuses");
     for (slot, &point) in positions.iter().enumerate() {
         let Some(point) = point.map(pos) else {
             continue;
@@ -121,7 +136,7 @@ pub(super) fn paint(
             continue;
         }
         let mass = land[point.1 as usize * side + point.0 as usize];
-        let offsets = native_footprint(&mut rng);
+        let offsets = native_footprint(rng);
         let legal =
             |i: usize| land[i] == mass && terrain[i] == GRASS && !technical[i] && !reservation[i];
         let clean_halo = |i: usize| {

@@ -65,6 +65,13 @@ pub struct IslandTerrain {
 
 impl IslandTerrain {
     pub fn generate(geometry: &IslandGeometry) -> Result<Self, IslandReliefError> {
+        Self::generate_in_stream(geometry, "starts_bridge")
+    }
+
+    pub(super) fn generate_in_stream(
+        geometry: &IslandGeometry,
+        stream: &str,
+    ) -> Result<Self, IslandReliefError> {
         let relief = IslandRelief::generate(geometry)?;
         let side = geometry.side();
         let primary = super::classify::island_terrain(
@@ -95,12 +102,13 @@ impl IslandTerrain {
             access: empty.clone(),
             resources: empty,
         };
-        let starts = super::select_island_starts(
+        let starts = super::island_starts::select_in_stream(
             &area,
             &relief.labels,
             &geometry.player_labels,
             geometry.kind,
             geometry.seed,
+            stream,
         )
         .map_err(IslandReliefError::Starts)?;
         Ok(Self {

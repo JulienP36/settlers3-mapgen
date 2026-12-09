@@ -3,7 +3,7 @@
 use super::{
     continental_terrain, python_random::PythonRandom, seed_stream::SeedStream, surface,
     upgraded_objects::ObjectPass, upgraded_resources, ClassicRelief, DepartureMode, Geography,
-    MirrorMode, PlayerStarts, StartArea, SurfaceTerrain,
+    IslandTerrain, MirrorMode, PlayerStarts, StartArea, SurfaceTerrain,
 };
 
 pub struct UpgradedGround {
@@ -11,6 +11,7 @@ pub struct UpgradedGround {
     side: usize,
     seed: u32,
     geography: Geography,
+    reservation: Option<Vec<bool>>,
 }
 
 pub struct UpgradedResources {
@@ -40,17 +41,24 @@ impl UpgradedGround {
                     .map_err(|error| error.to_string())?;
                 let (_, rivers) = relief.route_rivers().map_err(|error| error.to_string())?;
                 let transitions = rivers.transitions();
-                surface::apply_upgraded(side, relief.relaxed(), mirror, &rivers, transitions.ids())
+                surface::apply_upgraded(
+                    side,
+                    relief.relaxed(),
+                    mirror,
+                    &rivers,
+                    transitions.ids(),
+                    &[],
+                )
             }
             Geography::Continental => {
                 let (height, rivers, transitions) = continental_terrain(side, seed)?;
                 let mut surface =
-                    surface::apply_upgraded(side, &height, mirror, &rivers, transitions.ids());
+                    surface::apply_upgraded(side, &height, mirror, &rivers, transitions.ids(), &[]);
                 surface.prune_disconnected_rivers();
                 surface
             }
             Geography::Islands(_) => {
-                return Err("Surface Amélioré avec îles à traiter avec les bonus de départ.".into())
+                return Err("Utilisez la génération avec joueurs pour un archétype d’îles.".into())
             }
         };
         Ok(Self {
@@ -58,17 +66,77 @@ impl UpgradedGround {
             side,
             seed,
             geography,
+            reservation: None,
         })
+    }
+
+    /// Resume the upgraded surface after placing the preset mini-swamps.
+    pub(super) fn from_islands(
+        island: &IslandTerrain,
+        nations: &[u8],
+        pr: &mut PythonRandom,
+    ) -> Self {
+        use super::{
+            island_bonuses::paint_with_rng,
+            player_starts::{index, START_OFFSETS},
+        };
+
+        let side = island.side;
+        let mut ids = island.transitions.ids().to_vec();
+        let positions = &island.starts.players.positions;
+        let (reservation, _) = paint_with_rng(side, &mut ids, positions, nations, pr);
+        let mut protected = reservation.clone();
+        for &(x, y) in positions.iter().flatten() {
+            for (dx, dy) in START_OFFSETS {
+                if let Some(i) = index(side, x as i32 + dx, y as i32 + dy) {
+                    protected[i] = true;
+                }
+            }
+        }
+        let mut surface = surface::apply_upgraded(
+            side,
+            &island.relief.height,
+            MirrorMode::None,
+            &island.rivers,
+            &ids,
+            &protected,
+        );
+        surface.prune_disconnected_rivers();
+        Self {
+            surface,
+            side,
+            seed: island.seed,
+            geography: Geography::Islands(island.kind),
+            reservation: Some(reservation),
+        }
     }
 
     /// Return the mineral pass and the combined resource field for inspection.
     pub fn resources(&self) -> Result<UpgradedResources, String> {
+        self.resources_with_random(&mut PythonRandom::from_seed(self.seed))
+    }
+
+    pub(super) fn resources_with_random(
+        &self,
+        pr: &mut PythonRandom,
+    ) -> Result<UpgradedResources, String> {
         let mut rng = SeedStream::from_seed(self.seed);
-        let mut pr = PythonRandom::from_seed(self.seed);
-        let minerals =
-            upgraded_resources::place_minerals(self.side, self.surface.ids(), &mut rng, &mut pr)?;
+        let reservation = self.reservation.as_deref();
+        let minerals = upgraded_resources::place_minerals(
+            self.side,
+            self.surface.ids(),
+            &mut rng,
+            pr,
+            reservation,
+        )?;
         let mut with_fish = minerals.clone();
-        upgraded_resources::place_fish(self.side, self.surface.ids(), &mut with_fish, &mut rng);
+        upgraded_resources::place_fish(
+            self.side,
+            self.surface.ids(),
+            &mut with_fish,
+            &mut rng,
+            reservation,
+        );
         Ok(UpgradedResources {
             minerals,
             with_fish,
@@ -129,8 +197,14 @@ impl UpgradedGround {
         starts: Option<&PlayerStarts>,
         players: usize,
     ) -> UpgradedObjects {
-        let mut pass = ObjectPass::new(self.side, self.seed, self.surface.ids(), starts);
-        pass.trees(&mut resources.rng, self.geography == Geography::Continental);
+        let mut pass = ObjectPass::new(
+            self.side,
+            self.seed,
+            self.surface.ids(),
+            starts,
+            self.reservation.as_deref(),
+        );
+        pass.trees(&mut resources.rng, self.geography != Geography::Classic);
         let trees = pass.objects.clone();
         pass.decorate(&mut resources.rng, players);
         let decorated = pass.objects.clone();
@@ -141,5 +215,25 @@ impl UpgradedGround {
             final_objects: pass.objects,
             stone_access,
         }
+    }
+
+    pub(super) fn finish_area(
+        &self,
+        resources: &mut UpgradedResources,
+        starts: Option<&PlayerStarts>,
+        players: usize,
+    ) -> StartArea {
+        let objects = self.objects(resources, starts, players);
+        let mut area = StartArea::generated(
+            self.side,
+            self.surface.height(),
+            self.surface.ids(),
+            &objects.final_objects,
+            &resources.with_fish,
+        );
+        for (access, reserved) in area.access.iter_mut().zip(objects.stone_access) {
+            *access |= u8::from(reserved);
+        }
+        area
     }
 }

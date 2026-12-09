@@ -15,7 +15,7 @@ impl PythonRandom {
         Self::from_words(&[seed])
     }
 
-    fn from_words(mut words: &[u32]) -> Self {
+    pub(super) fn from_words(mut words: &[u32]) -> Self {
         while words.len() > 1 && words.last() == Some(&0) {
             words = &words[..words.len() - 1];
         }

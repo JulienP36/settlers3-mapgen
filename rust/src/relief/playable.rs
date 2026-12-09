@@ -50,7 +50,7 @@ pub enum DepartureMode {
 #[derive(Clone, Copy)]
 pub struct PlayerOptions {
     pub nation: u8,
-    pub team: u8,
+    pub team: i8,
 }
 
 impl Default for PlayerOptions {
@@ -70,6 +70,7 @@ pub struct MapRequest {
     pub departure: DepartureMode,
     pub mirror: MirrorMode,
     pub players: Vec<PlayerOptions>,
+    pub random_team_count: u8,
 }
 
 pub struct PlayableMap {
@@ -91,52 +92,26 @@ impl MapRequest {
         if self
             .players
             .iter()
-            .any(|p| !matches!(p.nation, 0..=3 | 255) || p.team > 20)
+            .any(|p| !matches!(p.nation, 0..=3 | 255))
         {
             return Err("Les civilisations ou les équipes sont invalides.".into());
         }
-        let teams: Vec<_> = self.players.iter().map(|p| p.team).collect();
-        let (area, starts, mut checks) = if self.engine == EngineMode::Upgraded {
-            self.upgraded(&teams)?
-        } else {
-            match self.geography {
-                Geography::Classic | Geography::Continental => self.continental_map(&teams)?,
-                Geography::Islands(kind) => {
-                    if self.mirror != MirrorMode::None
-                        || !matches!(
-                            self.departure,
-                            DepartureMode::Automatic
-                                | DepartureMode::Islands
-                                | DepartureMode::Spacing
-                                | DepartureMode::Teams
-                        )
-                    {
-                        return Err("Les îles de ce lot utilisent les départs insulaires et le mode sans miroir.".into());
-                    }
-                    let geometry = IslandGeometry::generate(self.side, self.seed, kind, &teams)
-                        .map_err(|error| error.to_string())?;
-                    let terrain =
-                        IslandTerrain::generate(&geometry).map_err(|error| error.to_string())?;
-                    let nations: Vec<_> = self.players.iter().map(|p| p.nation).collect();
-                    let content = terrain
-                        .finish_content(&nations)
-                        .map_err(|error| error.to_string())?;
-                    (
-                        content.area,
-                        terrain.starts.players.positions,
-                        content.checks,
-                    )
-                }
-            }
+        let requested: Vec<_> = self.players.iter().map(|p| p.team).collect();
+        let teams = super::player_teams::resolve(self.seed, &requested, self.random_team_count)?;
+        let (area, starts, mut checks) = match self.geography {
+            Geography::Islands(kind) => self.islands(kind, &teams)?,
+            _ if self.engine == EngineMode::Upgraded => self.upgraded(&teams)?,
+            _ => self.continental_map(&teams)?,
         };
         let slots: Vec<_> = self
             .players
             .iter()
             .zip(&starts)
-            .map(|(player, &position)| ExportSlot {
+            .zip(teams)
+            .map(|((player, &position), team)| ExportSlot {
                 position,
                 nation: player.nation,
-                team: player.team,
+                team,
             })
             .collect();
         if !matches!(self.geography, Geography::Islands(_)) {
@@ -184,6 +159,52 @@ impl MapRequest {
         })
     }
 
+    fn islands(
+        &self,
+        kind: IslandKind,
+        teams: &[u8],
+    ) -> Result<(StartArea, Vec<Option<(u32, u32)>>, Vec<IslandCheck>), String> {
+        if self.mirror != MirrorMode::None
+            || !matches!(
+                self.departure,
+                DepartureMode::Automatic
+                    | DepartureMode::Islands
+                    | DepartureMode::Spacing
+                    | DepartureMode::Teams
+            )
+        {
+            return Err(
+                "Les îles de ce lot utilisent les départs insulaires et le mode sans miroir."
+                    .into(),
+            );
+        }
+        let geometry = IslandGeometry::generate(self.side, self.seed, kind, teams)
+            .map_err(|error| error.to_string())?;
+        let nations: Vec<_> = self.players.iter().map(|p| p.nation).collect();
+        if self.engine == EngineMode::Classic {
+            let terrain = IslandTerrain::generate(&geometry).map_err(|error| error.to_string())?;
+            let content = terrain
+                .finish_content(&nations)
+                .map_err(|error| error.to_string())?;
+            return Ok((
+                content.area,
+                terrain.starts.players.positions,
+                content.checks,
+            ));
+        }
+        let terrain = IslandTerrain::generate_in_stream(&geometry, "upgraded_starts_bridge")
+            .map_err(|error| error.to_string())?;
+        let mut pr = super::python_random::PythonRandom::from_seed(self.seed);
+        let ground = super::UpgradedGround::from_islands(&terrain, &nations, &mut pr);
+        let mut resources = ground.resources_with_random(&mut pr)?;
+        let selection = &terrain.starts.players;
+        let area = ground.finish_area(&mut resources, Some(selection), teams.len());
+        super::player_starts::validate_final(&area, selection)
+            .map_err(|error| error.to_string())?;
+        let (_, checks) = terrain.checks(&area, &nations);
+        Ok((area, terrain.starts.players.positions, checks))
+    }
+
     fn upgraded(
         &self,
         teams: &[u8],
@@ -196,17 +217,7 @@ impl MapRequest {
         } else {
             Some(ground.departures(&resources, self.departure, teams)?)
         };
-        let objects = ground.objects(&mut resources, early.as_ref(), teams.len());
-        let mut area = StartArea::generated(
-            self.side,
-            ground.surface.height(),
-            ground.surface.ids(),
-            &objects.final_objects,
-            &resources.with_fish,
-        );
-        for (access, reserved) in area.access.iter_mut().zip(objects.stone_access) {
-            *access |= u8::from(reserved);
-        }
+        let area = ground.finish_area(&mut resources, early.as_ref(), teams.len());
 
         let positions = if let Some(selection) = early {
             super::player_starts::validate_final(&area, &selection)

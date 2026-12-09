@@ -139,6 +139,7 @@ pub(super) struct ObjectPass<'a> {
     seed: u32,
     terrain: &'a [u8],
     core: Vec<bool>,
+    collision: Option<Vec<bool>>,
     support: [usize; 256],
     pub(super) objects: Vec<u8>,
 }
@@ -149,6 +150,7 @@ impl<'a> ObjectPass<'a> {
         seed: u32,
         terrain: &'a [u8],
         starts: Option<&PlayerStarts>,
+        reservation: Option<&[bool]>,
     ) -> Self {
         let mut core = vec![false; terrain.len()];
         if let Some(starts) = starts {
@@ -156,7 +158,12 @@ impl<'a> ObjectPass<'a> {
                 core[y as usize * side + x as usize] = true;
             }
         }
-        let core = dilate(&core, side, 14);
+        let mut core = dilate(&core, side, 14);
+        if let Some(reserved) = reservation {
+            for (dst, &src) in core.iter_mut().zip(reserved) {
+                *dst |= src;
+            }
+        }
         let mut support = [0; 256];
         for row in 1..side - 1 {
             for i in row * side + 1..(row + 1) * side - 1 {
@@ -170,6 +177,7 @@ impl<'a> ObjectPass<'a> {
             seed,
             terrain,
             core,
+            collision: reservation.map(|_| vec![false; terrain.len()]),
             support,
             objects: vec![0; terrain.len()],
         }
@@ -195,7 +203,7 @@ impl<'a> ObjectPass<'a> {
             + usize::from(quota_seed::uniform(self.seed, channel) < expected.fract())
     }
 
-    pub(super) fn trees(&mut self, rng: &mut SeedStream, continental: bool) {
+    pub(super) fn trees(&mut self, rng: &mut SeedStream, semantic: bool) {
         let grass: Vec<_> = self
             .terrain
             .iter()
@@ -204,7 +212,7 @@ impl<'a> ObjectPass<'a> {
             .collect();
         let points: Vec<_> = (0..grass.len()).filter(|&i| grass[i]).collect();
         let adult_target = self.quota("trees.pool", 2736.0, &[16], 100.0);
-        let sapling_rate = if continental {
+        let sapling_rate = if semantic {
             39.0
         } else {
             1067.0 / 2736.0 * 100.0
@@ -291,16 +299,27 @@ impl<'a> ObjectPass<'a> {
             return 0;
         }
         let candidates: Vec<_> = (0..self.terrain.len())
-            .filter(|&i| self.objects[i] == 0 && allowed(i))
+            .filter(|&i| {
+                self.objects[i] == 0
+                    && allowed(i)
+                    && !self.collision.as_ref().is_some_and(|mask| mask[i])
+            })
             .collect();
         let mut placed = 0;
         for selected in rng.permutation(candidates.len()) {
             let i = candidates[selected];
             let center = ((i % self.side) as i32, (i / self.side) as i32);
-            if disk(self.side, center, clearance - 1).any(|(j, _)| self.objects[j] != 0) {
+            if self.collision.as_ref().is_some_and(|mask| mask[i])
+                || disk(self.side, center, clearance - 1).any(|(j, _)| self.objects[j] != 0)
+            {
                 continue;
             }
             self.objects[i] = id(rng);
+            if let Some(mask) = &mut self.collision {
+                for (j, _) in disk(self.side, center, 2) {
+                    mask[j] = true;
+                }
+            }
             placed += 1;
             if placed == target {
                 break;
@@ -342,7 +361,7 @@ impl<'a> ObjectPass<'a> {
             .iter()
             .enumerate()
             .map(|(i, &id)| {
-                if id != 7 {
+                if id != 7 || self.collision.is_some() && self.core[i] {
                     return false;
                 }
                 let (x, y) = ((i % self.side) as i32, (i / self.side) as i32);
@@ -362,6 +381,7 @@ struct StonePass<'a> {
     grass: &'a [bool],
     blocked: Vec<bool>,
     covered: Vec<bool>,
+    collision: Option<&'a [bool]>,
     anchors: Vec<usize>,
 }
 
@@ -396,7 +416,10 @@ impl StonePass<'_> {
                         return false;
                     }
                     *cell = y as usize * self.side + x as usize;
-                    self.grass[*cell] && self.objects[*cell] == 0 && !self.covered[*cell]
+                    self.grass[*cell]
+                        && self.objects[*cell] == 0
+                        && !self.covered[*cell]
+                        && !self.collision.is_some_and(|mask| mask[*cell])
                 });
             if valid {
                 self.anchors.push(i);
@@ -430,13 +453,19 @@ impl ObjectPass<'_> {
             .iter()
             .map(|&id| matches!(id, 43 | 44 | 68..=81 | 84))
             .collect();
-        let blocked = dilate(&trees, self.side, 2);
+        let mut blocked = dilate(&trees, self.side, 2);
+        if let Some(mask) = &self.collision {
+            for (dst, &src) in blocked.iter_mut().zip(mask) {
+                *dst |= src;
+            }
+        }
         let mut pass = StonePass {
             side: self.side,
             objects: &self.objects,
             grass: &grass,
             blocked,
             covered: vec![false; grass.len()],
+            collision: self.collision.as_deref(),
             anchors: Vec::new(),
         };
         let mut groups = Vec::new();

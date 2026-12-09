@@ -27,10 +27,14 @@ pub(super) fn place_minerals(
     terrain: &[u8],
     rng: &mut SeedStream,
     pr: &mut PythonRandom,
+    reservation: Option<&[bool]>,
 ) -> Result<Vec<u8>, String> {
     let mut available: Vec<_> = terrain
         .iter()
-        .map(|&id| matches!(id, 32 | 34 | 35 | 128 | 129))
+        .enumerate()
+        .map(|(i, &id)| {
+            matches!(id, 32 | 34 | 35 | 128 | 129) && !reservation.is_some_and(|mask| mask[i])
+        })
         .collect();
     let mut candidates: Vec<_> = (0..terrain.len()).filter(|&i| available[i]).collect();
     let total = (candidates.len() as f64 * 0.9).round_ties_even() as usize;
@@ -57,7 +61,7 @@ pub(super) fn place_minerals(
             }
             let cells = match selected {
                 Some(cells) => cells,
-                None if side == 768 => {
+                None if side == 768 && reservation.is_none() => {
                     return Err(format!(
                         "Impossible de placer un gisement Amélioré {family:#04x}."
                     ))
@@ -287,7 +291,13 @@ fn quantities(count: usize, rng: &mut SeedStream) -> Vec<u8> {
     quantities
 }
 
-pub(super) fn place_fish(side: usize, terrain: &[u8], resources: &mut [u8], rng: &mut SeedStream) {
+pub(super) fn place_fish(
+    side: usize,
+    terrain: &[u8],
+    resources: &mut [u8],
+    rng: &mut SeedStream,
+    reservation: Option<&[bool]>,
+) {
     let mut distances = vec![u16::MAX; terrain.len()];
     let mut queue = VecDeque::new();
     let mut eligible = Vec::new();
@@ -296,7 +306,12 @@ pub(super) fn place_fish(side: usize, terrain: &[u8], resources: &mut [u8], rng:
             continue;
         }
         let (x, y) = ((i % side) as i32, (i / side) as i32);
-        if x > 0 && y > 0 && x < (side - 1) as i32 && y < (side - 1) as i32 {
+        if x > 0
+            && y > 0
+            && x < (side - 1) as i32
+            && y < (side - 1) as i32
+            && !reservation.is_some_and(|mask| mask[i])
+        {
             eligible.push(i);
         }
         if HEX

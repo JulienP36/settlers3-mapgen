@@ -16,7 +16,7 @@ use mapgen_edm::{
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --upgraded-ground SIDE SEED classic|continental MIRROR OUTPUT_DIR\n       mapgen-inspect --upgraded-resources SIDE SEED classic|continental MIRROR OUTPUT_DIR [auto|spacing|fair|teams TEAMS]\n       mapgen-inspect --upgraded-objects SIDE SEED classic|continental MIRROR OUTPUT_DIR auto|spacing|fair|teams|classic TEAMS\n       mapgen-inspect --playable SIDE SEED classic|continental|individual|individual-simplex|teams|upgraded-classic|upgraded-continental MIRROR STARTS TEAMS NATIONS OUTPUT_DIR [test|empty]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --continental-relief SIDE SEED OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --upgraded-ground SIDE SEED classic|continental MIRROR OUTPUT_DIR\n       mapgen-inspect --upgraded-resources SIDE SEED classic|continental MIRROR OUTPUT_DIR [auto|spacing|fair|teams TEAMS]\n       mapgen-inspect --upgraded-objects SIDE SEED classic|continental MIRROR OUTPUT_DIR auto|spacing|fair|teams|classic TEAMS\n       mapgen-inspect --playable SIDE SEED classic|continental|individual|individual-simplex|teams|upgraded-classic|upgraded-continental|upgraded-individual-simplex|upgraded-teams MIRROR STARTS TEAMS[:COUNT] NATIONS OUTPUT_DIR [test|empty]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --continental-relief SIDE SEED OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -133,7 +133,16 @@ fn run() -> Result<(), Box<dyn Error>> {
                 .map(str::parse)
                 .collect::<Result<Vec<_>, _>>()?)
         };
-        let teams = parse_slots(args.next())?;
+        let team_arg = args.next().ok_or(USAGE)?;
+        let team_arg = team_arg.to_str().ok_or(USAGE)?;
+        let (teams, random_team_count) = match team_arg.split_once(':') {
+            Some((teams, count)) => (teams, count.parse()?),
+            None => (team_arg, 2),
+        };
+        let teams = teams
+            .split('/')
+            .map(str::parse)
+            .collect::<Result<Vec<i8>, _>>()?;
         let nations = parse_slots(args.next())?;
         let directory = PathBuf::from(args.next().ok_or(USAGE)?);
         if teams.len() != nations.len() {
@@ -161,6 +170,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             departure,
             mirror,
             players,
+            random_team_count,
         }
         .generate()?;
         let edm = export::encode(

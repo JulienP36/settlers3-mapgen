@@ -293,6 +293,7 @@ pub(super) fn apply_upgraded(
     mirror: MirrorMode,
     rivers: &RiverTerrain,
     terrain: &[u8],
+    protected: &[bool],
 ) -> SurfaceTerrain {
     let mut surface = apply_surface(
         side,
@@ -300,7 +301,7 @@ pub(super) fn apply_upgraded(
         mirror,
         rivers,
         terrain,
-        &[],
+        protected,
         &UPGRADED_FAMILIES,
     );
     for (i, variant) in surface.variants.iter_mut().enumerate() {
