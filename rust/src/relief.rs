@@ -9,8 +9,10 @@ mod content;
 mod distance_field;
 mod fair_starts;
 mod finish;
+mod island_lakes;
 mod island_layout;
 mod island_noise;
+mod island_relief;
 mod island_starts;
 mod mirror;
 mod player_starts;
@@ -28,6 +30,7 @@ pub use classic_starts::{
 pub use classify::ClassifiedTerrain;
 pub use content::{ContentCounts, NativeContent};
 pub use island_layout::{IslandCalibration, IslandError, IslandGeometry, IslandKind};
+pub use island_relief::{IslandRelief, IslandReliefError};
 pub use island_starts::{select_island_starts, IslandStarts};
 pub use mirror::{InvalidMirrorMode, MirrorMode};
 pub use player_starts::{select_spacing_starts, PlayerStarts};

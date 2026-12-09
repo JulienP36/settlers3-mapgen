@@ -113,7 +113,11 @@ impl SeedStream {
     }
 
     pub(super) fn from_seed(seed: u32) -> Self {
-        Self::from_words([seed, 0, 0, 0])
+        Self::from_seed_u64(seed.into())
+    }
+
+    pub(super) fn from_seed_u64(seed: u64) -> Self {
+        Self::from_words([seed as u32, (seed >> 32) as u32, 0, 0])
     }
 
     fn from_words(words: [u32; 4]) -> Self {

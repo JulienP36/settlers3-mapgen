@@ -220,6 +220,21 @@ jobs:
             $path = Join-Path $output 'labels.bin'
             if ((Get-FileHash $path).Hash -ne $case.labels) { throw "Island labels differ for $($case.kind) / $($case.side) / $($case.seed)" }
           }
+      - name: Compare island lakes and finished heights with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'island-relief'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/island-relief.csv')) {
+            $result = & $inspector --island-relief $case.side $case.seed $case.kind $case.teams $output
+            if ($LASTEXITCODE -ne 0) { throw "Island relief failed for $($case.kind) / $($case.side) / $($case.seed)" }
+            if ($result -cne $case.state) { throw "Island lake or relief counts differ for $($case.kind) / $($case.side) / $($case.seed): $result" }
+            foreach ($field in @('labels', 'relaxed', 'height')) {
+              $path = Join-Path $output "$field.bin"
+              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Island relief $field differs for $($case.kind) / $($case.side) / $($case.seed)" }
+            }
+          }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -236,6 +251,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Contours-Iles-Windows-x64
+          name: Settlers3MapGen-Rust-Relief-Iles-Windows-x64
           path: windows-preview/
           if-no-files-found: error

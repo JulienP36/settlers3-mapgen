@@ -58,7 +58,11 @@ pub struct IslandStarts {
     pub candidates_by_island: Vec<usize>,
 }
 
-fn distance_field(side: usize, seed: impl Fn(usize) -> bool, limit: i32) -> Option<Vec<i32>> {
+pub(super) fn distance_field(
+    side: usize,
+    seed: impl Fn(usize) -> bool,
+    limit: i32,
+) -> Option<Vec<i32>> {
     let mut distance = vec![32767; side * side];
     let mut pending = VecDeque::new();
     for (i, d) in distance.iter_mut().enumerate() {

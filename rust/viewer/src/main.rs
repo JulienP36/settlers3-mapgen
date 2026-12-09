@@ -247,13 +247,13 @@ impl Viewer {
         let (side, texture, camera) = if self.view == View::Islands {
             let Some(preview) = &self.islands.preview else {
                 ui.centered_and_justified(|ui| {
-                    ui.label("Calcule les contours pour afficher les îles.");
+                    ui.label("Calcule les îles pour afficher le relief.");
                 });
                 return;
             };
             (
                 preview.geometry.side(),
-                &preview.texture,
+                preview.texture(self.islands.show_relief),
                 &mut self.island_camera,
             )
         } else if self.view == View::Relief {
@@ -353,14 +353,9 @@ impl Viewer {
             }
             if self.view == View::Islands {
                 if let Some(preview) = &self.islands.preview {
-                    let label = preview.geometry.labels()[y * side + x];
                     ui.horizontal(|ui| {
                         ui.strong(format!("Case {x}, {y}"));
-                        if label == 0 {
-                            ui.label("Eau extérieure");
-                        } else {
-                            ui.label(format!("Île {label}"));
-                        }
+                        ui.label(preview.describe_cell(y * side + x, self.islands.show_relief));
                     });
                 }
             } else if self.view == View::Relief {

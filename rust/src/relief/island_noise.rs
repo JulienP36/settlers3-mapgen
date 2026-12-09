@@ -122,6 +122,10 @@ pub(super) fn simplex(x: f32, y: f32, seed: u32) -> f32 {
 }
 
 pub(super) fn simplex_wide(x: f64, y: f64, seed: u32) -> f32 {
+    simplex_sample(x, y, seed, None)
+}
+
+fn simplex_sample(x: f64, y: f64, seed: u32, gradients: Option<&[(f64, f64); 32]>) -> f32 {
     const F: f32 = 0.366_025_4;
     const G: f32 = 0.211_324_87;
     const GRAD: [(f64, f64); 8] = [
@@ -144,8 +148,11 @@ pub(super) fn simplex_wide(x: f64, y: f64, seed: u32) -> f32 {
     let dj = 1 - di;
     let corner = |ix, iy, x: f64, y: f64| {
         let scale = 0.5 - x * x - y * y;
-        let (gx, gy) = GRAD[(hash(ix, iy, seed) & 7) as usize];
-        scale.max(0.0).powi(4) * (gx * x + gy * y)
+        let index = hash(ix, iy, seed) as usize;
+        let (gx, gy) = gradients.map_or(GRAD[index & 7], |table| table[index & 31]);
+        let scale = scale.max(0.0);
+        let square = scale * scale;
+        square * square * (gx * x + gy * y)
     };
     (70.0
         * (corner(i, j, dx, dy)
@@ -220,8 +227,41 @@ pub(super) fn gaussian(
 }
 
 pub(super) fn octave_signal(width: usize, height: usize, wavelength: f64, seed: u32) -> Vec<f32> {
+    octave_points(&rectangle(width, height), wavelength, seed, false)
+}
+
+fn rectangle(width: usize, height: usize) -> Vec<(usize, usize)> {
+    (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .collect()
+}
+
+fn rounded_gradients() -> &'static [(f64, f64); 32] {
+    static TABLE: OnceLock<[(f64, f64); 32]> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let angles = [0.25, 0.75, -0.25, -0.75, 0.0, 1.0, 0.5, -0.5];
+        std::array::from_fn(|i| {
+            let base = (angles[i & 7] * std::f64::consts::PI) as f32;
+            let angle =
+                f64::from(base) + (i.div_euclid(8) as f64 - 1.5) * (std::f64::consts::PI / 16.0);
+            let scale = 1.5_f64.sqrt();
+            (
+                (angle.cos() * scale) as f32 as f64,
+                (angle.sin() * scale) as f32 as f64,
+            )
+        })
+    })
+}
+
+pub(super) fn octave_points(
+    points: &[(usize, usize)],
+    wavelength: f64,
+    seed: u32,
+    rounded: bool,
+) -> Vec<f32> {
+    let gradients = rounded.then(rounded_gradients);
     let mut rng = SeedStream::from_seed(seed);
-    let mut output = vec![0.0; width * height];
+    let mut output = vec![0.0; points.len()];
     let mut period = (wavelength * 1.6).max(8.0);
     let mut amplitude = 1.0_f64;
     let mut total = 0.0;
@@ -234,13 +274,11 @@ pub(super) fn octave_signal(width: usize, height: usize, wavelength: f64, seed: 
         let sy = rng.uniform(0.0, 256.0);
         let (cos, sin) = (angle.cos(), angle.sin());
         let octave_seed = seed.wrapping_add(octave * 104729);
-        for y in 0..height {
-            for x in 0..width {
-                let (x0, y0) = (x as f64, y as f64);
-                let u = (cos * x0 - sin * y0) / period + sx;
-                let v = (sin * x0 + cos * y0) / period + sy;
-                output[y * width + x] += amplitude as f32 * simplex_wide(u, v, octave_seed);
-            }
+        for (value, &(x, y)) in output.iter_mut().zip(points) {
+            let (x, y) = (x as f64, y as f64);
+            let u = (cos * x - sin * y) / period + sx;
+            let v = (sin * x + cos * y) / period + sy;
+            *value += amplitude as f32 * simplex_sample(u, v, octave_seed, gradients);
         }
         total += amplitude;
         amplitude *= 0.52;
@@ -253,31 +291,52 @@ pub(super) fn octave_signal(width: usize, height: usize, wavelength: f64, seed: 
 }
 
 pub(super) fn midpoint_signal(width: usize, height: usize, wavelength: f64, seed: u32) -> Vec<f32> {
+    midpoint_points_at_precision(&rectangle(width, height), wavelength, seed, false)
+}
+
+pub(super) fn midpoint_points(points: &[(usize, usize)], wavelength: f64, seed: u32) -> Vec<f32> {
+    midpoint_points_at_precision(points, wavelength, seed, true)
+}
+
+fn midpoint_points_at_precision(
+    points: &[(usize, usize)],
+    wavelength: f64,
+    seed: u32,
+    wide: bool,
+) -> Vec<f32> {
     let mut rng = SeedStream::from_seed(seed);
     let spacing = 1usize << wavelength.max(8.0).log2().round_ties_even().clamp(3.0, 7.0) as u32;
     let angle = rng.uniform(0.0, std::f64::consts::TAU);
-    let (cos, sin) = (angle.cos() as f32, angle.sin() as f32);
-    let mut u = Vec::with_capacity(width * height);
-    let mut v = Vec::with_capacity(width * height);
-    for y in 0..height {
-        for x in 0..width {
-            let (x, y) = (x as f32, y as f32);
-            let (nx, ny) = (x / spacing as f32, y / spacing as f32);
-            let shift = (spacing as f64 * 0.55) as f32;
-            let dx = x + shift * simplex(nx, ny, seed.wrapping_add(811));
-            let dy = y + shift * simplex(nx, ny, seed.wrapping_add(977));
+    let (cos, sin) = (angle.cos(), angle.sin());
+    let mut u = Vec::with_capacity(points.len());
+    let mut v = Vec::with_capacity(points.len());
+    for &(x, y) in points {
+        let (x, y) = (x as f32, y as f32);
+        let (nx, ny) = (x / spacing as f32, y / spacing as f32);
+        let shift = (spacing as f64 * 0.55) as f32;
+        let dx = x + shift * simplex(nx, ny, seed.wrapping_add(811));
+        let dy = y + shift * simplex(nx, ny, seed.wrapping_add(977));
+        if wide {
+            let (dx, dy) = (f64::from(dx), f64::from(dy));
             u.push(cos * dx - sin * dy);
             v.push(sin * dx + cos * dy);
+        } else {
+            u.push(f64::from(cos as f32 * dx - sin as f32 * dy));
+            v.push(f64::from(sin as f32 * dx + cos as f32 * dy));
         }
     }
-    let coord_size = |values: &mut [f32], rng: &mut SeedStream| {
-        let min = values.iter().copied().fold(f32::INFINITY, f32::min);
-        let shift = rng.uniform(0.0, spacing as f64) as f32;
+    let coord_size = |values: &mut [f64], rng: &mut SeedStream| {
+        let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+        let shift = rng.uniform(0.0, spacing as f64);
         for value in &mut *values {
-            *value = (*value - min) + shift;
+            *value = if wide {
+                *value - min + shift
+            } else {
+                f64::from((*value - min) as f32 + shift as f32)
+            };
         }
-        let max = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        ((f64::from(max) / spacing as f64).ceil() as usize + 1) * spacing + 1
+        let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        ((max / spacing as f64).ceil() as usize + 1) * spacing + 1
     };
     let grid_w = coord_size(&mut u, &mut rng);
     let grid_h = coord_size(&mut v, &mut rng);
@@ -321,7 +380,7 @@ pub(super) fn midpoint_signal(width: usize, height: usize, wavelength: f64, seed
         .zip(v)
         .map(|(x, y)| {
             let (xi, yi) = (x as usize, y as usize);
-            let (dx, dy) = (f64::from(x) - xi as f64, f64::from(y) - yi as f64);
+            let (dx, dy) = (x - xi as f64, y - yi as f64);
             let i = yi * grid_w + xi;
             ((1.0 - dy) * (1.0 - dx) * f64::from(field[i])
                 + (1.0 - dy) * dx * f64::from(field[i + 1])

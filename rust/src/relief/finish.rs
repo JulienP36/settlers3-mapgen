@@ -273,7 +273,7 @@ impl Sculptor<'_> {
     }
 }
 
-fn relax(side: usize, height: &mut [u8], terrain: &[u8]) -> Result<usize, ReliefError> {
+pub(super) fn relax(side: usize, height: &mut [u8], terrain: &[u8]) -> Result<usize, ReliefError> {
     const MAX_PASSES: usize = 128;
     for pass in 1..=MAX_PASSES {
         let mut changed = false;

@@ -1,7 +1,7 @@
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
-use mapgen_edm::relief::{IslandGeometry, IslandKind};
+use mapgen_edm::relief::{IslandGeometry, IslandKind, IslandRelief};
 
 use crate::{relief_view::SIZES_AND_PLAYERS, PLAYER_COLORS};
 
@@ -14,12 +14,45 @@ fn name(kind: IslandKind) -> &'static str {
 
 pub struct IslandPreview {
     pub geometry: IslandGeometry,
-    pub texture: TextureHandle,
+    contour_texture: TextureHandle,
+    relief: Option<(IslandRelief, TextureHandle)>,
     kind: IslandKind,
     seed: u32,
 }
 
-type IslandJob = Result<(IslandGeometry, IslandKind, u32), String>;
+impl IslandPreview {
+    pub fn texture(&self, show_relief: bool) -> &TextureHandle {
+        match (&self.relief, show_relief) {
+            (Some((_, texture)), true) => texture,
+            _ => &self.contour_texture,
+        }
+    }
+
+    pub fn describe_cell(&self, index: usize, show_relief: bool) -> String {
+        let contour_label = self.geometry.labels()[index];
+        if contour_label == 0 {
+            return "Eau extérieure".into();
+        }
+        let Some((relief, _)) = self.relief.as_ref().filter(|_| show_relief) else {
+            return format!("Île {contour_label}");
+        };
+        let height = relief.height[index];
+        if relief.labels[index] == 0 {
+            format!("Île {contour_label} · lac intérieur")
+        } else {
+            format!("Île {contour_label} · hauteur {height}")
+        }
+    }
+}
+
+struct IslandResult {
+    geometry: IslandGeometry,
+    relief: Result<IslandRelief, String>,
+    kind: IslandKind,
+    seed: u32,
+}
+
+type IslandJob = Result<IslandResult, String>;
 
 pub struct IslandView {
     side: usize,
@@ -30,6 +63,7 @@ pub struct IslandView {
     pending: Option<Receiver<IslandJob>>,
     error: Option<String>,
     pub preview: Option<IslandPreview>,
+    pub show_relief: bool,
 }
 
 impl Default for IslandView {
@@ -43,14 +77,14 @@ impl Default for IslandView {
             pending: None,
             error: None,
             preview: None,
+            show_relief: true,
         }
     }
 }
 
 impl IslandView {
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Contours des îles");
-        ui.label("Géographie source avant relief et lacs.");
+        ui.heading("Relief des îles");
         ui.add_enabled_ui(self.pending.is_none(), |ui| {
             egui::Grid::new("island parameters").show(ui, |ui| {
                 ui.label("Géographie");
@@ -100,16 +134,25 @@ impl IslandView {
                         });
                 });
             }
-            if ui.button("Calculer les contours").clicked() {
+            if ui.button("Calculer les îles").clicked() {
                 let (side, seed, kind) = (self.side, self.seed, self.kind);
                 let teams = self.teams[..self.players].to_vec();
                 let (sender, receiver) = mpsc::channel();
                 let ctx = ui.ctx().clone();
                 match std::thread::Builder::new()
-                    .name("island contours".into())
+                    .name("island relief".into())
                     .spawn(move || {
                         let result = IslandGeometry::generate(side, seed, kind, &teams)
-                            .map(|geometry| (geometry, kind, seed))
+                            .map(|geometry| {
+                                let relief = IslandRelief::generate(&geometry)
+                                    .map_err(|error| error.to_string());
+                                IslandResult {
+                                    geometry,
+                                    relief,
+                                    kind,
+                                    seed,
+                                }
+                            })
                             .map_err(|error| error.to_string());
                         let _ = sender.send(result);
                         ctx.request_repaint();
@@ -131,6 +174,12 @@ impl IslandView {
         if let Some(preview) = &self.preview {
             let g = &preview.geometry;
             ui.separator();
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.show_relief, false, "Contours");
+                ui.add_enabled_ui(preview.relief.is_some(), |ui| {
+                    ui.selectable_value(&mut self.show_relief, true, "Relief et lacs");
+                });
+            });
             ui.weak(format!(
                 "{} · {} × {} · graine {}",
                 name(preview.kind),
@@ -159,6 +208,13 @@ impl IslandView {
                         egui::Color32::from_rgb(r, g, b),
                         format!("Île {} · {cells} cases · J {slots}", i + 1),
                     );
+                    if let Some((relief, _)) = &preview.relief {
+                        let lakes = relief.lake_counts[i];
+                        let lake_cells = relief.lake_cells[i];
+                        if lakes != 0 {
+                            ui.weak(format!("{lakes} lac(s) · {lake_cells} cases d’eau"));
+                        }
+                    }
                     ui.weak(format!(
                         "Amplitude {} % · montagne {} · neige {}",
                         profile.amplitude_percent, profile.mountain, profile.snow
@@ -175,11 +231,16 @@ impl IslandView {
         let result = match pending.try_recv() {
             Ok(r) => r,
             Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => Err("Calcul des contours interrompu.".into()),
+            Err(TryRecvError::Disconnected) => Err("Calcul du relief interrompu.".into()),
         };
         self.pending = None;
         match result {
-            Ok((geometry, kind, seed)) => {
+            Ok(IslandResult {
+                geometry,
+                relief,
+                kind,
+                seed,
+            }) => {
                 let side = geometry.side();
                 let rgb: Vec<_> = geometry
                     .labels()
@@ -198,10 +259,25 @@ impl IslandView {
                     .preview
                     .as_ref()
                     .is_none_or(|p| p.geometry.side() != side);
-                let texture = ctx.load_texture("Island contours", image, TextureOptions::NEAREST);
+                let contour_texture =
+                    ctx.load_texture("Island contours", image, TextureOptions::NEAREST);
+                let relief = match relief {
+                    Ok(relief) => {
+                        let image = relief_image(&geometry, &relief);
+                        let texture =
+                            ctx.load_texture("Island relief", image, TextureOptions::NEAREST);
+                        Some((relief, texture))
+                    }
+                    Err(error) => {
+                        self.show_relief = false;
+                        self.error = Some(error);
+                        None
+                    }
+                };
                 self.preview = Some(IslandPreview {
                     geometry,
-                    texture,
+                    contour_texture,
+                    relief,
                     kind,
                     seed,
                 });
@@ -213,4 +289,34 @@ impl IslandView {
             }
         }
     }
+}
+
+fn relief_image(geometry: &IslandGeometry, relief: &IslandRelief) -> ColorImage {
+    let side = geometry.side();
+    let rgb: Vec<_> = relief
+        .labels
+        .iter()
+        .enumerate()
+        .flat_map(|(i, &id)| {
+            let h = relief.height[i];
+            if id == 0 {
+                return if geometry.labels()[i] == 0 {
+                    [17, 69, 143]
+                } else {
+                    [33, 117, 184]
+                };
+            }
+            let calibration = geometry.calibration[usize::from(id - 1)];
+            if h >= calibration.snow {
+                [231, 235, 238]
+            } else if h >= calibration.mountain {
+                let grey = 110 + (h - calibration.mountain) / 2;
+                [grey, grey, grey.saturating_sub(6)]
+            } else {
+                let shade = h / 4;
+                [43 + shade, 100 + shade, 51 + shade / 2]
+            }
+        })
+        .collect();
+    ColorImage::from_rgb([side, side], &rgb)
 }

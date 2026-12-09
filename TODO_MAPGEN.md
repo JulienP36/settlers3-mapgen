@@ -199,9 +199,11 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   terrain Classique continental. La sélection Équilibré précède les objets.
 - [x] Porter les contours des Îles individuelles et par équipe, leur
   calibration avant les lacs et le sélecteur de départs sur grille étiquetée.
-- [ ] Porter le relief et les lacs insulaires, puis connecter le sélecteur
-  au terrain généré et à ses règles de routage. Porter les autres profils
-  et les formats d’export.
+- [x] Porter le relief et les lacs intérieurs des deux archétypes insulaires,
+  avec relaxation native et détail des plaines. Aperçu à côté des contours.
+- [ ] Appliquer les seuils locaux dans la classification, porter l’hydrologie
+  insulaire, puis connecter le sélecteur aux cartes générées et à ses règles
+  de routage. Porter les autres profils et les formats d’export.
 - [ ] Reprendre la structure et le design de l’interface après portage des
   fonctions. Priorité au moteur et à la parité, accord de Julien le 8 décembre.
   Voir `references/SETTLERS3_RUST_PORT.md`.

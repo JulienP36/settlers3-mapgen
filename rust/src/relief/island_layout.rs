@@ -77,6 +77,8 @@ impl IslandCalibration {
 pub struct IslandGeometry {
     side: usize,
     labels: Vec<u8>,
+    pub(super) seed: u32,
+    pub(super) kind: IslandKind,
     pub centres: Vec<Centre>,
     pub contour_sizes: Vec<usize>,
     pub calibration: Vec<IslandCalibration>,
@@ -161,6 +163,8 @@ impl IslandGeometry {
                 return Ok(Self {
                     side,
                     labels,
+                    seed,
+                    kind,
                     centres,
                     calibration: contour_sizes
                         .iter()

@@ -33,10 +33,12 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    dans le panneau « Équipes ». « Automatique » utilise Éloignement sur
    ce terrain. Les joueurs sans position sont indiqués sous l’aperçu.
 
-9. Ouvrir « Îles » et calculer les contours. Comparer les îles individuelles
-   à la géographie par équipe. Pour six joueurs, essayer 1/1/1/2/2/0
-   et vérifier les trois groupes et leurs surfaces. Le survol indique
-   le label de l’île. Cette vue montre la source avant relief et lacs.
+9. Ouvrir « Îles » et calculer. Basculer entre « Relief et lacs » et
+   « Contours » pour comparer l’altitude à la répartition des groupes.
+   En îles individuelles, essayer 768, graine 42, deux joueurs. Chaque île
+   a un lac intérieur. Survoler un lac ou une case de terre pour lire son
+   type et, sur terre, sa hauteur. En îles par équipe, essayer 1/1/1/2/2/0
+   avec six joueurs pour vérifier la répartition des trois groupes.
 
 Les réglages Custom restent en mémoire pendant l’essai. L’aperçu « Relief »
 utilise le parcours Classique et ses valeurs par défaut.
