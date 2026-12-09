@@ -55,3 +55,7 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
 13. Dans Analyse > Graphiques > Stock minier, survole un segment. Les cases du
     minerai apparaissent, puis le calque précédent revient au même cadrage.
     Essaie Élargir, puis exporte la figure PNG dans le dossier output.
+14. Dans Analyse > Graphiques, ouvre « Familles de terrain ». Survole Herbe
+    ou un détail de montagne et vérifie que seules les cases correspondantes
+    ressortent. Essaie aussi « Familles d’objets » ou « Agriculture ».
+    Reviens au Stock minier, puis essaie le PNG d’une figure entièrement visible.

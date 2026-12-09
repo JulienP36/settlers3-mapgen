@@ -217,8 +217,11 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   graphiques. Départs valides disponibles en terrain seul ou avec objets,
   par civilisation. Maquette de l’agencement validée et intégrée avec
   Génération, Analyse et Archétype, actions globales, contrôles des
-  départs posés et stock minier lié à la carte. Restent les autres
-  calques spécialisés et l’extension du lien carte aux autres figures.
+  départs posés. Les 16 figures disposent d’axes et d’un export PNG de la
+  figure visible. Le lien carte couvre le stock minier, les familles de
+  terrain identifiables, les piles de pierres, les arbres, les objets et
+  les cultures. Restent les autres calques spécialisés et le lien carte
+  des mesures spatiales et des hauteurs.
 - [ ] Lot 4 — générateur Custom et bonus optionnels.
 - [ ] Lot 5 — historique, comparaison A/B, configurations et lots.
 - [ ] Lot 6 — archétypes personnalisés, formules et masques.

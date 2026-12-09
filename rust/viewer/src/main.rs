@@ -33,7 +33,7 @@ use mapgen_edm::{
     export::{ExportGoods, ExportSlot},
     relief::{placed_start_checks, IslandCheck, PlacedStartCheck, PlayableMap},
 };
-use mining_view::{HighlightCache, MineralScope, MiningView};
+use mining_view::{ChartView, HighlightCache, MapHighlight};
 use relief_view::ReliefView;
 
 const REFERENCE: &[u8] =
@@ -347,8 +347,8 @@ struct Viewer {
     show_custom: bool,
     panel: Panel,
     workspace: Workspace,
-    mining: MiningView,
-    mine_focus: Option<MineralScope>,
+    mining: ChartView,
+    mine_focus: Option<MapHighlight>,
     selected_start: Option<usize>,
     analysis_wide: bool,
     open_path: Option<String>,
@@ -375,7 +375,7 @@ impl Viewer {
             show_custom: false,
             panel: Panel::Charts,
             workspace: Workspace::Generation,
-            mining: MiningView::default(),
+            mining: ChartView::default(),
             mine_focus: None,
             selected_start: None,
             analysis_wide: false,
@@ -686,8 +686,8 @@ impl Viewer {
                     ui.horizontal_wrapped(|ui| {
                         self.image.departures.legend(ui, self.departure_filter)
                     });
-                } else if let Some(scope) = self.mine_focus {
-                    ui.label(scope.label());
+                } else if let Some(scope) = &self.mine_focus {
+                    ui.label(&scope.label);
                 }
             });
         } else {
@@ -698,6 +698,11 @@ impl Viewer {
             });
         }
 
+        let highlighted = self.mine_focus.as_ref().map(|focus| {
+            self.image
+                .highlight
+                .texture(ui.ctx(), &self.image.map, focus)
+        });
         let (side, texture, camera) = if self.view == View::Islands {
             let Some(preview) = &self.islands.preview else {
                 ui.centered_and_justified(|ui| {
@@ -725,15 +730,10 @@ impl Viewer {
         } else {
             (
                 self.image.map.side(),
-                match self.mine_focus {
-                    Some(scope) => self
-                        .image
-                        .highlight
-                        .texture(ui.ctx(), &self.image.map, scope),
-                    None => self
-                        .image
-                        .texture(self.layer, self.departure_filter, ui.ctx()),
-                },
+                highlighted.as_ref().unwrap_or_else(|| {
+                    self.image
+                        .texture(self.layer, self.departure_filter, ui.ctx())
+                }),
                 &mut self.camera,
             )
         };

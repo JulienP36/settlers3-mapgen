@@ -1,8 +1,13 @@
-use std::{cell::OnceCell, fs, path::PathBuf};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::VecDeque,
+    fs,
+    path::PathBuf,
+};
 
 use eframe::egui::{self, pos2, vec2, Color32, Context, Rect, TextureHandle};
 use mapgen_edm::{
-    analysis::{ore_family, snowy, MapStats, MINERALS},
+    analysis::{ore_family, snowy, terrain_family, MapStats, MINERALS},
     Map,
 };
 
@@ -57,37 +62,79 @@ impl MineralScope {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MapScope {
+    Mineral(MineralScope),
+    Terrain(&'static [u8]),
+    TerrainFamily(usize),
+    Objects(&'static [u8]),
+    ObjectRange(u8, u8),
+}
+
+impl MapScope {
+    fn includes(self, cell: &[u8]) -> bool {
+        match self {
+            Self::Mineral(scope) => scope.includes(cell),
+            Self::Terrain(ids) => ids.contains(&cell[1]),
+            Self::TerrainFamily(family) => terrain_family(cell[1]) == family,
+            Self::Objects(ids) => ids.contains(&cell[2]),
+            Self::ObjectRange(first, last) => (first..=last).contains(&cell[2]),
+        }
+    }
+}
+
+pub struct MapHighlight {
+    pub scope: MapScope,
+    pub color: Color32,
+    pub label: String,
+}
+
+type HighlightTextures = VecDeque<(MapScope, Color32, TextureHandle)>;
+
 #[derive(Default)]
 pub struct HighlightCache {
     base: OnceCell<Vec<u8>>,
-    textures: [[OnceCell<TextureHandle>; 2]; 5],
+    textures: RefCell<HighlightTextures>,
 }
 
 impl HighlightCache {
-    pub fn texture(&self, ctx: &Context, map: &Map, scope: MineralScope) -> &TextureHandle {
-        self.textures[scope.ore][usize::from(scope.snow)].get_or_init(|| {
-            let pixels = map
-                .area()
-                .chunks_exact(6)
-                .zip(self.base.get_or_init(|| map.global_rgb()).chunks_exact(3))
-                .map(|(cell, rgb)| {
-                    if scope.includes(cell) {
-                        scope.color()
-                    } else {
-                        Color32::from_rgb(rgb[0] / 3, rgb[1] / 3, rgb[2] / 3)
-                    }
-                })
-                .collect();
-            let side = map.side();
-            ctx.load_texture(
-                scope.label(),
-                egui::ColorImage {
-                    size: [side, side],
-                    pixels,
-                },
-                egui::TextureOptions::NEAREST,
-            )
-        })
+    pub fn texture(&self, ctx: &Context, map: &Map, focus: &MapHighlight) -> TextureHandle {
+        let mut textures = self.textures.borrow_mut();
+        if let Some(position) = textures
+            .iter()
+            .position(|(scope, color, _)| *scope == focus.scope && *color == focus.color)
+        {
+            let item = textures.remove(position).unwrap();
+            let texture = item.2.clone();
+            textures.push_back(item);
+            return texture;
+        }
+        let pixels = map
+            .area()
+            .chunks_exact(6)
+            .zip(self.base.get_or_init(|| map.global_rgb()).chunks_exact(3))
+            .map(|(cell, rgb)| {
+                if focus.scope.includes(cell) {
+                    focus.color
+                } else {
+                    Color32::from_rgb(rgb[0] / 3, rgb[1] / 3, rgb[2] / 3)
+                }
+            })
+            .collect();
+        let side = map.side();
+        let texture = ctx.load_texture(
+            &focus.label,
+            egui::ColorImage {
+                size: [side, side],
+                pixels,
+            },
+            egui::TextureOptions::NEAREST,
+        );
+        if textures.len() >= 12 {
+            textures.pop_front();
+        }
+        textures.push_back((focus.scope, focus.color, texture.clone()));
+        texture
     }
 }
 
@@ -95,15 +142,16 @@ struct Capture {
     rect: Rect,
     pixels_per_point: f32,
     map_name: String,
+    chart_slug: String,
 }
 
-pub struct MiningView {
+pub struct ChartView {
     link: bool,
     capture: Option<Capture>,
     saved: Option<Result<PathBuf, String>>,
 }
 
-impl Default for MiningView {
+impl Default for ChartView {
     fn default() -> Self {
         Self {
             link: true,
@@ -113,7 +161,7 @@ impl Default for MiningView {
     }
 }
 
-impl MiningView {
+impl ChartView {
     pub fn poll(&mut self, ctx: &Context) {
         if self.capture.is_none() {
             return;
@@ -130,23 +178,29 @@ impl MiningView {
         }
     }
 
-    pub fn show(
+    pub fn controls(&mut self, ui: &mut egui::Ui, linked: bool) -> bool {
+        ui.horizontal_wrapped(|ui| {
+            if linked {
+                ui.checkbox(&mut self.link, "Lier à la carte");
+            }
+            ui.add_enabled(
+                self.capture.is_none(),
+                egui::Button::new("Exporter la figure…"),
+            )
+            .clicked()
+        })
+        .inner
+    }
+
+    pub fn finish(
         &mut self,
         ui: &mut egui::Ui,
-        stats: &MapStats,
+        export: bool,
+        figure: Rect,
         name: &str,
-    ) -> Option<MineralScope> {
-        let mut export = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut self.link, "Lier à la carte");
-            export = ui
-                .add_enabled(
-                    self.capture.is_none(),
-                    egui::Button::new("Exporter la figure…"),
-                )
-                .clicked();
-        });
-        let (focus, figure) = self.figure(ui, stats);
+        title: &str,
+        focus: Option<MapHighlight>,
+    ) -> Option<MapHighlight> {
         if export {
             // The figure may be partly hidden when the panel has been scrolled.
             if ui.clip_rect().contains_rect(figure) {
@@ -154,6 +208,7 @@ impl MiningView {
                     rect: figure,
                     pixels_per_point: ui.ctx().pixels_per_point(),
                     map_name: name.to_owned(),
+                    chart_slug: chart_slug(title),
                 });
                 ui.ctx()
                     .send_viewport_cmd(
@@ -179,6 +234,22 @@ impl MiningView {
         } else {
             None
         }
+    }
+
+    pub fn show_minerals(
+        &mut self,
+        ui: &mut egui::Ui,
+        stats: &MapStats,
+        name: &str,
+    ) -> Option<MapHighlight> {
+        let export = self.controls(ui, true);
+        let (scope, figure) = self.figure(ui, stats);
+        let focus = scope.map(|scope| MapHighlight {
+            scope: MapScope::Mineral(scope),
+            color: scope.color(),
+            label: scope.label(),
+        });
+        self.finish(ui, export, figure, name, "Stock minier", focus)
     }
 
     fn figure(&self, ui: &mut egui::Ui, stats: &MapStats) -> (Option<MineralScope>, Rect) {
@@ -291,7 +362,7 @@ impl MiningView {
     }
 }
 
-fn format_number(value: usize) -> String {
+pub fn format_number(value: usize) -> String {
     let digits = value.to_string();
     let mut result = String::new();
     for (i, ch) in digits.chars().enumerate() {
@@ -301,6 +372,19 @@ fn format_number(value: usize) -> String {
         result.push(ch);
     }
     result
+}
+
+fn chart_slug(title: &str) -> String {
+    title
+        .chars()
+        .map(|ch| {
+            if ch.is_alphanumeric() {
+                ch.to_lowercase().next().unwrap_or(ch)
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 fn save_png(
@@ -331,7 +415,7 @@ fn save_png(
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or("Carte");
-    let path = folder.join(format!("{stem}-stock-minier-{timestamp}.png"));
+    let path = folder.join(format!("{stem}-{}-{timestamp}.png", capture.chart_slug));
     let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

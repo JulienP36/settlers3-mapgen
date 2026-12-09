@@ -5,7 +5,7 @@ use mapgen_edm::analysis::{
 };
 
 use crate::{
-    mining_view::{MineralScope, MiningView},
+    mining_view::{format_number, ChartView, MapHighlight, MapScope},
     Analysis, MapImage,
 };
 
@@ -140,8 +140,8 @@ pub fn show(
     image: &MapImage,
     panel: Panel,
     selected_chart: &mut usize,
-    mining: &mut MiningView,
-) -> Option<MineralScope> {
+    mining: &mut ChartView,
+) -> Option<MapHighlight> {
     let stats = match &image.stats {
         Analysis::Ready(stats) => stats,
         Analysis::Failed => {
@@ -297,10 +297,33 @@ fn statistics(ui: &mut egui::Ui, image: &MapImage, stats: &MapStats) {
     });
 }
 
-type Bar = (String, Vec<(f64, Color32, &'static str)>);
+struct Bar {
+    label: String,
+    segments: Vec<(f64, Color32, &'static str)>,
+    focus: Vec<Option<MapScope>>,
+}
+
+impl Bar {
+    fn new(label: String, segments: Vec<(f64, Color32, &'static str)>) -> Self {
+        Self {
+            label,
+            segments,
+            focus: Vec::new(),
+        }
+    }
+
+    fn with_focus(mut self, focus: Vec<Option<MapScope>>) -> Self {
+        self.focus = focus;
+        self
+    }
+
+    fn sum(&self) -> f64 {
+        self.segments.iter().map(|segment| segment.0).sum()
+    }
+}
 
 fn simple(label: impl Into<String>, value: impl Into<f64>, color: Color32) -> Bar {
-    (label.into(), vec![(value.into(), color, "")])
+    Bar::new(label.into(), vec![(value.into(), color, "")])
 }
 
 fn number(label: impl Into<String>, value: usize, color: Color32) -> Bar {
@@ -311,9 +334,9 @@ fn charts(
     ui: &mut egui::Ui,
     s: &MapStats,
     selected: &mut usize,
-    mining: &mut MiningView,
+    mining: &mut ChartView,
     name: &str,
-) -> Option<MineralScope> {
+) -> Option<MapHighlight> {
     ui.heading("Graphiques");
     egui::ComboBox::from_id_salt("analysis chart choice")
         .selected_text(CHARTS[*selected])
@@ -323,10 +346,11 @@ fn charts(
             }
         });
     if *selected == 1 {
-        return mining.show(ui, s, name);
+        return mining.show_minerals(ui, s, name);
     }
     let basic = COLORS[0];
     let mut group = Vec::new();
+    let mut note = None;
     let unit = match *selected {
         0 => {
             for (i, &name) in FAMILIES.iter().enumerate() {
@@ -373,9 +397,12 @@ fn charts(
                             ),
                         ],
                     ),
-                    _ => number(name, v, COLORS[i % COLORS.len()]),
+                    _ => (
+                        name.to_owned(),
+                        vec![(v as f64, COLORS[i % COLORS.len()], "")],
+                    ),
                 };
-                group.push(bar);
+                group.push(Bar::new(bar.0, bar.1).with_focus(terrain_focus(i)));
             }
             "cases"
         }
@@ -386,7 +413,10 @@ fn charts(
                 } else {
                     format!("{} unités", 127 - id)
                 };
-                group.push(number(label, s.objects[id], COLORS[(id - 115) * 4 / 12]));
+                group.push(
+                    number(label, s.objects[id], COLORS[(id - 115) * 4 / 12])
+                        .with_focus(vec![Some(MapScope::ObjectRange(id as u8, id as u8))]),
+                );
             }
             "piles"
         }
@@ -397,13 +427,19 @@ fn charts(
                 ("Pousses stade 2", &[216, 217, 218, 219, 220, 221, 222]),
                 ("Pousses stade 1", &[224, 225, 226, 227, 228, 229, 230]),
             ] {
-                group.push(number(label, s.count_objects(ids), COLORS[group.len() % 5]));
+                group.push(
+                    number(label, s.count_objects(ids), COLORS[group.len() % 5])
+                        .with_focus(vec![Some(MapScope::Objects(ids))]),
+                );
             }
             "objets"
         }
         4 => {
             for (i, &(label, ids)) in OBJECT_FAMILIES.iter().enumerate() {
-                group.push(number(label, s.count_objects(ids), COLORS[i % 5]));
+                group.push(
+                    number(label, s.count_objects(ids), COLORS[i % 5])
+                        .with_focus(vec![Some(MapScope::Objects(ids))]),
+                );
             }
             "objets"
         }
@@ -432,11 +468,11 @@ fn charts(
             .into_iter()
             .enumerate()
             {
-                group.push(number(
-                    name,
-                    ids.map(|id| s.objects[id]).sum(),
-                    COLORS[i + 1],
-                ));
+                let scope = MapScope::ObjectRange(ids.start as u8, (ids.end - 1) as u8);
+                group.push(
+                    number(name, ids.map(|id| s.objects[id]).sum(), COLORS[i + 1])
+                        .with_focus(vec![Some(scope)]),
+                );
             }
             "cases"
         }
@@ -459,7 +495,7 @@ fn charts(
                 _ => |m| m.fish,
             };
             for p in &s.players {
-                group.push((
+                group.push(Bar::new(
                     format!("J{}", p.slot + 1),
                     vec![
                         (measure(&p.inner) as f64, COLORS[0], "0–50 HEX"),
@@ -467,7 +503,6 @@ fn charts(
                     ],
                 ));
             }
-            ui.weak("Sombre · 0–50 HEX    Rose · 50–100 HEX");
             if *selected == 8 {
                 "arbres et pousses"
             } else {
@@ -477,7 +512,7 @@ fn charts(
         11 => {
             for p in &s.players {
                 for (radius, ores) in [("0–50", p.inner.ore), ("50–100", p.outer.ore)] {
-                    group.push((
+                    group.push(Bar::new(
                         format!("J{} · {radius} HEX", p.slot + 1),
                         (0..5)
                             .map(|i| (ores[i] as f64, COLORS[i], MINERALS[i]))
@@ -498,7 +533,7 @@ fn charts(
                 group.push(number(format!("#{}", i + 1), size, COLORS[key - 12]));
             }
             if sizes.len() > 20 {
-                ui.weak("20 plus grandes composantes");
+                note = Some("20 plus grandes composantes");
             }
             "cases"
         }
@@ -507,56 +542,190 @@ fn charts(
         ui.weak("Aucune donnée pour cette carte.");
         return None;
     }
-    ui.weak(unit);
-    let scale = group
+    let linked = group
         .iter()
-        .map(|(_, v)| v.iter().map(|s| s.0).sum::<f64>())
-        .fold(1.0, f64::max);
-    for (name, segments) in group {
-        let sum: f64 = segments.iter().map(|s| s.0).sum();
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::Label::new(name)
-                    .truncate()
-                    .sense(egui::Sense::hover()),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.monospace(if sum.fract() == 0.0 {
-                    format!("{sum:.0}")
-                } else {
-                    format!("{sum:.1}")
-                });
-            });
-        });
-        let (response, painter) =
-            ui.allocate_painter(egui::vec2(ui.available_width(), 10.0), egui::Sense::hover());
-        painter.rect_filled(response.rect, 2.0, ui.visuals().faint_bg_color);
-        let mut left = response.rect.left();
-        for &(value, color, _) in &segments {
+        .any(|bar| bar.focus.iter().any(Option::is_some));
+    let export = mining.controls(ui, linked);
+    let figure = ui.scope(|ui| {
+        ui.heading(CHARTS[*selected]);
+        ui.weak(unit);
+        if let Some(note) = note {
+            ui.weak(note);
+        }
+        horizontal_chart(ui, &group, unit)
+    });
+    let (active, description) = figure.inner;
+    ui.label(description.unwrap_or_else(|| "Survole une barre pour lire sa valeur.".to_owned()));
+    mining.finish(
+        ui,
+        export,
+        figure.response.rect,
+        name,
+        CHARTS[*selected],
+        active,
+    )
+}
+
+fn terrain_focus(family: usize) -> Vec<Option<MapScope>> {
+    match family {
+        0 => vec![
+            Some(MapScope::Terrain(&[16])),
+            Some(MapScope::Terrain(&[18, 19])),
+            Some(MapScope::Terrain(&[24])),
+        ],
+        1 => vec![
+            Some(MapScope::Terrain(&[17, 32, 33, 34])),
+            Some(MapScope::Terrain(&[35, 128, 129])),
+        ],
+        // Ocean and lakes are connected components, not unique terrain IDs.
+        7 => vec![None, None],
+        _ => vec![Some(MapScope::TerrainFamily(family))],
+    }
+}
+
+fn display_value(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format_number(value as usize)
+    } else {
+        format!("{value:.2}")
+            .trim_end_matches('0')
+            .replace('.', ",")
+    }
+}
+
+fn axis_step(max: f64) -> f64 {
+    let fraction = (max / 4.0).max(0.25);
+    let magnitude = 10_f64.powf(fraction.log10().floor());
+    let ratio = fraction / magnitude;
+    [1.0, 2.0, 2.5, 5.0, 10.0]
+        .into_iter()
+        .find(|step| *step >= ratio)
+        .unwrap_or(10.0)
+        * magnitude
+}
+
+fn horizontal_chart(
+    ui: &mut egui::Ui,
+    bars: &[Bar],
+    unit: &str,
+) -> (Option<MapHighlight>, Option<String>) {
+    use egui::{pos2, vec2, Align2, FontId, Rect, Sense};
+    let width = ui.available_width();
+    let row_height = if bars.len() <= 12 { 24.0 } else { 18.0 };
+    let (response, painter) = ui.allocate_painter(
+        vec2(width, bars.len() as f32 * row_height + 22.0),
+        Sense::hover(),
+    );
+    let bounds = response.rect;
+    let labels = (width * 0.32).min(155.0);
+    let plot = Rect::from_min_max(
+        bounds.min + vec2(labels, 0.0),
+        bounds.max - vec2(64.0, 22.0),
+    );
+    let step = axis_step(bars.iter().map(Bar::sum).fold(0.0, f64::max));
+    let scale = 4.0 * step;
+    let font = FontId::proportional(11.0);
+    let foreground = ui.visuals().text_color();
+    for tick in 0..=4 {
+        let x = plot.left() + plot.width() * tick as f32 / 4.0;
+        painter.vline(
+            x,
+            plot.y_range(),
+            ui.visuals().widgets.noninteractive.bg_stroke,
+        );
+        let value = step * f64::from(tick);
+        painter.text(
+            pos2(x, plot.bottom() + 6.0),
+            Align2::CENTER_TOP,
+            display_value(value),
+            font.clone(),
+            foreground,
+        );
+    }
+    let mut focus = None;
+    let mut description = None;
+    let mut legend = Vec::new();
+    for (row, bar) in bars.iter().enumerate() {
+        let y = plot.top() + row_height * (row as f32 + 0.5);
+        let label_rect = Rect::from_min_max(
+            pos2(bounds.left(), y - row_height / 2.0),
+            pos2(plot.left() - 6.0, y + row_height / 2.0),
+        );
+        let clipped = painter.with_clip_rect(label_rect.intersect(ui.clip_rect()));
+        clipped.text(
+            label_rect.left_center(),
+            Align2::LEFT_CENTER,
+            &bar.label,
+            font.clone(),
+            foreground,
+        );
+        ui.interact(
+            label_rect,
+            ui.id().with(("chart-label", row)),
+            Sense::hover(),
+        )
+        .on_hover_text(&bar.label);
+        painter.text(
+            pos2(plot.right() + 8.0, y),
+            Align2::LEFT_CENTER,
+            display_value(bar.sum()),
+            font.clone(),
+            foreground,
+        );
+        let mut x = plot.left();
+        for (index, &(value, color, label)) in bar.segments.iter().enumerate() {
+            if !label.is_empty() && !legend.contains(&(label, color)) {
+                legend.push((label, color));
+            }
             if value <= 0.0 {
                 continue;
             }
-            let right = left + response.rect.width() * (value / scale) as f32;
+            let right = x + plot.width() * (value / scale) as f32;
+            let rect = Rect::from_min_max(pos2(x, y - 5.0), pos2(right, y + 5.0));
+            let hit = ui
+                .interact(
+                    rect,
+                    ui.id().with(("chart-segment", row, index)),
+                    Sense::hover(),
+                )
+                .hovered();
             painter.rect_filled(
-                egui::Rect::from_min_max(
-                    egui::pos2(left, response.rect.top()),
-                    egui::pos2(right, response.rect.bottom()),
-                ),
+                rect,
                 0.0,
-                color,
+                if hit {
+                    color.gamma_multiply(1.12)
+                } else {
+                    color
+                },
             );
-            left = right;
+            if hit {
+                let name = if label.is_empty() {
+                    bar.label.clone()
+                } else {
+                    format!("{} · {label}", bar.label)
+                };
+                description = Some(format!("{name} · {} {unit}", display_value(value)));
+                focus = bar
+                    .focus
+                    .get(index)
+                    .copied()
+                    .flatten()
+                    .map(|scope| MapHighlight {
+                        scope,
+                        color,
+                        label: name,
+                    });
+            }
+            x = right;
         }
-        let details = segments
-            .iter()
-            .filter(|&&(value, _, label)| value != 0.0 && !label.is_empty())
-            .map(|&(value, _, label)| format!("{label} · {value:.0} {unit}"))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !details.is_empty() {
-            response.on_hover_text(details);
-        }
-        ui.add_space(4.0);
     }
-    None
+    if !legend.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            for (label, color) in legend {
+                ui.colored_label(color, "■");
+                ui.label(label);
+            }
+        });
+    }
+    (focus, description)
 }

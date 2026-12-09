@@ -50,7 +50,7 @@ pub const OBJECT_FAMILIES: [(&str, &[u8]); 13] = [
     ("Épaves", &[29, 30, 31, 32, 33]),
 ];
 
-fn family(id: u8) -> usize {
+pub fn terrain_family(id: u8) -> usize {
     match id {
         16 | 18 | 19 | 24 => 0,
         17 | 32..=35 | 128 | 129 => 1,
@@ -157,7 +157,7 @@ impl MapStats {
         let mut wrong_object = 0;
         for cell in map.area().chunks_exact(6) {
             let [height, ground, object, _, _, stock] = <[u8; 6]>::try_from(cell).unwrap();
-            let group = family(ground);
+            let group = terrain_family(ground);
             stats.terrain[usize::from(ground)] += 1;
             stats.objects[usize::from(object)] += 1;
             stats.families[group] += 1;
@@ -191,12 +191,17 @@ impl MapStats {
             .iter()
             .map(|c| c.cells)
             .collect();
-        stats.mountains = components(side, size, |i| family(terrain(i)) == 1, |_| false)
+        stats.mountains = components(side, size, |i| terrain_family(terrain(i)) == 1, |_| false)
             .iter()
             .map(|c| c.cells)
             .collect();
         let mut orphan_rivers = 0;
-        for river in components(side, size, |i| family(terrain(i)) == 6, |i| terrain(i) <= 7) {
+        for river in components(
+            side,
+            size,
+            |i| terrain_family(terrain(i)) == 6,
+            |i| terrain(i) <= 7,
+        ) {
             orphan_rivers += usize::from(!river.touches_support);
             stats.rivers.push(river.cells);
         }
