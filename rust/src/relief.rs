@@ -6,6 +6,7 @@ use std::{error::Error, fmt};
 mod classic_starts;
 mod classify;
 mod content;
+mod departure_mask;
 mod distance_field;
 mod fair_starts;
 mod finish;
@@ -40,6 +41,7 @@ pub use classic_starts::{
 };
 pub use classify::ClassifiedTerrain;
 pub use content::{ContentCounts, NativeContent};
+pub use departure_mask::{Admission, DepartureContext, DepartureMask, DepartureNation};
 pub use island_content::{IslandCheck, IslandContent, IslandFeatures};
 pub use island_layout::{IslandCalibration, IslandError, IslandGeometry, IslandKind};
 pub use island_relief::{IslandRelief, IslandReliefError, IslandTerrain};

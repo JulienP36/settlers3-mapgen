@@ -267,7 +267,7 @@ impl StartArea {
         &self.access
     }
 
-    fn index(&self, x: i32, y: i32) -> Option<usize> {
+    pub(super) fn index(&self, x: i32, y: i32) -> Option<usize> {
         let side = self.side as i32;
         ((0..side).contains(&x) && (0..side).contains(&y)).then(|| (y * side + x) as usize)
     }
@@ -326,7 +326,7 @@ impl Footprint {
         (sum + count / 2) / count
     }
 
-    fn fits(&self, area: &StartArea, centre: usize, nation: usize) -> bool {
+    pub(super) fn fits(&self, area: &StartArea, centre: usize, nation: usize) -> bool {
         if self.occupied.iter().any(|&p| {
             let i = area.offset(centre, p);
             let family = area.terrain[i] & 0xf0;

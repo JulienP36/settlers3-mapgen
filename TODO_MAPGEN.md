@@ -214,8 +214,9 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   et dans l’éditeur à confirmer sous Windows.
 - [ ] Lot 3 — premier ensemble disponible pour essai. Inspection par case,
   vues globale/altitudes/ressources, diagnostics, statistiques et 16
-  graphiques. Poursuivre la parité R4 pour les calques spécialisés, les
-  départs valides (éditeur/jeu) et les interactions carte–graphiques.
+  graphiques. Départs valides disponibles en terrain seul ou avec objets,
+  par civilisation. Restent les autres calques spécialisés, les badges
+  des départs posés et les interactions carte–graphiques.
 - [ ] Lot 4 — générateur Custom et bonus optionnels.
 - [ ] Lot 5 — historique, comparaison A/B, configurations et lots.
 - [ ] Lot 6 — archétypes personnalisés, formules et masques.

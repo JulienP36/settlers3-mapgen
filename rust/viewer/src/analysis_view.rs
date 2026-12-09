@@ -46,6 +46,7 @@ pub enum Layer {
     Global,
     Height,
     Resources,
+    Departures,
 }
 
 impl Layer {
@@ -54,6 +55,7 @@ impl Layer {
             Self::Global => "Vue globale",
             Self::Height => "Altitudes",
             Self::Resources => "Ressources",
+            Self::Departures => "Départs valides",
         }
     }
 
@@ -82,7 +84,7 @@ impl Layer {
                             Color32::from_gray(37)
                         }
                     }
-                    Self::Global => unreachable!(),
+                    Self::Global | Self::Departures => unreachable!(),
                 }
             })
             .collect();

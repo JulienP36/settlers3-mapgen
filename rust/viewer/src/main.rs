@@ -3,6 +3,7 @@
 mod analysis_view;
 mod camera;
 mod custom;
+mod departure_view;
 mod generation;
 mod island_view;
 mod relief_view;
@@ -22,6 +23,7 @@ use mapgen_edm::Map;
 use analysis_view::{Layer, Panel};
 use camera::{Camera, Projection};
 use custom::Custom;
+use departure_view::{DepartureView, Filter};
 use generation::Generation;
 use island_view::IslandView;
 use mapgen_edm::{
@@ -78,6 +80,7 @@ struct MapImage {
     stats: Analysis,
     height: OnceCell<TextureHandle>,
     resources: OnceCell<TextureHandle>,
+    departures: DepartureView,
 }
 
 impl MapImage {
@@ -119,12 +122,14 @@ impl MapImage {
             stats: Analysis::Idle,
             height: OnceCell::new(),
             resources: OnceCell::new(),
+            departures: DepartureView::default(),
         })
     }
 
-    fn texture(&self, layer: Layer, ctx: &Context) -> &TextureHandle {
+    fn texture(&self, layer: Layer, filter: Filter, ctx: &Context) -> &TextureHandle {
         match layer {
             Layer::Global => &self.texture,
+            Layer::Departures => self.departures.texture(filter).unwrap_or(&self.texture),
             Layer::Height => self.height.get_or_init(|| layer.texture(&self.map, ctx)),
             Layer::Resources => self.resources.get_or_init(|| layer.texture(&self.map, ctx)),
         }
@@ -245,6 +250,7 @@ struct Viewer {
     show_custom: bool,
     panel: Panel,
     layer: Layer,
+    departure_filter: Filter,
     chart: usize,
     error: Option<String>,
 }
@@ -266,6 +272,7 @@ impl Viewer {
             show_custom: false,
             panel: Panel::Generation,
             layer: Layer::Global,
+            departure_filter: Filter::default(),
             chart: 0,
             error: None,
         })
@@ -350,7 +357,12 @@ impl Viewer {
                     egui::ComboBox::from_id_salt("map layer")
                         .selected_text(self.layer.label())
                         .show_ui(ui, |ui| {
-                            for layer in [Layer::Global, Layer::Height, Layer::Resources] {
+                            for layer in [
+                                Layer::Global,
+                                Layer::Height,
+                                Layer::Resources,
+                                Layer::Departures,
+                            ] {
                                 ui.selectable_value(&mut self.layer, layer, layer.label());
                             }
                         });
@@ -373,6 +385,13 @@ impl Viewer {
                     ui.weak("Déposer un fichier .EDM ou .MAP");
                 }
             });
+            if self.view == View::Map && self.layer == Layer::Departures {
+                ui.horizontal_wrapped(|ui| self.departure_filter.controls(ui));
+                self.image
+                    .departures
+                    .request(ctx, &self.image.map, self.departure_filter);
+                ui.horizontal_wrapped(|ui| self.image.departures.legend(ui, self.departure_filter));
+            }
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
@@ -408,7 +427,8 @@ impl Viewer {
         } else {
             (
                 self.image.map.side(),
-                self.image.texture(self.layer, ui.ctx()),
+                self.image
+                    .texture(self.layer, self.departure_filter, ui.ctx()),
                 &mut self.camera,
             )
         };
@@ -539,7 +559,13 @@ impl Viewer {
                     });
                 }
             } else if let Some(cell) = self.image.map.cell(x, y) {
-                analysis_view::inspect(ui, x, y, &self.image.map, *cell);
+                if self.layer == Layer::Departures {
+                    self.image
+                        .departures
+                        .inspect(ui, self.departure_filter, side, x, y);
+                } else {
+                    analysis_view::inspect(ui, x, y, &self.image.map, *cell);
+                }
             }
         } else {
             ui.weak("Survoler la carte pour lire une case.");

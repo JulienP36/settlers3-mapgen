@@ -41,3 +41,8 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    à « Altitudes » ou « Ressources », puis survole une case pour lire son
    altitude et sa pente maximale. Génère ensuite une nouvelle carte et vérifie
    que les panneaux affichent les valeurs de cette nouvelle carte.
+10. Sur Échappée, ouvre le menu « Vue globale » puis « Départs valides ».
+    Pour toutes les civilisations, le terrain seul donne 285 159 verts et
+    12 129 jaunes. Avec les objets, 45 889 verts et 88 220 jaunes. Survole
+    les couleurs pour lire le résultat précis ; change de civilisation
+    puis reviens au filtre initial.

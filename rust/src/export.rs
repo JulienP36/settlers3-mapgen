@@ -215,7 +215,7 @@ fn minimap(area: &[u8], side: usize) -> Vec<u8> {
     bytes
 }
 
-fn prepare_editor(area: &mut [u8], side: usize) -> Result<(), ExportError> {
+pub(crate) fn prepare_editor(area: &mut [u8], side: usize) -> Result<(), ExportError> {
     for y in 1..side - 1 {
         for x in 1..side - 1 {
             let cell = y * side + x;
