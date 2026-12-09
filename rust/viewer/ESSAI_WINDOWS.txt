@@ -33,6 +33,11 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    dans le panneau « Équipes ». « Automatique » utilise Éloignement sur
    ce terrain. Les joueurs sans position sont indiqués sous l’aperçu.
 
+9. Ouvrir « Îles » et calculer les contours. Comparer les îles individuelles
+   à la géographie par équipe. Pour six joueurs, essayer 1/1/1/2/2/0
+   et vérifier les trois groupes et leurs surfaces. Le survol indique
+   le label de l’île. Cette vue montre la source avant relief et lacs.
+
 Les réglages Custom restent en mémoire pendant l’essai. L’aperçu « Relief »
 utilise le parcours Classique et ses valeurs par défaut.
 Les départs utilisent le niveau de biens moyen. L’export viendra dans un jalon suivant.

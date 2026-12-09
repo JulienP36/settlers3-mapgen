@@ -109,7 +109,15 @@ pub(super) struct SeedStream {
 
 impl SeedStream {
     pub(super) fn new(seed: u32, stage: &str) -> Self {
-        let [a, b, c, d] = seed_sequence(entropy(seed, stage));
+        Self::from_words(entropy(seed, stage))
+    }
+
+    pub(super) fn from_seed(seed: u32) -> Self {
+        Self::from_words([seed, 0, 0, 0])
+    }
+
+    fn from_words(words: [u32; 4]) -> Self {
+        let [a, b, c, d] = seed_sequence(words);
         let initial = (u128::from(a) << 64) | u128::from(b);
         let increment = (((u128::from(c) << 64) | u128::from(d)) << 1) | 1;
         let state = initial
@@ -123,17 +131,26 @@ impl SeedStream {
         }
     }
 
-    fn next_word(&mut self) -> u32 {
-        if let Some(word) = self.high_word.take() {
-            return word;
-        }
+    pub(super) fn next_u64(&mut self) -> u64 {
         self.state = self
             .state
             .wrapping_mul(MULTIPLIER)
             .wrapping_add(self.increment);
         let high = (self.state >> 64) as u64;
         let low = self.state as u64;
-        let bits = (high ^ low).rotate_right((high >> 58) as u32);
+        (high ^ low).rotate_right((high >> 58) as u32)
+    }
+
+    pub(super) fn uniform(&mut self, low: f64, high: f64) -> f64 {
+        let value = (self.next_u64() >> 11) as f64 * (1.0 / (1_u64 << 53) as f64);
+        low + (high - low) * value
+    }
+
+    fn next_word(&mut self) -> u32 {
+        if let Some(word) = self.high_word.take() {
+            return word;
+        }
+        let bits = self.next_u64();
         self.high_word = Some((bits >> 32) as u32);
         bits as u32
     }

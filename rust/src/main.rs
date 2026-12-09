@@ -8,13 +8,13 @@ use std::str::FromStr;
 
 use mapgen_edm::{
     relief::{
-        select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, FinishedRelief, MirrorMode,
-        StartArea,
+        select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, FinishedRelief,
+        IslandGeometry, IslandKind, MirrorMode, StartArea,
     },
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-starts SIDE SEED individual|teams PLAYER_LABELS RAW_AREA LABELS";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -311,6 +311,78 @@ fn run() -> Result<(), Box<dyn Error>> {
                 selection.scored_candidates
             );
         }
+        return Ok(());
+    }
+
+    if input == "--island-layout" || input == "--island-starts" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let kind = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+            Some("individual") => IslandKind::Individual,
+            Some("teams") => IslandKind::Teams,
+            _ => return Err(USAGE.into()),
+        };
+        let teams = args.next().ok_or(USAGE)?;
+        let teams = teams
+            .to_str()
+            .ok_or(USAGE)?
+            .split('/')
+            .map(str::parse)
+            .collect::<Result<Vec<u8>, _>>()?;
+        if input == "--island-starts" {
+            let area = fs::read(args.next().ok_or(USAGE)?)?;
+            let labels = fs::read(args.next().ok_or(USAGE)?)?;
+            if args.next().is_some() {
+                return Err(USAGE.into());
+            }
+            let area = StartArea::from_interleaved(side, &area)?;
+            let result =
+                mapgen_edm::relief::select_island_starts(&area, &labels, &teams, kind, seed)?;
+            let (starts, missing) = format_slots(&result.players.positions);
+            let sizes = result
+                .candidates_by_island
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(" ");
+            println!("{starts}|{missing}|{sizes}");
+            return Ok(());
+        }
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let layout = IslandGeometry::generate(side, seed, kind, &teams)?;
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("labels.bin"), layout.labels())?;
+        let centres = layout
+            .centres
+            .iter()
+            .map(|(x, y)| format!("{x}:{y}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let slots = layout
+            .player_labels
+            .iter()
+            .map(u8::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let sizes = layout
+            .contour_sizes
+            .iter()
+            .map(usize::to_string)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let calibration = layout
+            .calibration
+            .iter()
+            .map(|p| format!("{}:{}:{}", p.amplitude_percent, p.mountain, p.snow))
+            .collect::<Vec<_>>()
+            .join(" ");
+        println!(
+            "{}|{}|{centres}|{slots}|{sizes}|{calibration}",
+            layout.channel, layout.layout_attempt
+        );
         return Ok(());
     }
 

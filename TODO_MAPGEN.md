@@ -197,8 +197,11 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
 - [x] Porter les trois modes miroir natifs du relief aux départs Classique.
 - [x] Porter Automatique, Éloignement, Équilibré et Par équipes sur le
   terrain Classique continental. La sélection Équilibré précède les objets.
-- [ ] Porter les géographies insulaires et leur placement dédié, les autres
-  profils et les formats d’export.
+- [x] Porter les contours des Îles individuelles et par équipe, leur
+  calibration avant les lacs et le sélecteur de départs sur grille étiquetée.
+- [ ] Porter le relief et les lacs insulaires, puis connecter le sélecteur
+  au terrain généré et à ses règles de routage. Porter les autres profils
+  et les formats d’export.
 - [ ] Reprendre la structure et le design de l’interface après portage des
   fonctions. Priorité au moteur et à la parité, accord de Julien le 8 décembre.
   Voir `references/SETTLERS3_RUST_PORT.md`.

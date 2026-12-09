@@ -178,5 +178,26 @@ cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-project
 ```
 
 Le diagnostic compare les départs, slots manquants, compteurs de candidats
-et octets de contenu à la R4. Les départs Îles nécessitent les géographies
-insulaires à porter.
+et octets de contenu à la R4. Le raccordement des départs Îles à la carte générée suit le portage
+du relief insulaire.
+
+
+## Contours et départs insulaires
+
+L’onglet **Îles** visualise la géographie source avant relief et lacs.
+Il affiche les surfaces des contours, les joueurs affectés à chaque île et
+la calibration d’amplitude, montagne et neige de la R4. Les joueurs sans
+équipe ont chacun leur île dans le preset Îles par équipe.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --island-layout 512 2026100817 teams 1/1/2/2 contours
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --island-starts 512 2026100817 teams 1/1/2/2 departure.area source-labels.bin
+```
+
+Le premier diagnostic écrit les labels des contours en octets, en
+ordre des lignes. Le second prend l’Area brute à six octets par case à
+l’étape des départs et les labels de cette géographie au même stade.
+Son argument d’affectation contient un label d’île par joueur. Il renvoie
+les positions, les slots manquants et les tailles des domaines candidats.
+Le relief, les lacs et le raccordement à la génération insulaire restent
+les étapes suivantes.

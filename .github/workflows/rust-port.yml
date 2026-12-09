@@ -207,6 +207,19 @@ jobs:
               if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Departure strategy $field mismatch for $($case.algorithm) / $($case.side) / $($case.seed)" }
             }
           }
+      - name: Compare island geometry and calibration with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'island-layout'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/island-layout.csv')) {
+            $result = & $inspector --island-layout $case.side $case.seed $case.kind $case.teams $output
+            if ($LASTEXITCODE -ne 0) { throw "Island geometry failed for $($case.kind) / $($case.side) / $($case.seed)" }
+            if ($result -cne $case.state) { throw "Island state differs for $($case.kind) / $($case.side) / $($case.seed): $result" }
+            $path = Join-Path $output 'labels.bin'
+            if ((Get-FileHash $path).Hash -ne $case.labels) { throw "Island labels differ for $($case.kind) / $($case.side) / $($case.seed)" }
+          }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -223,6 +236,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Modes-Departs-Windows-x64
+          name: Settlers3MapGen-Rust-Contours-Iles-Windows-x64
           path: windows-preview/
           if-no-files-found: error

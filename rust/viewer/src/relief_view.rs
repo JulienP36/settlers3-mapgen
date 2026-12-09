@@ -7,7 +7,7 @@ use mapgen_edm::relief::{
     NativeContent, TerrainStages,
 };
 
-const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
+pub(crate) const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
     (256, 4),
     (320, 6),
     (384, 8),

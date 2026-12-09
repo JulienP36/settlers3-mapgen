@@ -1,6 +1,7 @@
 //! Continental Par équipes: spread starts, then assign geographical groups.
 
 use super::{
+    distance_field::squared_grid_distances,
     player_starts::{
         candidates, components, distance_squared, farthest, hex_distance, mountain, validate_input,
         PlayerStarts, Point, MIN_SPACING,
@@ -8,69 +9,6 @@ use super::{
     seed_stream::SeedStream,
     StartArea, StartError,
 };
-
-const FAR: i32 = 1 << 28;
-
-/// Lower envelope of the one-dimensional squared-distance parabolas.
-fn transform_line(line: &[i32], out: &mut [i32], sites: &mut [usize], ends: &mut [f64]) {
-    let mut top = 0;
-    sites[0] = 0;
-    ends[0] = f64::NEG_INFINITY;
-    ends[1] = f64::INFINITY;
-    for q in 1..line.len() {
-        let q2 = (q * q) as i32;
-        let mut cross;
-        loop {
-            let previous = sites[top];
-            cross = f64::from(line[q] + q2 - line[previous] - (previous * previous) as i32)
-                / (2 * (q - previous)) as f64;
-            if cross > ends[top] {
-                break;
-            }
-            top -= 1;
-        }
-        top += 1;
-        sites[top] = q;
-        ends[top] = cross;
-        ends[top + 1] = f64::INFINITY;
-    }
-    top = 0;
-    for (q, target) in out.iter_mut().enumerate() {
-        while ends[top + 1] < q as f64 {
-            top += 1;
-        }
-        *target = (q as i32 - sites[top] as i32).pow(2) + line[sites[top]];
-    }
-}
-
-fn squared_distances(side: usize, feature: impl Fn(usize) -> bool) -> Vec<i32> {
-    let mut output = vec![0; side * side];
-    let mut line = vec![0; side];
-    let mut buffer = vec![0; side];
-    let mut sites = vec![0; side];
-    let mut ends = vec![0.0; side + 1];
-    for y in 0..side {
-        for (x, cell) in line.iter_mut().enumerate() {
-            *cell = if feature(y * side + x) { 0 } else { FAR };
-        }
-        transform_line(
-            &line,
-            &mut output[y * side..(y + 1) * side],
-            &mut sites,
-            &mut ends,
-        );
-    }
-    for x in 0..side {
-        for y in 0..side {
-            line[y] = output[y * side + x];
-        }
-        transform_line(&line, &mut buffer, &mut sites, &mut ends);
-        for y in 0..side {
-            output[y * side + x] = buffer[y];
-        }
-    }
-    output
-}
 
 fn terrain_quality(area: &StartArea, points: &[Point]) -> Vec<f64> {
     let side = area.side;
@@ -81,7 +19,7 @@ fn terrain_quality(area: &StartArea, points: &[Point]) -> Vec<f64> {
         candidates_by_mass[masses[absolute(point)]].push((i, absolute(point)));
     }
     let mut quality = vec![0.0; points.len()];
-    let clearance = squared_distances(side, |i| area.terrain[i] != 16);
+    let clearance = squared_grid_distances(side, side, |i| area.terrain[i] != 16);
     for (mass, points) in candidates_by_mass.iter().enumerate() {
         if points.is_empty() {
             continue;
@@ -93,7 +31,7 @@ fn terrain_quality(area: &StartArea, points: &[Point]) -> Vec<f64> {
                 let on_mass = |i: usize| masses[i] == mass && feature(area.terrain[i]);
                 (0..side * side)
                     .any(on_mass)
-                    .then(|| squared_distances(side, on_mass))
+                    .then(|| squared_grid_distances(side, side, on_mass))
             })
             .collect();
         for &(slot, cell) in points {

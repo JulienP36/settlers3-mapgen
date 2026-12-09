@@ -2,6 +2,7 @@
 
 mod camera;
 mod custom;
+mod island_view;
 mod relief_view;
 
 use std::fs;
@@ -14,6 +15,7 @@ use mapgen_edm::Map;
 
 use camera::{Camera, Projection};
 use custom::Custom;
+use island_view::IslandView;
 use relief_view::ReliefView;
 
 const REFERENCE: &[u8] =
@@ -115,13 +117,22 @@ fn draw_raster(
     painter.add(egui::Shape::mesh(mesh));
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum View {
+    Map,
+    Relief,
+    Islands,
+}
+
 struct Viewer {
     image: MapImage,
     custom: Custom,
     camera: Option<Camera>,
     relief_camera: Option<Camera>,
     relief: ReliefView,
-    show_relief: bool,
+    view: View,
+    islands: IslandView,
+    island_camera: Option<Camera>,
     projection: Projection,
     show_starts: bool,
     show_custom: bool,
@@ -136,7 +147,9 @@ impl Viewer {
             camera: None,
             relief_camera: None,
             relief: ReliefView::default(),
-            show_relief: false,
+            view: View::Map,
+            islands: IslandView::default(),
+            island_camera: None,
             projection: Projection::Oblique,
             show_starts: true,
             show_custom: true,
@@ -148,7 +161,7 @@ impl Viewer {
         match result {
             Ok(image) => {
                 self.image = image;
-                self.show_relief = false;
+                self.view = View::Map;
                 self.error = None;
             }
             Err(error) => self.error = Some(error),
@@ -188,8 +201,10 @@ impl Viewer {
             ui.horizontal_wrapped(|ui| {
                 ui.heading("Settlers III MapGen");
                 ui.separator();
-                if self.show_relief {
+                if self.view == View::Relief {
                     ui.label(RichText::new("Aperçu du relief").strong());
+                } else if self.view == View::Islands {
+                    ui.label(RichText::new("Aperçu des contours").strong());
                 } else {
                     ui.label(RichText::new(&self.image.name).strong());
                     ui.weak(format!(
@@ -209,11 +224,14 @@ impl Viewer {
                 ui.selectable_value(&mut self.projection, Projection::Square, "Carré");
                 ui.selectable_value(&mut self.projection, Projection::Oblique, "Oblique");
                 ui.separator();
-                ui.selectable_value(&mut self.show_relief, false, "Carte");
-                ui.selectable_value(&mut self.show_relief, true, "Relief");
-                ui.separator();
-                ui.checkbox(&mut self.show_starts, "Départs");
-                if !self.show_relief {
+                ui.selectable_value(&mut self.view, View::Map, "Carte");
+                ui.selectable_value(&mut self.view, View::Relief, "Relief");
+                if self.view != View::Islands {
+                    ui.separator();
+                    ui.checkbox(&mut self.show_starts, "Départs");
+                }
+                ui.selectable_value(&mut self.view, View::Islands, "Îles");
+                if self.view == View::Map {
                     ui.toggle_value(&mut self.show_custom, "Custom");
                     ui.weak("Déposer un fichier .EDM ou .MAP");
                 }
@@ -226,7 +244,19 @@ impl Viewer {
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui) {
-        let (side, texture, camera) = if self.show_relief {
+        let (side, texture, camera) = if self.view == View::Islands {
+            let Some(preview) = &self.islands.preview else {
+                ui.centered_and_justified(|ui| {
+                    ui.label("Calcule les contours pour afficher les îles.");
+                });
+                return;
+            };
+            (
+                preview.geometry.side(),
+                &preview.texture,
+                &mut self.island_camera,
+            )
+        } else if self.view == View::Relief {
             let Some(preview) = &self.relief.preview else {
                 ui.centered_and_justified(|ui| {
                     ui.label("Calcule un relief pour afficher les hauteurs.");
@@ -290,10 +320,12 @@ impl Viewer {
         painter.rect_filled(rect, 5.0, ui.visuals().extreme_bg_color);
         draw_raster(&painter, rect, camera, projection, side, texture);
         if self.show_starts {
-            if !self.show_relief {
+            if self.view == View::Map {
                 let starts = self.image.map.starts().iter().copied().enumerate();
                 draw_starts(&painter, rect, camera, projection, side, starts);
-            } else if self.relief.stage == relief_view::ReliefStage::Content {
+            } else if self.view == View::Relief
+                && self.relief.stage == relief_view::ReliefStage::Content
+            {
                 if let Some(preview) = &self.relief.preview {
                     draw_starts(&painter, rect, camera, projection, side, preview.starts());
                 }
@@ -319,7 +351,19 @@ impl Viewer {
                     Stroke::new(1.0, Color32::WHITE),
                 ));
             }
-            if self.show_relief {
+            if self.view == View::Islands {
+                if let Some(preview) = &self.islands.preview {
+                    let label = preview.geometry.labels()[y * side + x];
+                    ui.horizontal(|ui| {
+                        ui.strong(format!("Case {x}, {y}"));
+                        if label == 0 {
+                            ui.label("Eau extérieure");
+                        } else {
+                            ui.label(format!("Île {label}"));
+                        }
+                    });
+                }
+            } else if self.view == View::Relief {
                 if let Some(preview) = &self.relief.preview {
                     let index = y * side + x;
                     ui.horizontal_wrapped(|ui| {
@@ -370,8 +414,17 @@ impl eframe::App for Viewer {
         if self.relief.poll(ctx) {
             self.relief_camera = None;
         }
+        if self.islands.poll(ctx) {
+            self.island_camera = None;
+        }
         self.toolbar(ctx);
-        if self.show_relief {
+        if self.view == View::Islands {
+            egui::SidePanel::right("island panel")
+                .resizable(true)
+                .default_width(345.0)
+                .width_range(302.0..=470.0)
+                .show(ctx, |ui| self.islands.show(ui));
+        } else if self.view == View::Relief {
             egui::SidePanel::right("relief panel")
                 .resizable(true)
                 .default_width(345.0)
