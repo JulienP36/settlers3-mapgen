@@ -156,6 +156,7 @@ pub enum StartError {
     Slots,
     Goods,
     UnitPlacement { slot: usize },
+    FinalClearance { slot: usize },
 }
 
 impl fmt::Display for StartError {
@@ -167,6 +168,11 @@ impl fmt::Display for StartError {
                 "Définir 1 à 20 joueurs avec une civilisation et un type de slot valides"
             ),
             Self::Goods => write!(out, "Niveau de biens Classique attendu entre 1 et 3"),
+            Self::FinalClearance { slot } => write!(
+                out,
+                "Départ invalide sur le terrain final pour le joueur {}",
+                slot + 1
+            ),
             Self::UnitPlacement { slot } => write!(
                 out,
                 "Création des unités natives impossible pour le joueur {}",
@@ -179,13 +185,13 @@ impl fmt::Display for StartError {
 impl Error for StartError {}
 
 pub struct StartArea {
-    side: usize,
-    height: Vec<u8>,
-    terrain: Vec<u8>,
-    objects: Vec<u8>,
-    claim: Vec<u8>,
-    access: Vec<u8>,
-    resources: Vec<u8>,
+    pub(super) side: usize,
+    pub(super) height: Vec<u8>,
+    pub(super) terrain: Vec<u8>,
+    pub(super) objects: Vec<u8>,
+    pub(super) claim: Vec<u8>,
+    pub(super) access: Vec<u8>,
+    pub(super) resources: Vec<u8>,
 }
 
 impl StartArea {
@@ -272,14 +278,14 @@ pub struct StartSelection {
     pub simulated: StartArea,
 }
 
-struct Footprint {
+pub(super) struct Footprint {
     level: Vec<Point>,
     occupied: Vec<Point>,
     slopes: Vec<(Point, i32, i32)>,
 }
 
 impl Footprint {
-    fn new(nation: usize) -> Self {
+    pub(super) fn new(nation: usize) -> Self {
         let level: Vec<_> = LEVEL_BASE
             .into_iter()
             .chain(LEVEL_END[nation].iter().copied())
@@ -322,6 +328,10 @@ impl Footprint {
         }) {
             return false;
         }
+        self.level_ok(area, centre)
+    }
+
+    pub(super) fn level_ok(&self, area: &StartArea, centre: usize) -> bool {
         let target = self.target(area, centre);
         self.slopes.iter().all(|&(p, low, high)| {
             let height = i32::from(area.height[area.offset(centre, p)]);

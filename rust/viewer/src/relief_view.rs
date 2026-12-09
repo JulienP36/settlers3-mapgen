@@ -4,7 +4,7 @@ use std::thread;
 use eframe::egui::{self, ColorImage, Context, TextureHandle, TextureOptions};
 use mapgen_edm::relief::{
     select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, FinishedRelief, MirrorMode,
-    NativeContent, ReliefError, TerrainStages,
+    NativeContent, TerrainStages,
 };
 
 const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
@@ -32,6 +32,35 @@ const MIRRORS: [(MirrorMode, &str); 4] = [
     (MirrorMode::Short, "Axe court"),
     (MirrorMode::Both, "Les deux"),
 ];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Departure {
+    Classic,
+    Automatic,
+    Spacing,
+    Fair,
+    Teams,
+}
+
+impl Departure {
+    const ALL: [Self; 5] = [
+        Self::Classic,
+        Self::Automatic,
+        Self::Spacing,
+        Self::Fair,
+        Self::Teams,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Classic => "Classique",
+            Self::Automatic => "Automatique",
+            Self::Spacing => "Éloignement",
+            Self::Fair => "Équilibré",
+            Self::Teams => "Par équipes",
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ReliefStage {
@@ -98,6 +127,7 @@ struct ReliefGrids {
     terrain: TerrainStages,
     content: NativeContent,
     content_counts: (usize, usize, usize),
+    departure: Departure,
     starts: Result<Vec<Option<(u32, u32)>>, String>,
 }
 
@@ -152,7 +182,7 @@ impl ReliefPreview {
 
 struct Pending {
     seed: u32,
-    receiver: Receiver<Result<ReliefGrids, ReliefError>>,
+    receiver: Receiver<Result<ReliefGrids, String>>,
 }
 
 pub struct ReliefView {
@@ -161,6 +191,8 @@ pub struct ReliefView {
     players: usize,
     nations: [u8; 20],
     mirror: MirrorMode,
+    departure: Departure,
+    teams: [u8; 20],
     pending: Option<Pending>,
     error: Option<String>,
     pub preview: Option<ReliefPreview>,
@@ -175,6 +207,8 @@ impl Default for ReliefView {
             players: 4,
             nations: [255; 20],
             mirror: MirrorMode::None,
+            departure: Departure::Classic,
+            teams: [0; 20],
             pending: None,
             error: None,
             preview: None,
@@ -226,36 +260,62 @@ impl ReliefView {
                         }
                     });
                 ui.end_row();
+                ui.label("Départs");
+                egui::ComboBox::from_id_salt("relief departure")
+                    .selected_text(self.departure.label())
+                    .show_ui(ui, |ui| {
+                        for mode in Departure::ALL {
+                            ui.selectable_value(&mut self.departure, mode, mode.label());
+                        }
+                    });
+                ui.end_row();
             });
             if ui.button("Calculer le relief").clicked() {
                 self.start(ui.ctx());
             }
-            ui.collapsing("Civilisations", |ui| {
-                egui::ScrollArea::vertical()
-                    .max_height(180.0)
-                    .show(ui, |ui| {
-                        egui::Grid::new("relief nations").show(ui, |ui| {
-                            for (slot, nation) in
-                                self.nations[..self.players].iter_mut().enumerate()
-                            {
-                                ui.label(format!("Joueur {}", slot + 1));
-                                let index = if *nation == 255 {
-                                    0
-                                } else {
-                                    usize::from(*nation) + 1
-                                };
-                                egui::ComboBox::from_id_salt(("relief nation", slot))
-                                    .selected_text(NATIONS[index].1)
-                                    .show_ui(ui, |ui| {
-                                        for (id, name) in NATIONS {
-                                            ui.selectable_value(nation, id, name);
-                                        }
-                                    });
-                                ui.end_row();
-                            }
+            if self.departure == Departure::Classic {
+                ui.collapsing("Civilisations", |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(180.0)
+                        .show(ui, |ui| {
+                            egui::Grid::new("relief nations").show(ui, |ui| {
+                                for (slot, nation) in
+                                    self.nations[..self.players].iter_mut().enumerate()
+                                {
+                                    ui.label(format!("Joueur {}", slot + 1));
+                                    let index = if *nation == 255 {
+                                        0
+                                    } else {
+                                        usize::from(*nation) + 1
+                                    };
+                                    egui::ComboBox::from_id_salt(("relief nation", slot))
+                                        .selected_text(NATIONS[index].1)
+                                        .show_ui(ui, |ui| {
+                                            for (id, name) in NATIONS {
+                                                ui.selectable_value(nation, id, name);
+                                            }
+                                        });
+                                    ui.end_row();
+                                }
+                            });
                         });
-                    });
-            });
+                });
+            } else if self.departure == Departure::Teams {
+                ui.collapsing("Équipes", |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(180.0)
+                        .show(ui, |ui| {
+                            egui::Grid::new("relief teams").show(ui, |ui| {
+                                for (i, team) in self.teams[..self.players].iter_mut().enumerate() {
+                                    ui.label(format!("Joueur {}", i + 1));
+                                    ui.add(egui::DragValue::new(team).range(0..=20));
+                                    ui.end_row();
+                                }
+                            });
+                            ui.weak("0 · Sans équipe");
+                        });
+                });
+            }
         });
         if working {
             ui.horizontal(|ui| {
@@ -290,7 +350,11 @@ impl ReliefView {
                 match &preview.data.starts {
                     Ok(positions) => {
                         let found = preview.starts().count();
-                        ui.weak(format!("Départs Classique · {found}/{}", positions.len()));
+                        ui.weak(format!(
+                            "Départs {} · {found}/{}",
+                            preview.data.departure.label(),
+                            positions.len()
+                        ));
                         if found < positions.len() {
                             let missing = positions
                                 .iter()
@@ -317,6 +381,8 @@ impl ReliefView {
         let side = self.side;
         let seed = self.seed;
         let mirror = self.mirror;
+        let departure = self.departure;
+        let teams = self.teams[..self.players].to_vec();
         let slots: Vec<_> = self.nations[..self.players]
             .iter()
             .map(|&nation| ClassicSlot { nation, kind: 1 })
@@ -325,35 +391,64 @@ impl ReliefView {
         let (sender, receiver) = mpsc::channel();
         self.error = None;
         match thread::Builder::new().name("relief".into()).spawn(move || {
-            let result =
-                ClassicRelief::generate_finished_with_mirror(side, seed, mirror).and_then(|grid| {
-                    let mut terrain = grid.terrain_stages()?;
-                    let content = terrain.surface.finish_content();
-                    let starts = terrain
-                        .surface
-                        .start_area(&content)
-                        .and_then(|area| {
-                            select_classic_starts_with_mirror(area, seed, &slots, 2, mirror)
-                        })
-                        .map(|selection| selection.positions)
-                        .map_err(|error| error.to_string());
-                    let content_counts = (
-                        content.objects().iter().filter(|&&id| id != 0).count(),
-                        content.resources().iter().filter(|&&id| id >= 16).count(),
-                        content
-                            .resources()
-                            .iter()
-                            .filter(|&&id| (1..16).contains(&id))
-                            .count(),
-                    );
-                    Ok(ReliefGrids {
-                        grid,
-                        terrain,
-                        content,
-                        content_counts,
-                        starts,
-                    })
-                });
+            let result = (|| {
+                let grid = ClassicRelief::generate_finished_with_mirror(side, seed, mirror)
+                    .map_err(|error| error.to_string())?;
+                let mut terrain = grid.terrain_stages().map_err(|error| error.to_string())?;
+                let surface = &mut terrain.surface;
+                let (content, starts) = match departure {
+                    Departure::Fair => {
+                        let (content, selection) = surface
+                            .finish_content_with_fair_starts(seed, slots.len())
+                            .map_err(|error| error.to_string())?;
+                        (content, Ok(selection.positions))
+                    }
+                    Departure::Spacing | Departure::Automatic => {
+                        let content = surface.finish_content();
+                        let starts = surface
+                            .spacing_starts(&content, seed, slots.len())
+                            .map(|selection| selection.positions)
+                            .map_err(|error| error.to_string());
+                        (content, starts)
+                    }
+                    Departure::Teams => {
+                        let content = surface.finish_content();
+                        let starts = surface
+                            .team_starts(&content, seed, &teams)
+                            .map(|selection| selection.positions)
+                            .map_err(|error| error.to_string());
+                        (content, starts)
+                    }
+                    Departure::Classic => {
+                        let content = surface.finish_content();
+                        let starts = surface
+                            .start_area(&content)
+                            .and_then(|area| {
+                                select_classic_starts_with_mirror(area, seed, &slots, 2, mirror)
+                            })
+                            .map(|selection| selection.positions)
+                            .map_err(|error| error.to_string());
+                        (content, starts)
+                    }
+                };
+                let content_counts = (
+                    content.objects().iter().filter(|&&id| id != 0).count(),
+                    content.resources().iter().filter(|&&id| id >= 16).count(),
+                    content
+                        .resources()
+                        .iter()
+                        .filter(|&&id| (1..16).contains(&id))
+                        .count(),
+                );
+                Ok(ReliefGrids {
+                    grid,
+                    terrain,
+                    content,
+                    content_counts,
+                    departure,
+                    starts,
+                })
+            })();
             let _ = sender.send(result);
             ctx.request_repaint();
         }) {
@@ -369,7 +464,7 @@ impl ReliefView {
         };
         let seed = pending.seed;
         let result = match pending.receiver.try_recv() {
-            Ok(grid) => grid.map_err(|error| error.to_string()),
+            Ok(grid) => grid,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err("Calcul du relief interrompu.".to_owned()),
         };

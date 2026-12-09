@@ -152,6 +152,7 @@ struct ContentPass<'a> {
     bank: &'static [Offset],
     rng: NativeRng16,
     result: NativeContent,
+    protected: Vec<bool>,
 }
 
 impl ContentPass<'_> {
@@ -192,6 +193,7 @@ impl ContentPass<'_> {
                 self.result.objects[i] != 0
                     || self.result.flags[i] & 1 != 0
                     || self.mirror.reserved(self.side as usize, i)
+                    || self.protected.get(i).copied().unwrap_or(false)
             });
         (!collision).then_some(centre)
     }
@@ -286,20 +288,20 @@ impl ContentPass<'_> {
     }
 }
 
-pub(super) fn place(
+fn prepare(
     side: usize,
     terrain: &[u8],
     rng_state: [u16; 3],
     mirror: MirrorMode,
-) -> NativeContent {
-    let area_blocks = (side / 64).pow(2);
+) -> ContentPass<'_> {
     let [a, b, c] = rng_state;
-    let mut pass = ContentPass {
+    ContentPass {
         side: side as i32,
         mirror,
         terrain,
         bank: pattern_bank(),
         rng: NativeRng16 { a, b, c },
+        protected: Vec::new(),
         result: NativeContent {
             objects: vec![0; terrain.len()],
             flags: vec![0; terrain.len()],
@@ -307,11 +309,43 @@ pub(super) fn place(
             counts: ContentCounts::default(),
             rng_state,
         },
-    };
-    pass.place_fixed(area_blocks);
-    pass.place_ranged(area_blocks);
-    pass.place_minerals(area_blocks);
-    pass.place_fish();
+    }
+}
+
+fn finish(mut pass: ContentPass<'_>) -> NativeContent {
     pass.result.rng_state = [pass.rng.a, pass.rng.b, pass.rng.c];
     pass.result
+}
+
+pub(super) fn place(
+    side: usize,
+    terrain: &[u8],
+    rng_state: [u16; 3],
+    mirror: MirrorMode,
+) -> NativeContent {
+    let area = (side / 64).pow(2);
+    let mut pass = prepare(side, terrain, rng_state, mirror);
+    pass.place_fixed(area);
+    pass.place_ranged(area);
+    pass.place_minerals(area);
+    pass.place_fish();
+    finish(pass)
+}
+
+pub(super) fn place_with_departures<T, E>(
+    side: usize,
+    terrain: &[u8],
+    rng_state: [u16; 3],
+    mirror: MirrorMode,
+    reserve: impl FnOnce(&[u8]) -> Result<(Vec<bool>, T), E>,
+) -> Result<(NativeContent, T), E> {
+    let area = (side / 64).pow(2);
+    let mut pass = prepare(side, terrain, rng_state, mirror);
+    pass.place_minerals(area);
+    pass.place_fish();
+    let (protected, selection) = reserve(&pass.result.resources)?;
+    pass.protected = protected;
+    pass.place_fixed(area);
+    pass.place_ranged(area);
+    Ok((finish(pass), selection))
 }

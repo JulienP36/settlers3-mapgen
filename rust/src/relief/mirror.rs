@@ -55,7 +55,7 @@ impl MirrorMode {
         (self.long() && row == col) || (self.short() && (side - 2..=side).contains(&(row + col)))
     }
 
-    pub(super) fn copy_fields(self, side: usize, mut fields: [&mut [u8]; 6]) {
+    pub(super) fn copy_fields<const N: usize>(self, side: usize, mut fields: [&mut [u8]; N]) {
         let mut copy = |source, dest| {
             for field in &mut fields {
                 field[dest] = field[source];

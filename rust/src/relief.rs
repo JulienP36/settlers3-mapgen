@@ -6,10 +6,14 @@ use std::{error::Error, fmt};
 mod classic_starts;
 mod classify;
 mod content;
+mod fair_starts;
 mod finish;
 mod mirror;
+mod player_starts;
 mod rivers;
+mod seed_stream;
 mod surface;
+mod team_starts;
 mod terrain_grid;
 mod transitions;
 
@@ -20,6 +24,7 @@ pub use classic_starts::{
 pub use classify::ClassifiedTerrain;
 pub use content::{ContentCounts, NativeContent};
 pub use mirror::{InvalidMirrorMode, MirrorMode};
+pub use player_starts::{select_spacing_starts, PlayerStarts};
 pub use rivers::RiverTerrain;
 pub use surface::SurfaceTerrain;
 pub use transitions::TransitionTerrain;

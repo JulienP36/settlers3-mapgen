@@ -190,6 +190,23 @@ jobs:
             }
             Write-Host "Classic mirror matches R4 for $($case.side) / $($case.seed) / $($case.mode)"
           }
+      - name: Compare project departure strategies with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'project-starts'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/project-starts.csv')) {
+            $parameters = @('--relief-project-starts', $case.side, $case.seed, $case.mirror, $case.algorithm, $case.players, $output)
+            if ($case.teams) { $parameters += $case.teams }
+            $result = & $inspector @parameters
+            if ($LASTEXITCODE -ne 0) { throw "Departure strategy failed for $($case.algorithm) / $($case.side) / $($case.seed)" }
+            if ($result -cne $case.state) { throw "Positions, candidate counts or PRNG differ for $($case.algorithm) / $($case.side) / $($case.seed): $result" }
+            foreach ($field in @('objects', 'resources')) {
+              $path = Join-Path $output "$field.bin"
+              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Departure strategy $field mismatch for $($case.algorithm) / $($case.side) / $($case.seed)" }
+            }
+          }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
@@ -206,6 +223,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Miroir-Classique-Windows-x64
+          name: Settlers3MapGen-Rust-Modes-Departs-Windows-x64
           path: windows-preview/
           if-no-files-found: error

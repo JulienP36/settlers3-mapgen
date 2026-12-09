@@ -28,6 +28,11 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    « Contenu » affiche les deux symétries et les départs groupés.
    Les vues intermédiaires montrent les étapes avant la copie miroir.
 
+8. Dans le menu « Départs », sélectionner « Équilibré », puis recalculer.
+   Essayer « Éloignement », ou « Par équipes » avec les groupes 1/1/2/2
+   dans le panneau « Équipes ». « Automatique » utilise Éloignement sur
+   ce terrain. Les joueurs sans position sont indiqués sous l’aperçu.
+
 Les réglages Custom restent en mémoire pendant l’essai. L’aperçu « Relief »
 utilise le parcours Classique et ses valeurs par défaut.
 Les départs utilisent le niveau de biens moyen. L’export viendra dans un jalon suivant.

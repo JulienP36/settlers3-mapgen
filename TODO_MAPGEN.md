@@ -195,8 +195,10 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
 - [x] Porter le sélecteur de départs natif Classique sans miroir et ses
   effets de simulation. Repères par joueur dans l’aperçu.
 - [x] Porter les trois modes miroir natifs du relief aux départs Classique.
-- [ ] Porter les autres algorithmes de départ, les profils et les formats
-  d’export.
+- [x] Porter Automatique, Éloignement, Équilibré et Par équipes sur le
+  terrain Classique continental. La sélection Équilibré précède les objets.
+- [ ] Porter les géographies insulaires et leur placement dédié, les autres
+  profils et les formats d’export.
 - [ ] Reprendre la structure et le design de l’interface après portage des
   fonctions. Priorité au moteur et à la parité, accord de Julien le 8 décembre.
   Voir `references/SETTLERS3_RUST_PORT.md`.

@@ -41,6 +41,69 @@ impl SurfaceTerrain {
     /// Places native content using the working surface and finalizes the coastline.
     pub fn finish_content(&mut self) -> NativeContent {
         let mut content = content::place(self.side, &self.ids, self.rng_state, self.mirror);
+        self.finalize(&mut content);
+        content
+    }
+
+    pub fn finish_content_with_fair_starts(
+        &mut self,
+        seed: u32,
+        players: usize,
+    ) -> Result<(NativeContent, super::PlayerStarts), super::StartError> {
+        use super::{
+            fair_starts,
+            player_starts::{dilate, index, START_OFFSETS},
+        };
+
+        let side = self.side;
+        let mirror = self.mirror;
+        let (mut content, selection) =
+            content::place_with_departures(side, &self.ids, self.rng_state, mirror, |resources| {
+                let mut height = self.height.clone();
+                let mut ids = self.ids.clone();
+                let mut resources = resources.to_vec();
+                mirror.copy_fields(side, [&mut height, &mut ids, &mut resources]);
+                let objects = vec![0; ids.len()];
+                let mut area =
+                    super::StartArea::generated(side, &height, &ids, &objects, &resources);
+                area.height = height;
+                let selection = fair_starts::select(&area, seed, players)?;
+
+                let mut reserved = vec![false; ids.len()];
+                for &(x, y) in selection.positions.iter().flatten() {
+                    for (dx, dy) in START_OFFSETS {
+                        if let Some(i) = index(side, x as i32 + dx, y as i32 + dy) {
+                            reserved[i] = true;
+                        }
+                    }
+                }
+                // Two object-clearance cells and one for the stones' footprint.
+                let mut protected = dilate(&reserved, side, 3);
+                if mirror.short() {
+                    for y in 0..side {
+                        for x in 0..side {
+                            protected[y * side + x] |=
+                                protected[(side - 1 - x) * side + side - 1 - y];
+                        }
+                    }
+                }
+                if mirror.long() {
+                    for y in 0..side {
+                        for x in 0..y {
+                            let both = protected[y * side + x] || protected[x * side + y];
+                            protected[y * side + x] = both;
+                            protected[x * side + y] = both;
+                        }
+                    }
+                }
+                Ok((protected, selection))
+            })?;
+        self.finalize(&mut content);
+        super::player_starts::validate_final(&self.start_area(&content)?, &selection)?;
+        Ok((content, selection))
+    }
+
+    fn finalize(&mut self, content: &mut NativeContent) {
         if self.mirror != MirrorMode::None {
             for (i, variant) in self.variants.iter_mut().enumerate() {
                 if self.mirror.reserved(self.side, i) {
@@ -60,7 +123,6 @@ impl SurfaceTerrain {
             );
         }
         self.normalize_ocean_edge();
-        content
     }
 
     pub fn start_area(
@@ -77,6 +139,42 @@ impl SurfaceTerrain {
             content.objects(),
             content.resources(),
         ))
+    }
+
+    pub fn spacing_starts(
+        &self,
+        content: &NativeContent,
+        seed: u32,
+        players: usize,
+    ) -> Result<super::PlayerStarts, super::StartError> {
+        let area = self.pre_access_start_area(content)?;
+        let selection = super::select_spacing_starts(&area, seed, players)?;
+        super::player_starts::validate_final(&self.start_area(content)?, &selection)?;
+        Ok(selection)
+    }
+
+    pub fn team_starts(
+        &self,
+        content: &NativeContent,
+        seed: u32,
+        teams: &[u8],
+    ) -> Result<super::PlayerStarts, super::StartError> {
+        let area = self.pre_access_start_area(content)?;
+        let selection = super::team_starts::select(&area, seed, teams)?;
+        super::player_starts::validate_final(&self.start_area(content)?, &selection)?;
+        Ok(selection)
+    }
+
+    fn pre_access_start_area(
+        &self,
+        content: &NativeContent,
+    ) -> Result<super::StartArea, super::StartError> {
+        let mut area = self.start_area(content)?;
+        // The R4 bridge sees the native Area before the final height and
+        // access writes. Occupation is checked from actual objects.
+        area.height.copy_from_slice(&self.height);
+        area.access.fill(0);
+        Ok(area)
     }
 
     pub fn rgb_with_content(&self, content: &NativeContent) -> Vec<u8> {

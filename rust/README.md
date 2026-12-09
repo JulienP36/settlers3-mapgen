@@ -162,3 +162,21 @@ Le mode est placé avant le niveau de biens. Le diagnostic comprend
 les champs de carte finaux et les champs simulés des villes préfixés
 `sim_`. Les marqueurs directionnels restent ceux du routage avant
 copie, conformément à la R4.
+
+
+Le menu **Départs** propose aussi « Automatique », « Éloignement »,
+« Équilibré » et « Par équipes » pour la géographie disponible. Sur
+ce terrain, Automatique utilise Éloignement. Équilibré évalue l’accès
+aux minerais dans un rayon de 75 cases HEX6, puis réserve les départs
+avant de placer les objets. Par équipes répartit les joueurs sur le terrain
+et attribue les points aux équipes choisies. Dans le panneau Équipes,
+0 correspond à un joueur sans équipe.
+
+```sh
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-project-starts 512 2026100817 0 fair 4 starts
+cargo run --release --locked --manifest-path rust/Cargo.toml -- --relief-project-starts 512 2026100817 0 teams 4 starts 1/1/2/2
+```
+
+Le diagnostic compare les départs, slots manquants, compteurs de candidats
+et octets de contenu à la R4. Les départs Îles nécessitent les géographies
+insulaires à porter.

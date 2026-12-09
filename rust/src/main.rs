@@ -14,7 +14,7 @@ use mapgen_edm::{
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -241,21 +241,76 @@ fn run() -> Result<(), Box<dyn Error>> {
             fs::write(directory.join(format!("{prefix}{file}")), data)?;
         }
         let [a, b, c] = selection.rng_state;
-        let starts = selection
-            .positions
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, &point)| point.map(|(x, y)| format!("{slot}:{x}:{y}")))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let disabled = selection
-            .positions
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, point)| point.is_none().then(|| slot.to_string()))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let (starts, disabled) = format_slots(&selection.positions);
         println!("{starts}|{disabled}|{a} {b} {c}");
+        return Ok(());
+    }
+
+    if input == "--relief-project-starts" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let mirror = MirrorMode::try_from(parse_number::<u8>(args.next())?)?;
+        let algorithm = args.next().ok_or(USAGE)?;
+        let players: usize = parse_number(args.next())?;
+        if !(1..=20).contains(&players) {
+            return Err(USAGE.into());
+        }
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        let teams = args
+            .next()
+            .map(|value| {
+                value
+                    .to_str()
+                    .ok_or(USAGE)?
+                    .split('/')
+                    .map(str::parse)
+                    .collect::<Result<Vec<u8>, _>>()
+                    .map_err(|_| USAGE)
+            })
+            .transpose()?;
+        if teams
+            .as_ref()
+            .is_some_and(|teams| teams.len() != players || algorithm != "teams")
+        {
+            return Err(USAGE.into());
+        }
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let mut surface = ClassicRelief::generate_finished_with_mirror(side, seed, mirror)?
+            .terrain_stages()?
+            .surface;
+        let (content, selection) = match algorithm.to_str() {
+            Some("fair") => surface.finish_content_with_fair_starts(seed, players)?,
+            Some("auto" | "balanced") => {
+                let content = surface.finish_content();
+                let positions = surface.spacing_starts(&content, seed, players)?;
+                (content, positions)
+            }
+            Some("teams") => {
+                let content = surface.finish_content();
+                let teams = teams.unwrap_or_else(|| vec![0; players]);
+                let positions = surface.team_starts(&content, seed, &teams)?;
+                (content, positions)
+            }
+            _ => return Err(USAGE.into()),
+        };
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("objects.bin"), content.objects())?;
+        fs::write(directory.join("resources.bin"), content.resources())?;
+        let (starts, disabled) = format_slots(&selection.positions);
+        let [a, b, c] = content.rng_state;
+        if algorithm == "fair" {
+            println!(
+                "{starts}|{disabled}|{a} {b} {c}|{} {}",
+                selection.valid_candidates, selection.scored_candidates
+            );
+        } else {
+            println!(
+                "{starts}|{disabled}|{a} {b} {c}|{}",
+                selection.scored_candidates
+            );
+        }
         return Ok(());
     }
 
@@ -286,6 +341,22 @@ fn run() -> Result<(), Box<dyn Error>> {
         fs::write(path, map.global_rgb())?;
     }
     Ok(())
+}
+
+fn format_slots(positions: &[Option<(u32, u32)>]) -> (String, String) {
+    let starts = positions
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, &point)| point.map(|(x, y)| format!("{slot}:{x}:{y}")))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let disabled = positions
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, point)| point.is_none().then(|| slot.to_string()))
+        .collect::<Vec<_>>()
+        .join(" ");
+    (starts, disabled)
 }
 
 fn parse_number<T: FromStr>(arg: Option<OsString>) -> Result<T, &'static str> {
