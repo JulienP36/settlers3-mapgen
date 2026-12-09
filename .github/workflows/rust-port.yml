@@ -303,8 +303,9 @@ jobs:
             }
           }
           $incomplete = Join-Path $env:RUNNER_TEMP 'incomplete-normal'
-          & $inspector --playable 256 0 classic 3 auto 0/0/5/5 255/0/3/1 $incomplete
-          if ($LASTEXITCODE -eq 0 -or (Test-Path $incomplete)) { throw "Incomplete normal export was accepted" }
+          $arguments = @('--playable', '256', '0', 'classic', '3', 'auto', '0/0/5/5', '255/0/3/1', ('"{0}"' -f $incomplete))
+          $rejected = Start-Process -FilePath $inspector -ArgumentList $arguments -NoNewWindow -Wait -PassThru
+          if ($rejected.ExitCode -ne 1 -or (Test-Path $incomplete)) { throw "Incomplete normal export did not fail as expected" }
       - name: Test viewer navigation geometry
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
