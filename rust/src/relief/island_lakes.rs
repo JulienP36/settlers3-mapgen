@@ -82,7 +82,7 @@ pub(super) fn carve_lakes(
             false,
         ));
         let angle = SeedStream::from_seed_u64(seed_for_basins + basin as u64).uniform(0.0, PI);
-        let (sine, cosine) = angle.sin_cos();
+        let (sine, cosine) = (libm::sin(angle), libm::cos(angle));
         let (cx, cy) = points[centre];
         let buffer = dilate(&lake, side, 5);
         let mut allowed = vec![false; labels.len()];

@@ -110,8 +110,9 @@ Aucune nouvelle attestation exhaustive de jeu/éditeur n’est inventée.
 - CI Windows réussie, run 48236556348. L’artefact 16252701454 a été téléchargé
   et vérifié (SHA-256 GitHub, exécutable PE x64 et fiche d’essai).
 - Relief et lacs des Îles individuelles et par équipe. Douze cas R4
-  concordent pour les labels après lacs et les hauteurs finales. L’onglet
-  Îles permet de basculer entre les contours et le relief avec les lacs.
+  concordent pour les labels après lacs. Les hauteurs finales présentent
+  un écart d’une unité sur une case de l’un des douze témoins.
+  L’onglet Îles permet de basculer entre les contours et le relief avec les lacs.
 - Prochaine tâche moteur. Appliquer les seuils locaux dans la classification,
   porter l’hydrologie et raccorder le sélecteur à la génération insulaire.
   Voir l’étape 15 dans `SETTLERS3_RUST_PORT.md`.

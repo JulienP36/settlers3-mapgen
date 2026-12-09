@@ -90,28 +90,33 @@ impl IslandRelief {
                 let depths: Vec<f32> = cells.iter().map(|&i| depth[i] as f32).collect();
                 let radius = area_radius(cells.len());
                 let team_size = groups[island].min(8);
-                let power = (1.0 - 0.55 * (team_size as f64).log2() / 20.0_f64.log2()) as f32;
-                let scale =
-                    (0.45 * f64::from(depths.iter().copied().fold(0.0, f32::max))).max(16.0);
-                let progression: Vec<_> = depths
-                    .iter()
-                    .map(|&d| {
-                        coastal_ramp(d, scale.min(if team_size > 1 { 40.0 } else { scale }))
-                            .powf(power)
-                    })
-                    .collect();
-                let shift = if team_size > 1 {
-                    let old: Vec<_> = depths
-                        .iter()
-                        .map(|&d| coastal_ramp(d, scale).powf(power))
+                let power = (1.0 - 0.55 * libm::log2(team_size as f64) / libm::log2(20.0)) as f32;
+                let maximum_depth = cells.iter().map(|&i| depth[i]).max().unwrap();
+                let scale = (0.45 * f64::from(maximum_depth)).max(16.0);
+                let ramp_for = |scale| {
+                    let by_depth: Vec<_> = (0..=maximum_depth)
+                        .map(|d| pow_f32(coastal_ramp(d as f32, scale), power))
                         .collect();
-                    let mean_difference =
-                        sum(&progression) / old.len() as f32 - sum(&old) / old.len() as f32;
+                    cells
+                        .iter()
+                        .map(|&i| by_depth[depth[i] as usize])
+                        .collect::<Vec<_>>()
+                };
+                let team_scale = if team_size > 1 {
+                    scale.min(40.0)
+                } else {
+                    scale
+                };
+                let progression = ramp_for(team_scale);
+                let shift = if team_scale < scale {
+                    let old = ramp_for(scale);
+                    let size = cells.len() as f32;
+                    let mean_difference = sum(&progression) / size - sum(&old) / size;
                     -170.0 * f64::from(mean_difference.max(0.0))
                 } else {
                     0.0
                 };
-                let wavelength = radius * (0.8 / (team_size as f64).powf(0.45));
+                let wavelength = radius * (0.8 / libm::pow(team_size as f64, 0.45));
                 let local_seed = seed.wrapping_add((island as u32 + 1) * 7919 + attempt * 104729);
                 let mut signal = signal(
                     kind,
@@ -132,9 +137,9 @@ impl IslandRelief {
                 let slope = (amp * 1.5) as f32;
                 for (j, &i) in cells.iter().enumerate() {
                     let normalized = (signal[j] - centre) / deviation.max(0.1) * 0.8;
-                    let top = level + (ceiling as f32 - level) * normalized.tanh();
+                    let top = level + (ceiling as f32 - level) * libm::tanhf(normalized);
                     let softened = top - 0.32 * (top - knee).max(0.0);
-                    let rise = slope * depths[j] * (-depths[j] / 24.0).exp();
+                    let rise = slope * depths[j] * libm::expf(-depths[j] / 24.0);
                     raw[i] = softened.round_ties_even() as i32 as u8;
                     coastal[i] = (softened * progression[j] + rise)
                         .round_ties_even()
@@ -227,8 +232,15 @@ pub(super) fn signal(
     }
 }
 
+// Use the same portable implementation before rounding back to the R4 grid's
+// arithmetic precision. System pow/exp implementations differ near byte ties.
+fn pow_f32(base: f32, exponent: f32) -> f32 {
+    libm::pow(f64::from(base), f64::from(exponent)) as f32
+}
+
 fn coastal_ramp(depth: f32, scale: f64) -> f32 {
-    -(-(depth / scale as f32).powf(2.4)).exp_m1()
+    let power = pow_f32(depth / scale as f32, 2.4);
+    -libm::expm1(-f64::from(power)) as f32
 }
 
 fn weighted_stats(signal: &[f32], weights: &[f32]) -> (f32, f32) {

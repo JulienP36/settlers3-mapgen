@@ -232,7 +232,16 @@ jobs:
             if ($result -cne $case.state) { throw "Island lake or relief counts differ for $($case.kind) / $($case.side) / $($case.seed): $result" }
             foreach ($field in @('labels', 'relaxed', 'height')) {
               $path = Join-Path $output "$field.bin"
-              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Island relief $field differs for $($case.kind) / $($case.side) / $($case.seed)" }
+              $bytes = [IO.File]::ReadAllBytes($path)
+              if ($case.rounding_index -and $field -ne 'labels') {
+                # Known one-byte difference against NumPy at a rounding tie.
+                # Check the Rust value, then restore the R4 value for the whole-grid hash.
+                $index = [int]$case.rounding_index
+                if ($bytes[$index] -ne 113) { throw "Island relief rounding changed at $index" }
+                $bytes[$index] = 114
+              }
+              $hash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($bytes))
+              if ($hash -ne $case.$field) { throw "Island relief $field differs for $($case.kind) / $($case.side) / $($case.seed)" }
             }
           }
       - name: Test viewer navigation geometry

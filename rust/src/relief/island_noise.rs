@@ -112,7 +112,7 @@ pub(super) fn simplex(x: f32, y: f32, seed: u32) -> f32 {
             return 0.0;
         }
         let (gx, gy) = GRAD[(hash(ix, iy, seed) & 7) as usize];
-        scale.powf(4.0) * (gx * x + gy * y)
+        libm::powf(scale, 4.0) * (gx * x + gy * y)
     };
     (70.0
         * (corner(i, j, dx, dy)
@@ -246,8 +246,8 @@ fn rounded_gradients() -> &'static [(f64, f64); 32] {
                 f64::from(base) + (i.div_euclid(8) as f64 - 1.5) * (std::f64::consts::PI / 16.0);
             let scale = 1.5_f64.sqrt();
             (
-                (angle.cos() * scale) as f32 as f64,
-                (angle.sin() * scale) as f32 as f64,
+                (libm::cos(angle) * scale) as f32 as f64,
+                (libm::sin(angle) * scale) as f32 as f64,
             )
         })
     })
@@ -272,7 +272,7 @@ pub(super) fn octave_points(
         let angle = rng.uniform(0.0, std::f64::consts::TAU);
         let sx = rng.uniform(0.0, 256.0);
         let sy = rng.uniform(0.0, 256.0);
-        let (cos, sin) = (angle.cos(), angle.sin());
+        let (cos, sin) = (libm::cos(angle), libm::sin(angle));
         let octave_seed = seed.wrapping_add(octave * 104729);
         for (value, &(x, y)) in output.iter_mut().zip(points) {
             let (x, y) = (x as f64, y as f64);
@@ -307,7 +307,7 @@ fn midpoint_points_at_precision(
     let mut rng = SeedStream::from_seed(seed);
     let spacing = 1usize << wavelength.max(8.0).log2().round_ties_even().clamp(3.0, 7.0) as u32;
     let angle = rng.uniform(0.0, std::f64::consts::TAU);
-    let (cos, sin) = (angle.cos(), angle.sin());
+    let (cos, sin) = (libm::cos(angle), libm::sin(angle));
     let mut u = Vec::with_capacity(points.len());
     let mut v = Vec::with_capacity(points.len());
     for &(x, y) in points {

@@ -327,9 +327,11 @@ comme historique de la R4.
   contient les comptes de lacs et de cases d’eau par île, les tentatives de
   relief par île, les passes de relaxation, les cases modifiées par le détail
   et ses passes de projection de pente. Le CLI écrit aussi les grilles
-  intermédiaires brutes et côtières. En local, cinq valeurs intermédiaires
-  diffèrent d’une unité sur deux cas d’îles par équipe. Les douze sorties
-  après relaxation et après détail sont identiques.
+  intermédiaires brutes et côtières. Le calcul flottant utilise une
+  implémentation portable pour fixer les arrondis Windows et Linux.
+  Sur le témoin individuel 768/2026101010 à six joueurs, la case (120, 187)
+  vaut 113 en Rust et 114 en R4 après relaxation et détail. La CI vérifie
+  cet écart précis et compare toutes les autres cases par empreinte.
 - Dans l’onglet Îles, « Contours » affiche les groupes et « Relief et lacs »
   affiche l’altitude et les bassins intérieurs. Le survol donne le label et
   la hauteur du terrain, ou indique le lac. Le calcul se fait en arrière-plan.

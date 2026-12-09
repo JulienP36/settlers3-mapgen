@@ -7,3 +7,6 @@ publish = false
 [[bin]]
 name = "mapgen-inspect"
 path = "src/main.rs"
+
+[dependencies]
+libm = { version = "0.2.16", default-features = false }

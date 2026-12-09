@@ -204,7 +204,7 @@ impl Viewer {
                 if self.view == View::Relief {
                     ui.label(RichText::new("Aperçu du relief").strong());
                 } else if self.view == View::Islands {
-                    ui.label(RichText::new("Aperçu des contours").strong());
+                    ui.label(RichText::new("Aperçu des îles").strong());
                 } else {
                     ui.label(RichText::new(&self.image.name).strong());
                     ui.weak(format!(
