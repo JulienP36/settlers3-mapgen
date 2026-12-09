@@ -1,0 +1,543 @@
+//! Standard Upgraded forests and static decoration without optional bonuses.
+
+use super::{
+    player_starts::{dilate, hex_distance, index, Point, HEX},
+    quota_seed,
+    seed_stream::SeedStream,
+    PlayerStarts,
+};
+
+const ADULTS: [u8; 12] = [68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 80, 81];
+const WEIGHTS: [u16; 12] = [236, 226, 191, 200, 187, 185, 202, 195, 193, 213, 351, 356];
+const DESERT: [u8; 3] = [20, 64, 65];
+
+struct Decoration {
+    name: &'static str,
+    ids: &'static [u8],
+    support: u8,
+    low: usize,
+    high: usize,
+}
+
+const DECOR: [Decoration; 16] = [
+    Decoration {
+        name: "big_stones",
+        ids: &[1, 2, 3, 4, 5, 6, 7, 8],
+        support: 16,
+        low: 253,
+        high: 245,
+    },
+    Decoration {
+        name: "decorative_stones",
+        ids: &[9, 10, 11, 12],
+        support: 16,
+        low: 129,
+        high: 128,
+    },
+    Decoration {
+        name: "border_stones",
+        ids: &[13, 14, 15, 16, 17, 18, 19, 20],
+        support: 16,
+        low: 243,
+        high: 225,
+    },
+    Decoration {
+        name: "small_stones",
+        ids: &[21, 22, 23, 24, 25, 26, 27, 28],
+        support: 16,
+        low: 233,
+        high: 236,
+    },
+    Decoration {
+        name: "bushes",
+        ids: &[57, 58, 59, 60, 61],
+        support: 16,
+        low: 137,
+        high: 141,
+    },
+    Decoration {
+        name: "cacti",
+        ids: &[45, 46, 47, 48],
+        support: 64,
+        low: 26,
+        high: 20,
+    },
+    Decoration {
+        name: "dead_trees",
+        ids: &[43, 44],
+        support: 64,
+        low: 5,
+        high: 6,
+    },
+    Decoration {
+        name: "graves",
+        ids: &[34],
+        support: 16,
+        low: 29,
+        high: 32,
+    },
+    Decoration {
+        name: "skeletons",
+        ids: &[49],
+        support: 64,
+        low: 3,
+        high: 3,
+    },
+    Decoration {
+        name: "small_bushes",
+        ids: &[53, 54, 55, 56],
+        support: 16,
+        low: 110,
+        high: 115,
+    },
+    Decoration {
+        name: "small_flowers",
+        ids: &[50, 51, 52],
+        support: 16,
+        low: 87,
+        high: 87,
+    },
+    Decoration {
+        name: "small_plants",
+        ids: &[35, 36, 37],
+        support: 16,
+        low: 87,
+        high: 87,
+    },
+    Decoration {
+        name: "stumps",
+        ids: &[41, 42],
+        support: 16,
+        low: 55,
+        high: 59,
+    },
+    Decoration {
+        name: "toadstools",
+        ids: &[38, 39, 40],
+        support: 16,
+        low: 91,
+        high: 83,
+    },
+    Decoration {
+        name: "wrecks",
+        ids: &[29, 30, 31, 32, 33],
+        support: 48,
+        low: 6,
+        high: 6,
+    },
+    Decoration {
+        name: "reeds",
+        ids: &[62, 63, 64, 65, 66, 67],
+        support: 80,
+        low: 2,
+        high: 1,
+    },
+];
+
+pub(super) struct ObjectPass<'a> {
+    side: usize,
+    seed: u32,
+    terrain: &'a [u8],
+    core: Vec<bool>,
+    support: [usize; 256],
+    pub(super) objects: Vec<u8>,
+}
+
+impl<'a> ObjectPass<'a> {
+    pub(super) fn new(
+        side: usize,
+        seed: u32,
+        terrain: &'a [u8],
+        starts: Option<&PlayerStarts>,
+    ) -> Self {
+        let mut core = vec![false; terrain.len()];
+        if let Some(starts) = starts {
+            for &(x, y) in starts.positions.iter().flatten() {
+                core[y as usize * side + x as usize] = true;
+            }
+        }
+        let core = dilate(&core, side, 14);
+        let mut support = [0; 256];
+        for row in 1..side - 1 {
+            for i in row * side + 1..(row + 1) * side - 1 {
+                if !core[i] {
+                    support[usize::from(terrain[i])] += 1;
+                }
+            }
+        }
+        Self {
+            side,
+            seed,
+            terrain,
+            core,
+            support,
+            objects: vec![0; terrain.len()],
+        }
+    }
+
+    fn quota(&self, channel: &str, base: f64, ids: &[u8], rate: f64) -> usize {
+        let support: usize = ids.iter().map(|&id| self.support[usize::from(id)]).sum();
+        let reference: usize = ids
+            .iter()
+            .map(|&id| match id {
+                7 => 66023,
+                16 => 305350,
+                20 => 6334,
+                48 => 17408,
+                64 => 12983,
+                65 => 4040,
+                80 => 101,
+                _ => unreachable!("Preset object quota support"),
+            })
+            .sum();
+        let expected = base * support as f64 / reference as f64 * rate / 100.0;
+        expected.floor() as usize
+            + usize::from(quota_seed::uniform(self.seed, channel) < expected.fract())
+    }
+
+    pub(super) fn trees(&mut self, rng: &mut SeedStream, continental: bool) {
+        let grass: Vec<_> = self
+            .terrain
+            .iter()
+            .zip(&self.core)
+            .map(|(&id, &reserved)| id == 16 && !reserved)
+            .collect();
+        let points: Vec<_> = (0..grass.len()).filter(|&i| grass[i]).collect();
+        let adult_target = self.quota("trees.pool", 2736.0, &[16], 100.0);
+        let sapling_rate = if continental {
+            39.0
+        } else {
+            1067.0 / 2736.0 * 100.0
+        };
+        let saplings = self.quota("trees.saplings", 2736.0, &[16], sapling_rate);
+        let clustered = (adult_target as f64 * 30.0 / 100.0).round_ties_even() as usize;
+        let mut forest = vec![false; grass.len()];
+        let mut inner = vec![false; grass.len()];
+        let mut centers = Vec::new();
+        if clustered > 0 && !points.is_empty() {
+            let count =
+                ((clustered as f64 / 21.6).round_ties_even() as usize).clamp(1, points.len());
+            for selected in rng.choice(points.len(), count) {
+                let i = points[selected];
+                let center = ((i % self.side) as i32, (i / self.side) as i32);
+                let radius = 7 + rng.below(6) as i32;
+                centers.push(center);
+                for (j, distance) in disk(self.side, center, radius) {
+                    if grass[j] {
+                        forest[j] = true;
+                        if distance <= 4.max(radius - 2) {
+                            inner[j] = true;
+                        }
+                    }
+                }
+            }
+        }
+        let sum: f64 = WEIGHTS.iter().map(|&w| f64::from(w)).sum();
+        let mut cdf = Vec::new();
+        let mut cumulative = 0.0;
+        for &weight in &WEIGHTS {
+            cumulative += f64::from(weight) / sum;
+            cdf.push(cumulative);
+        }
+        for value in &mut cdf {
+            *value /= cumulative;
+        }
+        let draw = |rng: &mut SeedStream| {
+            let value = rng.uniform(0.0, 1.0);
+            ADULTS[cdf.partition_point(|&cutoff| cutoff <= value)]
+        };
+        let mut adults = self.place(rng, clustered, 3, |i| inner[i], draw);
+        adults += self.place(rng, clustered - adults, 3, |i| forest[i], draw);
+        adults += self.place(
+            rng,
+            adult_target - adults,
+            2,
+            |i| grass[i] && !forest[i],
+            draw,
+        );
+        self.place(rng, adult_target - adults, 2, |i| grass[i], draw);
+
+        let clustered_saplings = (saplings as f64 * 0.76).round_ties_even() as usize;
+        let mut placed = self.place(rng, clustered_saplings, 3, |i| inner[i], |_| 84);
+        placed += self.place(rng, saplings - placed, 3, |i| forest[i], |_| 84);
+        if placed < saplings {
+            for center in centers {
+                for (i, _) in disk(self.side, center, 16) {
+                    forest[i] |= grass[i];
+                }
+            }
+            self.place(rng, saplings - placed, 3, |i| forest[i], |_| 84);
+        }
+
+        let desert: Vec<_> = self
+            .terrain
+            .iter()
+            .zip(&self.core)
+            .map(|(&id, &reserved)| DESERT.contains(&id) && !reserved)
+            .collect();
+        let palms = self.quota("trees.palms", 8.0, &DESERT, 100.0);
+        self.place(rng, palms, 2, |i| desert[i], |r| 78 + r.below(2) as u8);
+    }
+
+    fn place(
+        &mut self,
+        rng: &mut SeedStream,
+        target: usize,
+        clearance: i32,
+        allowed: impl Fn(usize) -> bool,
+        id: impl Fn(&mut SeedStream) -> u8,
+    ) -> usize {
+        if target == 0 {
+            return 0;
+        }
+        let candidates: Vec<_> = (0..self.terrain.len())
+            .filter(|&i| self.objects[i] == 0 && allowed(i))
+            .collect();
+        let mut placed = 0;
+        for selected in rng.permutation(candidates.len()) {
+            let i = candidates[selected];
+            let center = ((i % self.side) as i32, (i / self.side) as i32);
+            if disk(self.side, center, clearance - 1).any(|(j, _)| self.objects[j] != 0) {
+                continue;
+            }
+            self.objects[i] = id(rng);
+            placed += 1;
+            if placed == target {
+                break;
+            }
+        }
+        placed
+    }
+
+    pub(super) fn decorate(&mut self, rng: &mut SeedStream, players: usize) {
+        for family in &DECOR {
+            let base = if players <= 8 {
+                family.low
+            } else {
+                family.high
+            };
+            let target = self.quota(
+                &format!("decor.{}", family.name),
+                base as f64,
+                &[family.support],
+                100.0,
+            );
+            let allowed: Vec<_> = self
+                .terrain
+                .iter()
+                .zip(&self.core)
+                .map(|(&id, &reserved)| id == family.support && !reserved)
+                .collect();
+            self.place(
+                rng,
+                target,
+                1,
+                |i| allowed[i],
+                |r| family.ids[r.below(family.ids.len())],
+            );
+        }
+        let reefs = self.quota("decor.reefs", 20.0, &[7], 100.0);
+        let sea: Vec<_> = self
+            .terrain
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| {
+                if id != 7 {
+                    return false;
+                }
+                let (x, y) = ((i % self.side) as i32, (i / self.side) as i32);
+                HEX.into_iter().all(|(dx, dy)| {
+                    index(self.side, x + dx, y + dy).is_none_or(|j| self.terrain[j] <= 7)
+                })
+            })
+            .collect();
+        self.place(rng, reefs, 1, |i| sea[i], |r| 111 + r.below(4) as u8);
+    }
+}
+const STONE_FOOTPRINT: [Point; 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1), (1, 1)];
+
+struct StonePass<'a> {
+    side: usize,
+    objects: &'a [u8],
+    grass: &'a [bool],
+    blocked: Vec<bool>,
+    covered: Vec<bool>,
+    anchors: Vec<usize>,
+}
+
+impl StonePass<'_> {
+    fn place(
+        &mut self,
+        rng: &mut SeedStream,
+        target: usize,
+        region: impl Fn(usize) -> bool,
+    ) -> usize {
+        let candidates: Vec<_> = (0..self.objects.len())
+            .filter(|&i| self.grass[i] && self.objects[i] == 0 && region(i))
+            .collect();
+        let initial = self.anchors.len();
+        for selected in rng.permutation(candidates.len()) {
+            if self.anchors.len() - initial >= target {
+                break;
+            }
+            let i = candidates[selected];
+            if self.blocked[i] {
+                continue;
+            }
+            let point = ((i % self.side) as i32, (i / self.side) as i32);
+            let mut cells = [0; 7];
+            let interior = 1..self.side as i32 - 1;
+            let valid = STONE_FOOTPRINT
+                .iter()
+                .zip(&mut cells)
+                .all(|(&(dx, dy), cell)| {
+                    let (x, y) = (point.0 + dx, point.1 + dy);
+                    if !interior.contains(&x) || !interior.contains(&y) {
+                        return false;
+                    }
+                    *cell = y as usize * self.side + x as usize;
+                    self.grass[*cell] && self.objects[*cell] == 0 && !self.covered[*cell]
+                });
+            if valid {
+                self.anchors.push(i);
+                for i in cells {
+                    self.covered[i] = true;
+                }
+                for (j, _) in disk(self.side, point, 3) {
+                    self.blocked[j] = true;
+                }
+            }
+        }
+        self.anchors.len() - initial
+    }
+}
+
+impl ObjectPass<'_> {
+    pub(super) fn stones(&mut self, rng: &mut SeedStream) -> Vec<bool> {
+        let target = self.quota("stones.anchors", 1683.0, &[16], 100.0);
+        let cluster_target = (target as f64 * 30.0 / 100.0).round_ties_even() as usize;
+        let grass: Vec<_> = self
+            .terrain
+            .iter()
+            .zip(&self.core)
+            .map(|(&id, &reserved)| id == 16 && !reserved)
+            .collect();
+        let candidates: Vec<_> = (0..grass.len())
+            .filter(|&i| grass[i] && self.objects[i] == 0)
+            .collect();
+        let trees: Vec<_> = self
+            .objects
+            .iter()
+            .map(|&id| matches!(id, 43 | 44 | 68..=81 | 84))
+            .collect();
+        let blocked = dilate(&trees, self.side, 2);
+        let mut pass = StonePass {
+            side: self.side,
+            objects: &self.objects,
+            grass: &grass,
+            blocked,
+            covered: vec![false; grass.len()],
+            anchors: Vec::new(),
+        };
+        let mut groups = Vec::new();
+        let mut cluster_region = vec![false; grass.len()];
+        let count = cluster_target.div_ceil(8).min(candidates.len());
+        for selected in rng.choice(candidates.len(), count) {
+            let i = candidates[selected];
+            let center = ((i % self.side) as i32, (i / self.side) as i32);
+            let radius = 4 + rng.below(9) as i32;
+            for (j, _) in disk(self.side, center, radius) {
+                cluster_region[j] |= grass[j];
+            }
+            groups.push((center, radius));
+        }
+        let mut clustered = 0;
+        for (i, &(center, radius)) in groups.iter().enumerate() {
+            let quota = cluster_target / count + usize::from(i < cluster_target % count);
+            clustered += pass.place(rng, quota, |j| {
+                let p = ((j % self.side) as i32, (j / self.side) as i32);
+                hex_distance(center, p) <= radius
+            });
+        }
+        if clustered < cluster_target {
+            clustered += pass.place(rng, cluster_target - clustered, |i| cluster_region[i]);
+        }
+        let mut placed = clustered + pass.place(rng, target - clustered, |i| !cluster_region[i]);
+        if placed < target {
+            placed += pass.place(rng, target - placed, |_| true);
+        }
+        let anchors = pass.anchors;
+        let spent = rng.binomial_small(placed, 0.01125);
+        let mut exhausted = vec![false; placed];
+        if spent > 0 {
+            for i in rng.choice(placed, spent) {
+                exhausted[i] = true;
+            }
+        }
+        let stock = stone_quantities(placed - spent, rng);
+        let mut next = stock.into_iter();
+        let mut access = vec![false; self.objects.len()];
+        for (i, exhausted) in anchors.into_iter().zip(exhausted) {
+            let quantity = if exhausted { 0 } else { next.next().unwrap() };
+            self.objects[i] = 127 - quantity;
+            if quantity > 0 {
+                let (x, y) = ((i % self.side) as i32, (i / self.side) as i32);
+                for (dx, dy) in STONE_FOOTPRINT {
+                    access[index(self.side, x + dx, y + dy).unwrap()] = true;
+                }
+            }
+        }
+        access
+    }
+}
+
+fn stone_quantities(count: usize, rng: &mut SeedStream) -> Vec<u8> {
+    let cdf: Vec<_> = (1..=12)
+        .scan(0.0, |sum, q| {
+            *sum += f64::from(q * q) / 650.0;
+            Some(*sum)
+        })
+        .collect();
+    let mut quantities: Vec<_> = (0..count)
+        .map(|_| {
+            let value = rng.uniform(0.0, 1.0) * cdf[11];
+            1 + cdf.partition_point(|&cutoff| cutoff <= value) as u8
+        })
+        .collect();
+    let protected = if count >= 12 {
+        quantities[..12].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        12
+    } else {
+        0
+    };
+    let mut difference = 10 * count as i32 - quantities.iter().map(|&q| i32::from(q)).sum::<i32>();
+    while difference != 0 {
+        let delta = difference.signum();
+        let eligible_from = |minimum| {
+            quantities
+                .iter()
+                .enumerate()
+                .skip(minimum)
+                .filter_map(|(i, &q)| (1..=12).contains(&(i32::from(q) + delta)).then_some(i))
+                .collect::<Vec<_>>()
+        };
+        let mut eligible = eligible_from(protected);
+        if eligible.is_empty() {
+            eligible = eligible_from(0);
+        }
+        let selected = eligible[rng.below(eligible.len())];
+        quantities[selected] = (i32::from(quantities[selected]) + delta) as u8;
+        difference -= delta;
+    }
+    quantities
+}
+
+fn disk(side: usize, (x, y): Point, radius: i32) -> impl Iterator<Item = (usize, i32)> {
+    let width = side as i32;
+    ((y - radius).max(0)..=(y + radius).min(width - 1)).flat_map(move |ny| {
+        ((x - radius).max(0)..=(x + radius).min(width - 1)).filter_map(move |nx| {
+            let distance = hex_distance((x, y), (nx, ny));
+            (distance <= radius).then_some((ny as usize * side + nx as usize, distance))
+        })
+    })
+}

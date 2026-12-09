@@ -8,10 +8,10 @@ use std::{
 
 use eframe::egui::{self, Context};
 use mapgen_edm::{
-    export::{self, ExportFormat, ExportPlayers, ExportSlot},
+    export::{self, ExportFormat, ExportGoods, ExportPlayers, ExportSlot},
     relief::{
-        DepartureMode, Geography, IslandKind, MapRequest, MirrorMode, PlayableMap, PlayerOptions,
-        SIZES_AND_PLAYERS,
+        DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode, PlayableMap,
+        PlayerOptions, SIZES_AND_PLAYERS,
     },
 };
 
@@ -40,6 +40,7 @@ const DEPARTURES: [(DepartureMode, &str); 6] = [
 ];
 
 pub struct Generation {
+    engine: EngineMode,
     side: usize,
     seed: u32,
     geography: Geography,
@@ -58,6 +59,7 @@ pub struct Generation {
 impl Default for Generation {
     fn default() -> Self {
         Self {
+            engine: EngineMode::Classic,
             side: 512,
             seed: 2026100817,
             geography: Geography::Classic,
@@ -80,8 +82,29 @@ impl Generation {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.heading("Génération");
             ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                ui.label("Moteur Classique");
                 egui::Grid::new("generation options").show(ui, |ui| {
+                    ui.label("Moteur");
+                    egui::ComboBox::from_id_salt("engine")
+                        .selected_text(match self.engine {
+                            EngineMode::Classic => "Classique",
+                            EngineMode::Upgraded => "Amélioré",
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.engine, EngineMode::Classic, "Classique");
+                            if ui
+                                .selectable_value(
+                                    &mut self.engine,
+                                    EngineMode::Upgraded,
+                                    "Amélioré",
+                                )
+                                .changed()
+                                && matches!(self.geography, Geography::Islands(_))
+                            {
+                                self.geography = Geography::Continental;
+                                self.departure = DepartureMode::Automatic;
+                            }
+                        });
+                    ui.end_row();
                     ui.label("Archétype");
                     let name = GEOGRAPHIES
                         .iter()
@@ -92,6 +115,11 @@ impl Generation {
                         .selected_text(name)
                         .show_ui(ui, |ui| {
                             for (id, name) in GEOGRAPHIES {
+                                if self.engine == EngineMode::Upgraded
+                                    && matches!(id, Geography::Islands(_))
+                                {
+                                    continue;
+                                }
                                 if ui.selectable_value(&mut self.geography, id, name).changed() {
                                     self.departure = DepartureMode::Automatic;
                                     self.mirror = MirrorMode::None;
@@ -371,12 +399,13 @@ impl Generation {
             let path = PathBuf::from(path.trim());
             let map = image.map.clone();
             let slots = data.slots.clone();
+            let goods = data.goods;
             let players = self.export_players;
             let (sender, receiver) = mpsc::channel();
             let ctx = ctx.clone();
             self.export_error = None;
             match thread::Builder::new().name("export".into()).spawn(move || {
-                let _ = sender.send(save_export(&path, &map, &slots, players));
+                let _ = sender.send(save_export(&path, &map, &slots, players, goods));
                 ctx.request_repaint();
             }) {
                 Ok(_) => self.saving = Some(receiver),
@@ -390,6 +419,7 @@ impl Generation {
 
     fn start(&mut self, ctx: &Context) {
         let request = MapRequest {
+            engine: self.engine,
             side: self.side,
             seed: self.seed,
             geography: self.geography,
@@ -404,7 +434,15 @@ impl Generation {
             Geography::Islands(IslandKind::Teams) => "Iles-par-equipe",
             Geography::Islands(IslandKind::Individual) => "Iles-ondulées",
         };
-        let name = format!("{geography}-{}-{}-{}J", self.side, self.seed, self.count);
+        let prefix = if self.engine == EngineMode::Upgraded {
+            "Amélioré-"
+        } else {
+            ""
+        };
+        let name = format!(
+            "{prefix}{geography}-{}-{}-{}J",
+            self.side, self.seed, self.count
+        );
         let ctx = ctx.clone();
         let (sender, receiver) = mpsc::channel();
         self.export_error = None;
@@ -439,6 +477,7 @@ fn save_export(
     map: &mapgen_edm::Map,
     slots: &[ExportSlot],
     players: ExportPlayers,
+    goods: ExportGoods,
 ) -> Result<PathBuf, String> {
     let format = match path
         .extension()
@@ -450,7 +489,8 @@ fn save_export(
         Some("map") => ExportFormat::Map,
         _ => return Err("Indiquer un nom de fichier .edm ou .map.".into()),
     };
-    let bytes = export::encode(map, slots, format, players).map_err(|error| error.to_string())?;
+    let bytes =
+        export::encode(map, slots, format, players, goods).map_err(|error| error.to_string())?;
     let absolute = std::path::absolute(path).map_err(|error| error.to_string())?;
     if let Some(parent) = absolute.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;

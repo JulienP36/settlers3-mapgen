@@ -184,6 +184,7 @@ impl fmt::Display for StartError {
 
 impl Error for StartError {}
 
+#[derive(Clone)]
 pub struct StartArea {
     pub(super) side: usize,
     pub(super) height: Vec<u8>,

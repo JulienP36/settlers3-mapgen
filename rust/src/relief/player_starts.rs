@@ -197,8 +197,17 @@ pub fn select_spacing_starts(
     seed: u32,
     players: usize,
 ) -> Result<PlayerStarts, StartError> {
+    select_spacing_starts_in_stream(area, seed, players, "starts_bridge")
+}
+
+pub(super) fn select_spacing_starts_in_stream(
+    area: &StartArea,
+    seed: u32,
+    players: usize,
+    stream: &str,
+) -> Result<PlayerStarts, StartError> {
     validate_input(area, players)?;
-    let mut rng = SeedStream::new(seed, "starts_bridge");
+    let mut rng = SeedStream::new(seed, stream);
     let side = area.side;
     let safe = candidates(area);
     let invalid: Vec<_> = area.terrain.iter().map(|&id| id != 16).collect();

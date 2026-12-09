@@ -8,7 +8,14 @@ pub(super) struct PythonRandom {
 impl PythonRandom {
     pub(super) fn new(seed: u32, stage: &str) -> Self {
         let words = super::seed_stream::entropy(seed, stage);
-        let mut words = words.as_slice();
+        Self::from_words(&words)
+    }
+
+    pub(super) fn from_seed(seed: u32) -> Self {
+        Self::from_words(&[seed])
+    }
+
+    fn from_words(mut words: &[u32]) -> Self {
         while words.len() > 1 && words.last() == Some(&0) {
             words = &words[..words.len() - 1];
         }
@@ -60,6 +67,12 @@ impl PythonRandom {
         v ^= (v << 7) & 0x9d2c5680;
         v ^= (v << 15) & 0xefc60000;
         v ^ (v >> 18)
+    }
+
+    pub(super) fn unit(&mut self) -> f64 {
+        let high = u64::from(self.word() >> 5);
+        let low = u64::from(self.word() >> 6);
+        ((high << 26) | low) as f64 * (1.0 / (1_u64 << 53) as f64)
     }
 
     pub(super) fn below(&mut self, bound: u32) -> u32 {

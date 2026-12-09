@@ -192,6 +192,54 @@ impl SeedStream {
         })
     }
 
+    /// NumPy's int16 bounded loop uses two draws per 32-bit word.
+    pub(super) fn int16_range(
+        &mut self,
+        count: usize,
+        low: u16,
+        high: u16,
+    ) -> impl Iterator<Item = u16> + '_ {
+        let bound = high - low;
+        let threshold = bound.wrapping_neg() % bound;
+        let mut word = 0;
+        let mut upper = false;
+        (0..count).map(move |_| loop {
+            let draw = if upper {
+                word >> 16
+            } else {
+                word = self.next_word();
+                word & 0xffff
+            };
+            upper = !upper;
+            let product = draw * u32::from(bound);
+            if product as u16 >= threshold {
+                break low + (product >> 16) as u16;
+            }
+        })
+    }
+
+    /// NumPy's inversion route for the small mean of the standard stone stock.
+    pub(super) fn binomial_small(&mut self, count: usize, p: f64) -> usize {
+        let n = count as f64;
+        let q = 1.0 - p;
+        let mean = n * p;
+        let initial = libm::exp(n * libm::log(q));
+        let limit = n.min(mean + 10.0 * (mean * q + 1.0).sqrt()) as usize;
+        loop {
+            let mut uniform = self.uniform(0.0, 1.0);
+            let mut mass = initial;
+            let mut successes = 0;
+            while uniform > mass && successes <= limit {
+                successes += 1;
+                uniform -= mass;
+                mass *= (n - successes as f64 + 1.0) * p / (successes as f64 * q);
+            }
+            if successes <= limit {
+                return successes;
+            }
+        }
+    }
+
     fn interval(&mut self, maximum: usize) -> usize {
         let maximum = maximum as u32;
         let mask = u32::MAX >> maximum.leading_zeros();

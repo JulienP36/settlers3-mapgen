@@ -2,9 +2,12 @@
 
 use super::{
     select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, IslandCheck, IslandGeometry,
-    IslandKind, IslandRelief, IslandTerrain, MirrorMode, StartArea, SurfaceTerrain,
+    IslandKind, IslandTerrain, MirrorMode, StartArea, SurfaceTerrain,
 };
-use crate::{export::ExportSlot, Map, CELL_BYTES};
+use crate::{
+    export::{ExportGoods, ExportSlot},
+    Map, CELL_BYTES,
+};
 
 pub const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
     (256, 4),
@@ -17,6 +20,13 @@ pub const SIZES_AND_PLAYERS: [(usize, usize); 9] = [
     (704, 20),
     (768, 20),
 ];
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum EngineMode {
+    #[default]
+    Classic,
+    Upgraded,
+}
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Geography {
@@ -53,6 +63,7 @@ impl Default for PlayerOptions {
 }
 
 pub struct MapRequest {
+    pub engine: EngineMode,
     pub side: usize,
     pub seed: u32,
     pub geography: Geography,
@@ -64,6 +75,7 @@ pub struct MapRequest {
 pub struct PlayableMap {
     pub map: Map,
     pub slots: Vec<ExportSlot>,
+    pub goods: ExportGoods,
     pub checks: Vec<IslandCheck>,
 }
 
@@ -84,33 +96,37 @@ impl MapRequest {
             return Err("Les civilisations ou les équipes sont invalides.".into());
         }
         let teams: Vec<_> = self.players.iter().map(|p| p.team).collect();
-        let (area, starts, mut checks) = match self.geography {
-            Geography::Classic | Geography::Continental => self.continental_map(&teams)?,
-            Geography::Islands(kind) => {
-                if self.mirror != MirrorMode::None
-                    || !matches!(
-                        self.departure,
-                        DepartureMode::Automatic
-                            | DepartureMode::Islands
-                            | DepartureMode::Spacing
-                            | DepartureMode::Teams
+        let (area, starts, mut checks) = if self.engine == EngineMode::Upgraded {
+            self.upgraded(&teams)?
+        } else {
+            match self.geography {
+                Geography::Classic | Geography::Continental => self.continental_map(&teams)?,
+                Geography::Islands(kind) => {
+                    if self.mirror != MirrorMode::None
+                        || !matches!(
+                            self.departure,
+                            DepartureMode::Automatic
+                                | DepartureMode::Islands
+                                | DepartureMode::Spacing
+                                | DepartureMode::Teams
+                        )
+                    {
+                        return Err("Les îles de ce lot utilisent les départs insulaires et le mode sans miroir.".into());
+                    }
+                    let geometry = IslandGeometry::generate(self.side, self.seed, kind, &teams)
+                        .map_err(|error| error.to_string())?;
+                    let terrain =
+                        IslandTerrain::generate(&geometry).map_err(|error| error.to_string())?;
+                    let nations: Vec<_> = self.players.iter().map(|p| p.nation).collect();
+                    let content = terrain
+                        .finish_content(&nations)
+                        .map_err(|error| error.to_string())?;
+                    (
+                        content.area,
+                        terrain.starts.players.positions,
+                        content.checks,
                     )
-                {
-                    return Err("Les îles de ce lot utilisent les départs insulaires et le mode sans miroir.".into());
                 }
-                let geometry = IslandGeometry::generate(self.side, self.seed, kind, &teams)
-                    .map_err(|error| error.to_string())?;
-                let terrain =
-                    IslandTerrain::generate(&geometry).map_err(|error| error.to_string())?;
-                let nations: Vec<_> = self.players.iter().map(|p| p.nation).collect();
-                let content = terrain
-                    .finish_content(&nations)
-                    .map_err(|error| error.to_string())?;
-                (
-                    content.area,
-                    terrain.starts.players.positions,
-                    content.checks,
-                )
             }
         };
         let slots: Vec<_> = self
@@ -150,27 +166,74 @@ impl MapRequest {
             area: interleaved,
             starts: starts.into_iter().flatten().collect(),
         };
-        Ok(PlayableMap { map, slots, checks })
+        // The R4 named Continental route uses the explicit geography profile.
+        // Classic departure selection still writes its own goods level.
+        let goods = if self.engine == EngineMode::Upgraded
+            && (self.geography != Geography::Continental
+                || self.departure == DepartureMode::Classic)
+        {
+            ExportGoods::High
+        } else {
+            ExportGoods::Medium
+        };
+        Ok(PlayableMap {
+            map,
+            slots,
+            goods,
+            checks,
+        })
+    }
+
+    fn upgraded(
+        &self,
+        teams: &[u8],
+    ) -> Result<(StartArea, Vec<Option<(u32, u32)>>, Vec<IslandCheck>), String> {
+        let ground =
+            super::UpgradedGround::generate(self.side, self.seed, self.geography, self.mirror)?;
+        let mut resources = ground.resources()?;
+        let early = if self.departure == DepartureMode::Classic {
+            None
+        } else {
+            Some(ground.departures(&resources, self.departure, teams)?)
+        };
+        let objects = ground.objects(&mut resources, early.as_ref(), teams.len());
+        let mut area = StartArea::generated(
+            self.side,
+            ground.surface.height(),
+            ground.surface.ids(),
+            &objects.final_objects,
+            &resources.with_fish,
+        );
+        for (access, reserved) in area.access.iter_mut().zip(objects.stone_access) {
+            *access |= u8::from(reserved);
+        }
+
+        let positions = if let Some(selection) = early {
+            super::player_starts::validate_final(&area, &selection)
+                .map_err(|error| error.to_string())?;
+            selection.positions
+        } else {
+            let slots: Vec<_> = self
+                .players
+                .iter()
+                .map(|p| ClassicSlot {
+                    nation: p.nation,
+                    kind: 1,
+                })
+                .collect();
+            select_classic_starts_with_mirror(area.clone(), self.seed, &slots, 3, self.mirror)
+                .map_err(|error| error.to_string())?
+                .positions
+        };
+        let checks = Vec::from(super::island_content::native_checks(&area));
+        Ok((area, positions, checks))
     }
 
     fn continental_surface(&self) -> Result<SurfaceTerrain, String> {
-        let layout =
-            IslandGeometry::continental(self.side, self.seed).map_err(|error| error.to_string())?;
-        let relief = IslandRelief::generate(&layout).map_err(|error| error.to_string())?;
-        let primary = super::classify::island_terrain(
-            self.side,
-            &relief.height,
-            &relief.labels,
-            &layout.calibration,
-        );
-        let rivers =
-            super::rivers::route_continental(self.side, &relief.height, &primary, self.seed)
-                .map_err(|error| error.to_string())?;
-        let mut transitions = rivers.transitions();
-        transitions.prune_disconnected_rivers(self.side);
+        let (height, rivers, transitions) = super::continental_terrain(self.side, self.seed)?;
         Ok(super::surface::apply_fields(
             self.side,
-            &relief.height,
+            &height,
             self.mirror,
             &rivers,
             transitions.ids(),

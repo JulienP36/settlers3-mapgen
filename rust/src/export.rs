@@ -20,6 +20,13 @@ pub enum ExportPlayers {
     Empty,
 }
 
+#[derive(Clone, Copy)]
+#[repr(u32)]
+pub enum ExportGoods {
+    Medium = 2,
+    High = 3,
+}
+
 #[derive(Debug)]
 pub enum ExportError {
     Incomplete,
@@ -56,6 +63,7 @@ pub fn encode(
     slots: &[ExportSlot],
     format: ExportFormat,
     players: ExportPlayers,
+    goods: ExportGoods,
 ) -> Result<Vec<u8>, ExportError> {
     let side = map.side();
     if !(256..=768).contains(&side) || side % 64 != 0 || slots.len() > 20 {
@@ -105,7 +113,7 @@ pub fn encode(
             1 if !seen[1] && payload.len() >= 24 => {
                 let mut info = decrypt(&payload[..24], 1);
                 info[4..8].copy_from_slice(&(players.len() as u32).to_le_bytes());
-                info[8..12].copy_from_slice(&2_u32.to_le_bytes()); // Legacy goods: Medium.
+                info[8..12].copy_from_slice(&(goods as u32).to_le_bytes());
                 replacement = Some(info);
                 seen[1] = true;
             }

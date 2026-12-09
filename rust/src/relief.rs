@@ -21,6 +21,7 @@ mod mirror;
 mod playable;
 mod player_starts;
 mod python_random;
+mod quota_seed;
 mod river_policy;
 mod rivers;
 mod seed_stream;
@@ -28,6 +29,9 @@ mod surface;
 mod team_starts;
 mod terrain_grid;
 mod transitions;
+mod upgraded;
+mod upgraded_objects;
+mod upgraded_resources;
 
 pub use classic_starts::{
     select_classic_starts, select_classic_starts_with_mirror, ClassicSlot, StartArea, StartError,
@@ -41,12 +45,13 @@ pub use island_relief::{IslandRelief, IslandReliefError, IslandTerrain};
 pub use island_starts::{select_island_starts, IslandStarts};
 pub use mirror::{InvalidMirrorMode, MirrorMode};
 pub use playable::{
-    DepartureMode, Geography, MapRequest, PlayableMap, PlayerOptions, SIZES_AND_PLAYERS,
+    DepartureMode, EngineMode, Geography, MapRequest, PlayableMap, PlayerOptions, SIZES_AND_PLAYERS,
 };
 pub use player_starts::{select_spacing_starts, PlayerStarts};
 pub use rivers::RiverTerrain;
 pub use surface::SurfaceTerrain;
 pub use transitions::TransitionTerrain;
+pub use upgraded::{UpgradedGround, UpgradedObjects, UpgradedResources};
 
 const MAX_SIDE: usize = 768;
 const COARSE_STEP: usize = 64;
@@ -213,6 +218,21 @@ impl FinishedRelief {
     pub fn classify(&self) -> ClassifiedTerrain {
         classify::terrain(self.initial.side(), &self.relaxed, &self.terrain)
     }
+}
+
+fn continental_terrain(
+    side: usize,
+    seed: u32,
+) -> Result<(Vec<u8>, RiverTerrain, TransitionTerrain), String> {
+    let layout = IslandGeometry::continental(side, seed).map_err(|error| error.to_string())?;
+    let relief = IslandRelief::generate(&layout).map_err(|error| error.to_string())?;
+    let primary =
+        classify::island_terrain(side, &relief.height, &relief.labels, &layout.calibration);
+    let rivers = rivers::route_continental(side, &relief.height, &primary, seed)
+        .map_err(|error| error.to_string())?;
+    let mut transitions = rivers.transitions();
+    transitions.prune_disconnected_rivers(side);
+    Ok((relief.height, rivers, transitions))
 }
 
 struct NativeRng16 {

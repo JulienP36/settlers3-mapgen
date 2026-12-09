@@ -19,10 +19,16 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    Essaie 512, graine 2026100817, quatre joueurs, équipes 1/1/2/2 et départs
    « Par équipes ». La carte a un continent, trois lacs de relief et quatre
    départs. Exporte EDM et MAP, puis ouvre-les par le même parcours.
-5. Génère « Îles par équipe », 512, graine 2026100817, équipes 1/1/2/2.
+5. Dans « Moteur », choisis « Amélioré ». Essaie Continental, 512,
+   graine 2026100817, quatre joueurs et départs « Équilibré ». Vérifie
+   les quatre départs, les ressources et les objets, puis exporte en EDM
+   et MAP. Pour essayer l’autre combinaison, remplace l’archétype par
+   « Classique ». Les archétypes insulaires sont disponibles avec le
+   moteur Classique dans ce build.
+6. Génère « Îles par équipe », 512, graine 2026100817, équipes 1/1/2/2.
    Après export, vérifie deux départs par île et deux équipes.
-6. Pour vérifier le cas incomplet, choisis Classique, 256, graine 0, quatre
+7. Pour vérifier le cas incomplet, choisis Classique, 256, graine 0, quatre
    joueurs, départs Automatique et miroir « Les deux ». L’export MAP est
    refusé si des départs manquent. L’EDM de test garde les départs disponibles.
-7. Dépose un EDM ou MAP exporté dans MapGen pour contrôler sa réouverture.
+8. Dépose un EDM ou MAP exporté dans MapGen pour contrôler sa réouverture.
    L’export applique à une copie la préparation d’altitude de l’éditeur.

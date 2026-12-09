@@ -19,7 +19,7 @@ use custom::Custom;
 use generation::Generation;
 use island_view::IslandView;
 use mapgen_edm::{
-    export::ExportSlot,
+    export::{ExportGoods, ExportSlot},
     relief::{IslandCheck, PlayableMap},
 };
 use relief_view::ReliefView;
@@ -51,6 +51,7 @@ const PLAYER_COLORS: [(u8, u8, u8); 20] = [
 ];
 
 struct GeneratedData {
+    goods: ExportGoods,
     slots: Vec<ExportSlot>,
     checks: Vec<IslandCheck>,
 }
@@ -74,6 +75,7 @@ impl MapImage {
             result.map,
             name,
             Some(GeneratedData {
+                goods: result.goods,
                 slots: result.slots,
                 checks: result.checks,
             }),

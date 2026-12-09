@@ -246,6 +246,21 @@ const FAMILIES: [Family; 4] = [
     },
 ];
 
+// R4 scales the brush coefficients by 50% and expansions by 0.5^0.75
+// for desert and mud. The resulting integer plans are fixed for this preset.
+const UPGRADED_FAMILIES: [Family; 4] = [
+    Family {
+        operations: &[(1, 3), (1, 4)],
+        ..FAMILIES[0]
+    },
+    FAMILIES[1],
+    Family {
+        operations: &[(1, 2), (1, 2)],
+        ..FAMILIES[2]
+    },
+    FAMILIES[3],
+];
+
 pub(super) fn apply(
     relief: &FinishedRelief,
     rivers: &RiverTerrain,
@@ -269,13 +284,54 @@ pub(super) fn apply_fields(
     terrain: &[u8],
     protected: &[bool],
 ) -> SurfaceTerrain {
+    apply_surface(side, height, mirror, rivers, terrain, protected, &FAMILIES)
+}
+
+pub(super) fn apply_upgraded(
+    side: usize,
+    height: &[u8],
+    mirror: MirrorMode,
+    rivers: &RiverTerrain,
+    terrain: &[u8],
+) -> SurfaceTerrain {
+    let mut surface = apply_surface(
+        side,
+        height,
+        mirror,
+        rivers,
+        terrain,
+        &[],
+        &UPGRADED_FAMILIES,
+    );
+    for (i, variant) in surface.variants.iter_mut().enumerate() {
+        if mirror.reserved(side, i) {
+            *variant = 0;
+        }
+    }
+    mirror.copy_fields(
+        side,
+        [&mut surface.height, &mut surface.ids, &mut surface.variants],
+    );
+    surface.normalize_ocean_edge();
+    surface
+}
+
+fn apply_surface(
+    side: usize,
+    height: &[u8],
+    mirror: MirrorMode,
+    rivers: &RiverTerrain,
+    terrain: &[u8],
+    protected: &[bool],
+    families: &[Family],
+) -> SurfaceTerrain {
     let mut terrain = TerrainGrid {
         side,
         ids: terrain.to_vec(),
     };
     let [a, b, c] = rivers.rng_state;
     let mut rng = NativeRng16 { a, b, c };
-    for family in FAMILIES {
+    for &family in families {
         apply_family(&mut terrain, rivers.variants(), &mut rng, family, protected);
     }
     let mut variants = rivers.variants().to_vec();

@@ -146,6 +146,15 @@ pub(super) fn select(
     seed: u32,
     teams: &[u8],
 ) -> Result<PlayerStarts, StartError> {
+    select_in_stream(area, seed, teams, "starts_bridge")
+}
+
+pub(super) fn select_in_stream(
+    area: &StartArea,
+    seed: u32,
+    teams: &[u8],
+    stream: &str,
+) -> Result<PlayerStarts, StartError> {
     let players = teams.len();
     validate_input(area, players)?;
     if teams.iter().any(|&team| team > 20) {
@@ -155,7 +164,7 @@ pub(super) fn select(
     if all.is_empty() {
         return Ok(PlayerStarts::new(&[], players, 0, 0));
     }
-    let mut rng = SeedStream::new(seed, "starts_bridge");
+    let mut rng = SeedStream::new(seed, stream);
     let points: Vec<_> = if all.len() > 16_000 {
         rng.choice(all.len(), 16_000)
             .into_iter()

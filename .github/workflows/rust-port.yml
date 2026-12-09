@@ -292,6 +292,20 @@ jobs:
               if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Continental $field differs: $($case.side) / $($case.seed)" }
             }
           }
+      - name: Compare Upgraded terrain, resources and objects with MapGen R4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inspector = 'rust/target/release/mapgen-inspect.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'upgraded-stages'
+          foreach ($case in (Import-Csv 'rust/tests/fixtures/upgraded_stages.csv')) {
+            $starts = & $inspector --upgraded-objects $case.side $case.seed $case.kind $case.mirror $output $case.starts $case.teams
+            if ($LASTEXITCODE -ne 0 -or [string]$starts -cne $case.slots) { throw "Upgraded departures differ: $($case.kind) / $($case.seed)" }
+            foreach ($field in @('height', 'terrain', 'minerals', 'fish', 'trees', 'decorations', 'stones')) {
+              $path = Join-Path $output "$field.bin"
+              if ((Get-FileHash $path).Hash -ne $case.$field) { throw "Upgraded $field differs: $($case.kind) / $($case.seed)" }
+            }
+          }
       - name: Compare generated EDM and MAP exports with MapGen R4
         shell: pwsh
         run: |
@@ -338,6 +352,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Continental-Windows-x64
+          name: Settlers3MapGen-Rust-Ameliore-Windows-x64
           path: windows-preview/
           if-no-files-found: error

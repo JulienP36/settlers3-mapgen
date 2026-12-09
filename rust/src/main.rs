@@ -9,14 +9,14 @@ use std::str::FromStr;
 use mapgen_edm::{
     export::{self, ExportFormat, ExportPlayers},
     relief::{
-        select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, DepartureMode,
+        select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, DepartureMode, EngineMode,
         FinishedRelief, Geography, IslandGeometry, IslandKind, IslandRelief, IslandTerrain,
         MapRequest, MirrorMode, PlayerOptions, StartArea,
     },
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --playable SIDE SEED classic|continental|individual|individual-simplex|teams MIRROR STARTS TEAMS NATIONS OUTPUT_DIR [test|empty]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --continental-relief SIDE SEED OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --upgraded-ground SIDE SEED classic|continental MIRROR OUTPUT_DIR\n       mapgen-inspect --upgraded-resources SIDE SEED classic|continental MIRROR OUTPUT_DIR [auto|spacing|fair|teams TEAMS]\n       mapgen-inspect --upgraded-objects SIDE SEED classic|continental MIRROR OUTPUT_DIR auto|spacing|fair|teams|classic TEAMS\n       mapgen-inspect --playable SIDE SEED classic|continental|individual|individual-simplex|teams|upgraded-classic|upgraded-continental MIRROR STARTS TEAMS NATIONS OUTPUT_DIR [test|empty]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --continental-relief SIDE SEED OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-content SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR [NATIONS]\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -26,15 +26,91 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    if input == "--playable" {
+    if input == "--upgraded-ground"
+        || input == "--upgraded-resources"
+        || input == "--upgraded-objects"
+    {
+        use mapgen_edm::relief::UpgradedGround;
         let side = parse_number(args.next())?;
         let seed = parse_number(args.next())?;
         let geography = match args.next().as_deref().and_then(|arg| arg.to_str()) {
             Some("classic") => Geography::Classic,
             Some("continental") => Geography::Continental,
-            Some("individual") => Geography::Islands(IslandKind::Individual),
-            Some("individual-simplex") => Geography::Islands(IslandKind::IndividualSimplex),
-            Some("teams") => Geography::Islands(IslandKind::Teams),
+            _ => return Err(USAGE.into()),
+        };
+        let mirror = MirrorMode::try_from(parse_number::<u8>(args.next())?)?;
+        let directory = PathBuf::from(args.next().ok_or(USAGE)?);
+        let departure = match args.next() {
+            None => None,
+            Some(value) if input != "--upgraded-ground" => {
+                let mode = match value.to_str() {
+                    Some("auto") => DepartureMode::Automatic,
+                    Some("spacing") => DepartureMode::Spacing,
+                    Some("fair") => DepartureMode::Fair,
+                    Some("teams") => DepartureMode::Teams,
+                    Some("classic") if input == "--upgraded-objects" => DepartureMode::Classic,
+                    _ => return Err(USAGE.into()),
+                };
+                let input_teams = args.next().ok_or(USAGE)?;
+                let teams = input_teams
+                    .to_str()
+                    .ok_or(USAGE)?
+                    .split('/')
+                    .map(str::parse)
+                    .collect::<Result<Vec<u8>, _>>()?;
+                Some((mode, teams))
+            }
+            _ => return Err(USAGE.into()),
+        };
+        if args.next().is_some() {
+            return Err(USAGE.into());
+        }
+        let ground = UpgradedGround::generate(side, seed, geography, mirror)?;
+        fs::create_dir_all(&directory)?;
+        fs::write(directory.join("height.bin"), ground.surface.height())?;
+        fs::write(directory.join("terrain.bin"), ground.surface.ids())?;
+        if input != "--upgraded-ground" {
+            let mut resources = ground.resources()?;
+            if let Some((mode, teams)) = departure {
+                let starts = if mode == DepartureMode::Classic {
+                    None
+                } else {
+                    let result = ground.departures(&resources, mode, &teams)?;
+                    let (starts, missing) = format_slots(&result.positions);
+                    println!("{starts}|{missing}");
+                    Some(result)
+                };
+                if input == "--upgraded-objects" {
+                    let objects = ground.objects(&mut resources, starts.as_ref(), teams.len());
+                    fs::write(directory.join("trees.bin"), objects.trees)?;
+                    fs::write(directory.join("decorations.bin"), objects.decorated)?;
+                    fs::write(directory.join("stones.bin"), objects.final_objects)?;
+                }
+            } else if input == "--upgraded-objects" {
+                return Err(USAGE.into());
+            }
+            fs::write(directory.join("minerals.bin"), resources.minerals)?;
+            fs::write(directory.join("fish.bin"), resources.with_fish)?;
+        }
+        return Ok(());
+    }
+
+    if input == "--playable" {
+        let side = parse_number(args.next())?;
+        let seed = parse_number(args.next())?;
+        let name = args.next().ok_or(USAGE)?;
+        let name = name.to_str().ok_or(USAGE)?;
+        let (engine, name) = name
+            .strip_prefix("upgraded-")
+            .map_or((EngineMode::Classic, name), |name| {
+                (EngineMode::Upgraded, name)
+            });
+        let geography = match name {
+            "classic" => Geography::Classic,
+            "continental" => Geography::Continental,
+            "individual" => Geography::Islands(IslandKind::Individual),
+            "individual-simplex" => Geography::Islands(IslandKind::IndividualSimplex),
+            "teams" => Geography::Islands(IslandKind::Teams),
             _ => return Err(USAGE.into()),
         };
         let mirror = MirrorMode::try_from(parse_number::<u8>(args.next())?)?;
@@ -77,6 +153,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             return Err(USAGE.into());
         }
         let result = MapRequest {
+            engine,
             side,
             seed,
             geography,
@@ -85,13 +162,20 @@ fn run() -> Result<(), Box<dyn Error>> {
             players,
         }
         .generate()?;
-        let edm = export::encode(&result.map, &result.slots, ExportFormat::Edm, selection)?;
+        let edm = export::encode(
+            &result.map,
+            &result.slots,
+            ExportFormat::Edm,
+            selection,
+            result.goods,
+        )?;
         let map = if selection == ExportPlayers::All {
             Some(export::encode(
                 &result.map,
                 &result.slots,
                 ExportFormat::Map,
                 selection,
+                result.goods,
             )?)
         } else {
             None
