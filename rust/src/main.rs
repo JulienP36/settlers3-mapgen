@@ -73,6 +73,7 @@ fn run() -> Result<(), Box<dyn Error>> {
             let mut resources = ground.resources()?;
             if let Some((mode, teams)) = departure {
                 let starts = if mode == DepartureMode::Classic {
+                    println!("deferred");
                     None
                 } else {
                     let result = ground.departures(&resources, mode, &teams)?;
