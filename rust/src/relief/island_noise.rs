@@ -389,3 +389,30 @@ fn midpoint_points_at_precision(
         })
         .collect()
 }
+
+/// Match the reduction order of the reference's float32 array sums.
+pub(super) fn sum_f32(values: &[f32]) -> f32 {
+    match values.len() {
+        0..=7 => values.iter().fold(-0.0, |acc, &value| acc + value),
+        8..=128 => {
+            let mut partial: [f32; 8] = values[..8].try_into().unwrap();
+            let chunks = values[8..].chunks_exact(8);
+            for chunk in chunks.clone() {
+                for (total, &value) in partial.iter_mut().zip(chunk) {
+                    *total += value;
+                }
+            }
+            let [a, b, c, d, e, f, g, h] = partial;
+            chunks
+                .remainder()
+                .iter()
+                .fold(((a + b) + (c + d)) + ((e + f) + (g + h)), |acc, &value| {
+                    acc + value
+                })
+        }
+        length => {
+            let split = (length / 2) & !7;
+            sum_f32(&values[..split]) + sum_f32(&values[split..])
+        }
+    }
+}

@@ -9,12 +9,12 @@ use std::str::FromStr;
 use mapgen_edm::{
     relief::{
         select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, FinishedRelief,
-        IslandGeometry, IslandKind, IslandRelief, MirrorMode, StartArea,
+        IslandGeometry, IslandKind, IslandRelief, IslandTerrain, MirrorMode, StartArea,
     },
     Map,
 };
 
-const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-starts SIDE SEED individual|teams PLAYER_LABELS RAW_AREA LABELS";
+const USAGE: &str = "Usage: mapgen-inspect FILE [--area-out PATH] [--rgb-out PATH]\n       mapgen-inspect --relief SIDE SEED RAW_PATH NORMALIZED_PATH\n       mapgen-inspect --relief-finish SIDE SEED SCULPTED_PATH RELAXED_PATH TERRAIN_PATH\n       mapgen-inspect --relief-terrain SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-rivers SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-transitions SIDE SEED TERRAIN_PATH RGB_PATH\n       mapgen-inspect --relief-surface SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-content SIDE SEED OUTPUT_DIR\n       mapgen-inspect --relief-starts SIDE SEED GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-mirror SIDE SEED MODE GOODS SLOTS OUTPUT_DIR [RAW_AREA]\n       mapgen-inspect --relief-project-starts SIDE SEED MIRROR ALGORITHM PLAYERS OUTPUT_DIR [TEAMS]\n       mapgen-inspect --island-layout SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-relief SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-terrain SIDE SEED individual|individual-simplex|teams TEAMS OUTPUT_DIR\n       mapgen-inspect --island-starts SIDE SEED individual|individual-simplex|teams PLAYER_LABELS RAW_AREA LABELS";
 
 fn run() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -314,14 +314,20 @@ fn run() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    if ["--island-layout", "--island-starts", "--island-relief"]
-        .iter()
-        .any(|&flag| input == flag)
+    if [
+        "--island-layout",
+        "--island-starts",
+        "--island-relief",
+        "--island-terrain",
+    ]
+    .iter()
+    .any(|&flag| input == flag)
     {
         let side = parse_number(args.next())?;
         let seed = parse_number(args.next())?;
         let kind = match args.next().as_deref().and_then(|arg| arg.to_str()) {
             Some("individual") => IslandKind::Individual,
+            Some("individual-simplex") => IslandKind::IndividualSimplex,
             Some("teams") => IslandKind::Teams,
             _ => return Err(USAGE.into()),
         };
@@ -357,6 +363,29 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         let layout = IslandGeometry::generate(side, seed, kind, &teams)?;
         fs::create_dir_all(&directory)?;
+        if input == "--island-terrain" {
+            let result = IslandTerrain::generate(&layout)?;
+            for (name, data) in [
+                ("primary", result.primary.ids()),
+                ("rivers", result.rivers.ids()),
+                ("markers", result.rivers.markers()),
+                ("variants", result.rivers.variants()),
+                ("terrain", result.transitions.ids()),
+            ] {
+                fs::write(directory.join(format!("{name}.bin")), data)?;
+            }
+            let (starts, missing) = format_slots(&result.starts.players.positions);
+            let domains = result
+                .starts
+                .candidates_by_island
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(" ");
+            let [a, b, c] = result.rivers.rng_state;
+            println!("{a} {b} {c}|{starts}|{missing}|{domains}");
+            return Ok(());
+        }
         if input == "--island-relief" {
             let relief = IslandRelief::generate(&layout)?;
             for (name, data) in [

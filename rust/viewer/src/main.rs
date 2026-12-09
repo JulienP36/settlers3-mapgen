@@ -15,7 +15,7 @@ use mapgen_edm::Map;
 
 use camera::{Camera, Projection};
 use custom::Custom;
-use island_view::IslandView;
+use island_view::{IslandStage, IslandView};
 use relief_view::ReliefView;
 
 const REFERENCE: &[u8] =
@@ -226,7 +226,7 @@ impl Viewer {
                 ui.separator();
                 ui.selectable_value(&mut self.view, View::Map, "Carte");
                 ui.selectable_value(&mut self.view, View::Relief, "Relief");
-                if self.view != View::Islands {
+                if self.view != View::Islands || self.islands.stage == IslandStage::Terrain {
                     ui.separator();
                     ui.checkbox(&mut self.show_starts, "Départs");
                 }
@@ -253,7 +253,7 @@ impl Viewer {
             };
             (
                 preview.geometry.side(),
-                preview.texture(self.islands.show_relief),
+                preview.texture(self.islands.stage),
                 &mut self.island_camera,
             )
         } else if self.view == View::Relief {
@@ -323,6 +323,10 @@ impl Viewer {
             if self.view == View::Map {
                 let starts = self.image.map.starts().iter().copied().enumerate();
                 draw_starts(&painter, rect, camera, projection, side, starts);
+            } else if self.view == View::Islands && self.islands.stage == IslandStage::Terrain {
+                if let Some(preview) = &self.islands.preview {
+                    draw_starts(&painter, rect, camera, projection, side, preview.starts());
+                }
             } else if self.view == View::Relief
                 && self.relief.stage == relief_view::ReliefStage::Content
             {
@@ -355,7 +359,7 @@ impl Viewer {
                 if let Some(preview) = &self.islands.preview {
                     ui.horizontal(|ui| {
                         ui.strong(format!("Case {x}, {y}"));
-                        ui.label(preview.describe_cell(y * side + x, self.islands.show_relief));
+                        ui.label(preview.describe_cell(y * side + x, self.islands.stage));
                     });
                 }
             } else if self.view == View::Relief {

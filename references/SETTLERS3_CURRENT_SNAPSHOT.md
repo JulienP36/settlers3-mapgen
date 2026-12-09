@@ -115,9 +115,12 @@ Aucune nouvelle attestation exhaustive de jeu/éditeur n’est inventée.
   L’onglet Îles permet de basculer entre les contours et le relief avec les lacs.
 - Build d’essai `89caee4500098eb05bc3420cdaaa1ae0afae96d9`, CI Windows
   48240757393 réussie. ZIP Windows x64 téléchargé et contrôlé.
-- Prochaine tâche moteur. Appliquer les seuils locaux dans la classification,
-  porter l’hydrologie et raccorder le sélecteur à la génération insulaire.
-  Voir l’étape 15 dans `SETTLERS3_RUST_PORT.md`.
+- Terrain insulaire classifié, rivières Amélioré et départs avant les bonus.
+  L’aperçu propose le préréglage individuel simplex et conserve la variante
+  ondulée de l’itération précédente.
+- Prochaine tâche moteur. Enchaîner bonus, familles de terrain, contenu
+  et validations finales des îles. Voir l’étape 16 dans
+  `SETTLERS3_RUST_PORT.md`.
 
 - Lecture du 23 novembre : les apports du wiki, de Companion et d’Analyst
   sont recensés dans `SETTLERS3_SISTER_PROJECTS_REFERENCE.md`. Ils aident à

@@ -388,7 +388,7 @@ pub fn select_island_starts(
     for (slot, &label) in player_labels.iter().enumerate() {
         members[usize::from(label - 1)].push(slot);
     }
-    if members.iter().any(Vec::is_empty) || (kind == IslandKind::Individual && count != players) {
+    if members.iter().any(Vec::is_empty) || (kind != IslandKind::Teams && count != players) {
         return Err(StartError::Slots);
     }
     let side = area.side;
@@ -472,7 +472,7 @@ pub fn select_island_starts(
             })
             .collect();
         let legacy = ordered(&sites, &mut rng, |site| site.geography);
-        if kind == IslandKind::Individual {
+        if kind != IslandKind::Teams {
             singles[i] = legacy.into_iter().map(|j| sites[j].point).collect();
             continue;
         }

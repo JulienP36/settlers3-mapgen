@@ -1,7 +1,11 @@
 //! Continental Classique structural terrain passes immediately after rivers.
 
-use super::terrain_grid::TerrainGrid;
+use super::{
+    player_starts::{index, HEX},
+    terrain_grid::TerrainGrid,
+};
 use crate::preview::terrain_rgb;
+use std::collections::VecDeque;
 
 const WATER: u8 = 0x00;
 const GRASS: u8 = 0x10;
@@ -20,6 +24,47 @@ impl TransitionTerrain {
 
     pub fn rgb(&self) -> Vec<u8> {
         terrain_rgb(&self.0)
+    }
+}
+
+impl TransitionTerrain {
+    pub(super) fn normalize_ocean_edge(&mut self, side: usize) {
+        self.0[..side].fill(7);
+        self.0[side * (side - 1)..].fill(7);
+        for row in self.0.chunks_exact_mut(side) {
+            row[0] = 7;
+            row[side - 1] = 7;
+        }
+    }
+
+    pub(super) fn prune_disconnected_rivers(&mut self, side: usize) {
+        let river = |terrain: u8| (0x60..=0x63).contains(&terrain);
+        let neighbours = |i: usize| {
+            let (x, y) = ((i % side) as i32, (i / side) as i32);
+            HEX.into_iter()
+                .filter_map(move |(dx, dy)| index(side, x + dx, y + dy))
+        };
+        let mut connected = vec![false; self.0.len()];
+        let mut pending = VecDeque::new();
+        for (i, &id) in self.0.iter().enumerate() {
+            if river(id) && neighbours(i).any(|j| self.0[j] <= 7) {
+                connected[i] = true;
+                pending.push_back(i);
+            }
+        }
+        while let Some(i) = pending.pop_front() {
+            for j in neighbours(i) {
+                if !connected[j] && river(self.0[j]) {
+                    connected[j] = true;
+                    pending.push_back(j);
+                }
+            }
+        }
+        for (id, attached) in self.0.iter_mut().zip(connected) {
+            if !attached && river(*id) {
+                *id = GRASS;
+            }
+        }
     }
 }
 

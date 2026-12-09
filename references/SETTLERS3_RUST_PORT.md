@@ -345,6 +345,30 @@ comme historique de la R4.
   routage hydrologique, puis brancher le sélecteur au terrain insulaire.
   Les couleurs de l’aperçu représentent les hauteurs et les seuils locaux.
 
+## Étape 16 — terrain, rivières et départs insulaires
+
+- L’aperçu précédent utilisait la source individuelle à points milieux
+  (`large_islands_r21`). Elle reste disponible sous « Îles individuelles —
+  relief ondulé ». Le préréglage individuel R4 (`large_islands`) utilise le
+  simplex sans front à coût positif. Les îles d’équipe conservent le front
+  et leur calibration selon la superficie.
+- Les seuils de montagne et de neige sont appliqués par île. Le routage
+  Amélioré reprend le balayage natif avec la politique R4 de score,
+  d’égalité et de débit des embouchures. Les essais de secours utilisent
+  des flux séparés sur les îles manquées. Les rivières orphelines sont
+  retirées après les transitions, puis les départs sont choisis sur la
+  grille au même stade que la R4.
+- Treize témoins R4 de 256 à 768 vérifient la classification, le terrain
+  après routage, les marqueurs et variantes, les raccords, les positions,
+  les domaines candidats et l’état du PRNG. Le témoin individuel 768,
+  graine 2026101010, donne six départs dans l’aperçu Linux.
+- L’onglet Îles garde Contours et Relief et lacs. Terrain affiche les rives,
+  les rivières et les départs. Le survol indique le terrain et sa hauteur.
+  Le calcul est effectué en arrière-plan.
+- Prochaine tâche du moteur. Porter l’enchaînement des bonus de départ,
+  des familles de terrain et du contenu insulaire, puis les validations
+  finales. Les positions de cette étape précèdent les bonus et le contenu.
+
 ## Périmètre MapGen et Analyst
 
 - MapGen couvre la génération, l’inspection et la comparaison de cartes

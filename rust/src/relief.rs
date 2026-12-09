@@ -16,6 +16,7 @@ mod island_relief;
 mod island_starts;
 mod mirror;
 mod player_starts;
+mod river_policy;
 mod rivers;
 mod seed_stream;
 mod surface;
@@ -30,7 +31,7 @@ pub use classic_starts::{
 pub use classify::ClassifiedTerrain;
 pub use content::{ContentCounts, NativeContent};
 pub use island_layout::{IslandCalibration, IslandError, IslandGeometry, IslandKind};
-pub use island_relief::{IslandRelief, IslandReliefError};
+pub use island_relief::{IslandRelief, IslandReliefError, IslandTerrain};
 pub use island_starts::{select_island_starts, IslandStarts};
 pub use mirror::{InvalidMirrorMode, MirrorMode};
 pub use player_starts::{select_spacing_starts, PlayerStarts};

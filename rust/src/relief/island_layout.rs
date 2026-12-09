@@ -2,7 +2,7 @@
 
 use super::{
     distance_field::squared_grid_distances,
-    island_noise::{gaussian, midpoint_signal, normal, octave_signal, simplex_wide},
+    island_noise::{gaussian, midpoint_signal, normal, octave_signal, simplex_wide, sum_f32},
     player_starts::{index, HEX},
     seed_stream::SeedStream,
 };
@@ -15,7 +15,10 @@ use std::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IslandKind {
+    /// The rolling-relief source retained from the earlier Rust previews.
     Individual,
+    /// The R4 default Individual Islands source.
+    IndividualSimplex,
     Teams,
 }
 
@@ -195,7 +198,7 @@ fn interpolate(side: usize, samples: &[(usize, f64)]) -> f64 {
 fn targets(side: usize, kind: IslandKind, capacities: &[usize]) -> Vec<usize> {
     let count = capacities.len();
     let base = 56.5;
-    if kind == IslandKind::Individual {
+    if kind != IslandKind::Teams {
         return vec![
             (side.pow(2) as f64 * base / 100.0 / count as f64).round_ties_even() as usize;
             count
@@ -580,8 +583,9 @@ fn contour(
         centre: (cy - y0) * width + cx - x0,
     };
     let radius = (target as f64 / std::f64::consts::PI).sqrt();
-    let individual = kind == IslandKind::Individual;
-    let coast = if individual {
+    let rolling = kind == IslandKind::Individual;
+    let team = kind == IslandKind::Teams;
+    let coast = if rolling {
         midpoint_signal(width, height, radius * 0.7, seed)
     } else {
         let raw: Vec<_> = octave_signal(width, height, radius * 0.7, seed)
@@ -596,13 +600,16 @@ fn contour(
     let coast64: Vec<_> = coast.iter().copied().map(f64::from).collect();
     let blur = gaussian(&coast64, width, height, 3.0, true);
     let fine: Vec<_> = coast.iter().zip(blur).map(|(&c, b)| c - b as f32).collect();
-    let deviation = (fine
+    let squares = fine
         .iter()
         .zip(&domain.safe)
-        .filter_map(|(&v, &yes)| yes.then_some(v * v))
-        .sum::<f32>()
-        / count as f32)
-        .sqrt();
+        .filter_map(|(&value, &inside)| inside.then_some(value * value));
+    let total = if kind == IslandKind::IndividualSimplex {
+        sum_f32(&squares.collect::<Vec<_>>())
+    } else {
+        squares.sum::<f32>()
+    };
+    let deviation = (total / count as f32).sqrt();
     let detail: Vec<_> = fine
         .iter()
         .map(|&v| {
@@ -632,7 +639,7 @@ fn contour(
             );
             let core = ((distance - radius * 0.5) / (radius * 0.5)).clamp(0.0, 1.0);
             let free = f64::from((depth[(y + 1) * padded + x + 1] as f64).sqrt() as f32);
-            let shift = f64::from(if individual {
+            let shift = f64::from(if rolling {
                 2.5 * detail[i]
             } else {
                 2.0 * detail[i]
@@ -644,10 +651,10 @@ fn contour(
             );
         }
     }
-    if !individual {
+    if team {
         score = domain.arrival(&score, radius);
     }
-    let broad = gaussian(&score, width, height, 2.0, !individual);
+    let broad = gaussian(&score, width, height, 2.0, team);
     for y in 0..height {
         for x in 0..width {
             let i = y * width + x;
@@ -655,15 +662,16 @@ fn contour(
             let (top, bottom) = (y.saturating_sub(1), (y + 1).min(height - 1));
             let dx = (broad[y * width + right] - broad[y * width + left]) / (right - left) as f64;
             let dy = (broad[bottom * width + x] - broad[top * width + x]) / (bottom - top) as f64;
-            if individual {
-                score[i] -= f64::from(1.5 * detail[i]) * dx.hypot(dy);
+            if !team {
+                let weight = if rolling { 1.5 } else { 1.1 };
+                score[i] -= f64::from(weight * detail[i]) * dx.hypot(dy);
             } else {
                 score[i] =
                     f64::from(score[i] as f32 - 1.1 * detail[i] * (dx as f32).hypot(dy as f32));
             }
         }
     }
-    let Some(mask) = domain.contour(&score, target, !individual) else {
+    let Some(mask) = domain.contour(&score, target, team) else {
         return false;
     };
     for (i, keep) in mask.into_iter().enumerate() {

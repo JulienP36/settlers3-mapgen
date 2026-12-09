@@ -3,7 +3,7 @@
 use super::{
     finish::relax,
     island_lakes::carve_lakes,
-    island_noise::{midpoint_points, octave_points, simplex},
+    island_noise::{midpoint_points, octave_points, simplex, sum_f32},
     island_starts::distance_field,
     player_starts::{index, HEX},
     seed_stream::SeedStream,
@@ -14,6 +14,8 @@ use std::fmt;
 #[derive(Debug)]
 pub enum IslandReliefError {
     Relaxation(ReliefError),
+    RiverRoute(ReliefError),
+    Starts(super::StartError),
     InsufficientMountains(Vec<usize>),
     FloodedLand,
 }
@@ -21,7 +23,8 @@ pub enum IslandReliefError {
 impl fmt::Display for IslandReliefError {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Relaxation(error) => error.fmt(out),
+            Self::Relaxation(error) | Self::RiverRoute(error) => error.fmt(out),
+            Self::Starts(error) => error.fmt(out),
             Self::InsufficientMountains(labels) => {
                 write!(out, "Relief montagneux insuffisant sur les îles {labels:?}")
             }
@@ -45,6 +48,65 @@ pub struct IslandRelief {
     pub relaxation_passes: usize,
     pub detail_changed_cells: usize,
     pub detail_passes: usize,
+}
+
+/// Preset terrain at the R4 departure stage, before start bonuses and content.
+pub struct IslandTerrain {
+    pub relief: IslandRelief,
+    pub primary: super::ClassifiedTerrain,
+    pub rivers: super::RiverTerrain,
+    pub transitions: super::TransitionTerrain,
+    pub starts: super::IslandStarts,
+}
+
+impl IslandTerrain {
+    pub fn generate(geometry: &IslandGeometry) -> Result<Self, IslandReliefError> {
+        let relief = IslandRelief::generate(geometry)?;
+        let side = geometry.side();
+        let primary = super::classify::island_terrain(
+            side,
+            &relief.height,
+            &relief.labels,
+            &geometry.calibration,
+        );
+        let rivers = super::rivers::route_islands(
+            side,
+            &relief.height,
+            &primary,
+            &relief.labels,
+            geometry.seed,
+        )
+        .map_err(IslandReliefError::RiverRoute)?;
+        let mut transitions = rivers.transitions();
+        transitions.prune_disconnected_rivers(side);
+        transitions.normalize_ocean_edge(side);
+        transitions.prune_disconnected_rivers(side);
+        let empty = vec![0; side * side];
+        let area = super::StartArea {
+            side,
+            height: relief.height.clone(),
+            terrain: transitions.ids().to_vec(),
+            claim: vec![255; empty.len()],
+            objects: empty.clone(),
+            access: empty.clone(),
+            resources: empty,
+        };
+        let starts = super::select_island_starts(
+            &area,
+            &relief.labels,
+            &geometry.player_labels,
+            geometry.kind,
+            geometry.seed,
+        )
+        .map_err(IslandReliefError::Starts)?;
+        Ok(Self {
+            relief,
+            primary,
+            rivers,
+            transitions,
+            starts,
+        })
+    }
 }
 
 impl IslandRelief {
@@ -111,7 +173,7 @@ impl IslandRelief {
                 let shift = if team_scale < scale {
                     let old = ramp_for(scale);
                     let size = cells.len() as f32;
-                    let mean_difference = sum(&progression) / size - sum(&old) / size;
+                    let mean_difference = sum_f32(&progression) / size - sum_f32(&old) / size;
                     -170.0 * f64::from(mean_difference.max(0.0))
                 } else {
                     0.0
@@ -228,7 +290,9 @@ pub(super) fn signal(
 ) -> Vec<f32> {
     match kind {
         IslandKind::Individual => midpoint_points(points, wavelength, seed),
-        IslandKind::Teams => octave_points(points, wavelength, seed, rounded),
+        IslandKind::IndividualSimplex | IslandKind::Teams => {
+            octave_points(points, wavelength, seed, rounded)
+        }
     }
 }
 
@@ -244,41 +308,14 @@ fn coastal_ramp(depth: f32, scale: f64) -> f32 {
 }
 
 fn weighted_stats(signal: &[f32], weights: &[f32]) -> (f32, f32) {
-    let weight = sum(weights);
+    let weight = sum_f32(weights);
     let mut buffer: Vec<_> = signal.iter().zip(weights).map(|(&s, &w)| s * w).collect();
-    let mean = sum(&buffer) / weight;
+    let mean = sum_f32(&buffer) / weight;
     for ((value, &s), &w) in buffer.iter_mut().zip(signal).zip(weights) {
         let delta = s - mean;
         *value = delta * delta * w;
     }
-    (mean, (sum(&buffer) / weight).sqrt())
-}
-
-/// Match the reduction order of the reference's float32 array sums.
-fn sum(values: &[f32]) -> f32 {
-    match values.len() {
-        0..=7 => values.iter().fold(-0.0, |acc, &value| acc + value),
-        8..=128 => {
-            let mut partial: [f32; 8] = values[..8].try_into().unwrap();
-            let chunks = values[8..].chunks_exact(8);
-            for chunk in chunks.clone() {
-                for (total, &value) in partial.iter_mut().zip(chunk) {
-                    *total += value;
-                }
-            }
-            let [a, b, c, d, e, f, g, h] = partial;
-            chunks
-                .remainder()
-                .iter()
-                .fold(((a + b) + (c + d)) + ((e + f) + (g + h)), |acc, &value| {
-                    acc + value
-                })
-        }
-        length => {
-            let split = (length / 2) & !7;
-            sum(&values[..split]) + sum(&values[split..])
-        }
-    }
+    (mean, (sum_f32(&buffer) / weight).sqrt())
 }
 
 fn add_ridges(signal: &mut [f32], points: &[(usize, usize)], radius: f64, seed: u32) {

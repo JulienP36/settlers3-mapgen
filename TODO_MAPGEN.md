@@ -201,9 +201,11 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   calibration avant les lacs et le sélecteur de départs sur grille étiquetée.
 - [x] Porter le relief et les lacs intérieurs des deux archétypes insulaires,
   avec relaxation native et détail des plaines. Aperçu à côté des contours.
-- [ ] Appliquer les seuils locaux dans la classification, porter l’hydrologie
-  insulaire, puis connecter le sélecteur aux cartes générées et à ses règles
-  de routage. Porter les autres profils et les formats d’export.
+- [x] Classer le terrain insulaire par seuils locaux, porter les rivières
+  Amélioré, les raccords et les départs avant les bonus. Port du profil
+  standard des Îles individuelles et conservation de sa variante ondulée.
+- [ ] Enchaîner les bonus de départ insulaires et les couches de contenu,
+  puis les validations finales. Porter les autres profils et les formats d’export.
 - [ ] Reprendre la structure et le design de l’interface après portage des
   fonctions. Priorité au moteur et à la parité, accord de Julien le 8 décembre.
   Voir `references/SETTLERS3_RUST_PORT.md`.

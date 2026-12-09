@@ -43,6 +43,32 @@ pub(super) fn terrain(side: usize, height: &[u8], temporary: &[u8]) -> Classifie
     ClassifiedTerrain(terrain)
 }
 
+pub(super) fn island_terrain(
+    side: usize,
+    heights: &[u8],
+    labels: &[u8],
+    calibration: &[super::IslandCalibration],
+) -> ClassifiedTerrain {
+    let mut terrain = vec![WATER; heights.len()];
+    for row in 1..side - 1 {
+        for col in 1..side - 1 {
+            let i = row * side + col;
+            if labels[i] == 0 || heights[i] == WATER_THRESHOLD {
+                continue;
+            }
+            let thresholds = calibration[usize::from(labels[i] - 1)];
+            terrain[i] = if heights[i] < thresholds.mountain {
+                GRASS
+            } else if heights[i] < thresholds.snow {
+                ROCK
+            } else {
+                SNOW
+            };
+        }
+    }
+    ClassifiedTerrain(terrain)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

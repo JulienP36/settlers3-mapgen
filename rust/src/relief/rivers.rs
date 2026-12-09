@@ -1,6 +1,8 @@
-//! Native R4 river routing for Continental Classique, before terrain transitions.
+//! R4 river scan and tracing, with optional improved scoring.
 
-use super::{ClassifiedTerrain, FinishedRelief, NativeRng16, ReliefError};
+use super::{
+    river_policy::RiverPolicy, ClassifiedTerrain, FinishedRelief, NativeRng16, ReliefError,
+};
 use crate::preview::terrain_rgb;
 
 const HEX: [(i32, i32); 6] = [(1, 0), (1, 1), (0, 1), (-1, 0), (-1, -1), (0, -1)];
@@ -54,16 +56,88 @@ pub(super) fn route(
     primary: &ClassifiedTerrain,
 ) -> Result<RiverTerrain, ReliefError> {
     let side = relief.initial.side();
-    let area = side * side;
     let [a, b, c] = relief.rng_state;
     let mut rng = NativeRng16 { a, b, c };
-    let mut grid = RoutingGrid {
-        side,
-        heights: relief.relaxed(),
-        terrain: primary.ids().to_vec(),
-        markers: vec![0; area],
-        variants: vec![0; area],
-    };
+    let mut grid = RoutingGrid::new(side, relief.relaxed(), primary);
+    let (systems, path_cells) = scan(&mut grid, &mut rng, 100, None, true)?;
+    Ok(grid.finish(rng, systems, path_cells))
+}
+
+pub(super) fn route_islands(
+    side: usize,
+    heights: &[u8],
+    primary: &ClassifiedTerrain,
+    labels: &[u8],
+    seed: u32,
+) -> Result<RiverTerrain, ReliefError> {
+    let mut grid = RoutingGrid::new(side, heights, primary);
+    let mut rng = NativeRng16::new(seed);
+    // The preset allows offshore mouths on its first pass and restricts
+    // retries to coastal starts when other islands are temporarily masked.
+    let (systems, path_cells) = scan(&mut grid, &mut rng, 100, Some(seed), true)?;
+    let max_label = labels.iter().copied().max().unwrap_or(0);
+    let mut missing = vec![true; usize::from(max_label) + 1];
+    missing[0] = false;
+    for (&label, &terrain) in labels.iter().zip(&grid.terrain) {
+        if is_river(terrain) {
+            missing[usize::from(label)] = false;
+        }
+    }
+    if missing.contains(&true) {
+        // Retry only missed islands using separate streams. The main RNG
+        // continues from the first pass, as it does in the R4.
+        let outside: Vec<_> = labels
+            .iter()
+            .enumerate()
+            .filter(|&(_, label)| !missing[usize::from(*label)])
+            .map(|(i, _)| (i, grid.terrain[i], grid.markers[i], grid.variants[i]))
+            .collect();
+        for &(i, _, _, _) in &outside {
+            grid.terrain[i] = WATER;
+            grid.markers[i] = 0;
+        }
+        for attempt in 0..3_u32 {
+            let retry_seed = seed ^ 0x6d2b79f5_u32.wrapping_add(attempt.wrapping_mul(0x9e3779b9));
+            scan(
+                &mut grid,
+                &mut NativeRng16::new(retry_seed),
+                500,
+                Some(seed),
+                false,
+            )?;
+            let mut still_missing = missing.clone();
+            for (&label, &terrain) in labels.iter().zip(&grid.terrain) {
+                if is_river(terrain) {
+                    still_missing[usize::from(label)] = false;
+                }
+            }
+            if !still_missing.contains(&true) {
+                break;
+            }
+        }
+        for (i, terrain, marker, variant) in outside {
+            grid.terrain[i] = terrain;
+            grid.markers[i] = marker;
+            grid.variants[i] = variant;
+        }
+    }
+    Ok(grid.finish(rng, systems, path_cells))
+}
+
+fn scan(
+    grid: &mut RoutingGrid<'_>,
+    rng: &mut NativeRng16,
+    rate: u16,
+    improved_seed: Option<u32>,
+    allow_water_start: bool,
+) -> Result<(usize, usize), ReliefError> {
+    let side = grid.side;
+    let area = side * side;
+    let mut policy = improved_seed.map(|seed| RiverPolicy::new(grid, seed, rate));
+    let native_threshold = 20 * rate;
+    let proposal = policy
+        .as_ref()
+        .map_or(native_threshold, |p| p.proposal(native_threshold));
     let mut cursor = 0;
     let mut systems = 0;
     let mut path_cells = 0;
@@ -78,43 +152,57 @@ pub(super) fn route(
             cursor -= area;
         }
         let margin = 8..=side as i32 - 8;
-        if !margin.contains(&start.row) || !margin.contains(&start.col) || rng.next() >= 0x07d0 {
+        if !margin.contains(&start.row) || !margin.contains(&start.col) {
+            continue;
+        }
+        let draw = rng.next();
+        if draw >= proposal {
             continue;
         }
         let index = grid
             .index(start)
             .expect("start inside the eight-cell margin");
-        let continuation = grid.markers[index] >= 2;
-        if !continuation
-            && (grid.terrain[index] != WATER
-                || grid
-                    .window(start)
-                    .filter(|&i| grid.terrain[i] < GRASS)
-                    .count()
-                    <= 25)
+        let water = grid.terrain[index] == WATER;
+        if water
+            && !allow_water_start
+            && grid
+                .neighbours(index)
+                .filter(|&i| grid.terrain[i] == WATER)
+                .count()
+                > 4
         {
             continue;
         }
-        let Some(direction) = grid.first_direction(start, index, continuation) else {
+        let continuation = grid.markers[index] >= 2;
+        if continuation {
+            if draw >= native_threshold {
+                continue;
+            }
+        } else if !water
+            || grid
+                .window(start)
+                .filter(|&i| grid.terrain[i] < GRASS)
+                .count()
+                <= 25
+            || policy
+                .as_ref()
+                .is_some_and(|p| draw >= p.mouth_threshold(proposal))
+        {
+            continue;
+        }
+        let Some(direction) = grid.first_direction(start, index, continuation, policy.as_ref())
+        else {
             continue;
         };
         if grid.window(start).any(|i| grid.markers[i] >= 8) {
             continue;
         }
 
-        path_cells += grid.trace(start, index, direction, continuation)?;
+        path_cells += grid.trace(start, index, direction, continuation, policy.as_mut())?;
         systems += 1;
     }
     grid.clean_incompatible_rivers();
-    Ok(RiverTerrain {
-        side,
-        terrain: grid.terrain,
-        markers: grid.markers,
-        variants: grid.variants,
-        rng_state: [rng.a, rng.b, rng.c],
-        systems,
-        path_cells,
-    })
+    Ok((systems, path_cells))
 }
 
 fn is_river(terrain: u8) -> bool {
@@ -122,9 +210,9 @@ fn is_river(terrain: u8) -> bool {
 }
 
 #[derive(Clone, Copy)]
-struct Cell {
-    row: i32,
-    col: i32,
+pub(super) struct Cell {
+    pub(super) row: i32,
+    pub(super) col: i32,
 }
 
 impl Cell {
@@ -149,15 +237,45 @@ impl Cell {
     }
 }
 
-struct RoutingGrid<'a> {
-    side: usize,
+pub(super) struct RoutingGrid<'a> {
+    pub(super) side: usize,
     heights: &'a [u8],
-    terrain: Vec<u8>,
+    pub(super) terrain: Vec<u8>,
     markers: Vec<u8>,
     variants: Vec<u8>,
 }
 
-impl RoutingGrid<'_> {
+impl<'a> RoutingGrid<'a> {
+    fn new(side: usize, heights: &'a [u8], primary: &ClassifiedTerrain) -> Self {
+        Self {
+            side,
+            heights,
+            terrain: primary.ids().to_vec(),
+            markers: vec![0; heights.len()],
+            variants: vec![0; heights.len()],
+        }
+    }
+
+    fn finish(self, rng: NativeRng16, systems: usize, path_cells: usize) -> RiverTerrain {
+        RiverTerrain {
+            side: self.side,
+            terrain: self.terrain,
+            markers: self.markers,
+            variants: self.variants,
+            rng_state: [rng.a, rng.b, rng.c],
+            systems,
+            path_cells,
+        }
+    }
+
+    pub(super) fn neighbours(&self, i: usize) -> impl Iterator<Item = usize> + '_ {
+        let cell = Cell {
+            row: (i / self.side) as i32,
+            col: (i % self.side) as i32,
+        };
+        cell.neighbours().filter_map(|next| self.index(next))
+    }
+
     fn index(&self, cell: Cell) -> Option<usize> {
         let active = 0..self.side as i32;
         (active.contains(&cell.row) && active.contains(&cell.col))
@@ -180,7 +298,13 @@ impl RoutingGrid<'_> {
                 .all(|i| self.markers[i] == 0)
     }
 
-    fn first_direction(&mut self, start: Cell, index: usize, continuation: bool) -> Option<usize> {
+    fn first_direction(
+        &mut self,
+        start: Cell,
+        index: usize,
+        continuation: bool,
+        policy: Option<&RiverPolicy>,
+    ) -> Option<usize> {
         let saved = self.markers[index];
         if continuation {
             self.markers[index] = 0;
@@ -189,7 +313,14 @@ impl RoutingGrid<'_> {
         for (direction, next) in start.neighbours().enumerate() {
             if let Some(i) = self.index(next) {
                 if self.free_grass(next, i)
-                    && best.is_none_or(|(_, height)| self.heights[i] > height)
+                    && (!continuation || policy.is_none_or(|p| p.inland(i)))
+                    && best.is_none_or(|(prev, height)| {
+                        self.heights[i] > height
+                            || (self.heights[i] == height
+                                && policy.is_some_and(|p| {
+                                    p.rank(start, 0, direction) < p.rank(start, 0, prev)
+                                }))
+                    })
                 {
                     best = Some((direction, self.heights[i]));
                 }
@@ -205,11 +336,15 @@ impl RoutingGrid<'_> {
         start_index: usize,
         mut heading: usize,
         continuation: bool,
+        mut policy: Option<&mut RiverPolicy>,
     ) -> Result<usize, ReliefError> {
         if !continuation {
             self.markers[start_index] = ACTIVE;
         }
         let mut current = start.step(heading);
+        if let Some(policy) = &mut policy {
+            policy.start(current, continuation);
+        }
         let mut count = 1;
         let mut offset = 2;
         let mut previous = None;
@@ -240,7 +375,18 @@ impl RoutingGrid<'_> {
                     .map(|i| i32::from(self.heights[i]))
                     .sum();
                 let score = neighbours - 6 * candidate_height + 6 * offset;
-                if score > best_score {
+                let score = policy
+                    .as_ref()
+                    .map_or(score, |p| p.score(score, candidate, i, count));
+                if score > best_score
+                    || (score == best_score
+                        && score > 0
+                        && policy.as_ref().is_some_and(|p| {
+                            chosen.is_some_and(|(prev, _, _)| {
+                                p.rank(current, count, direction) < p.rank(current, count, prev)
+                            })
+                        }))
+                {
                     best_score = score;
                     chosen = Some((direction, candidate, candidate_height));
                 }
@@ -257,12 +403,18 @@ impl RoutingGrid<'_> {
                 previous = Some(direction);
                 heading = direction;
                 current = candidate;
+                if let Some(policy) = &mut policy {
+                    policy.advance(current);
+                }
                 continue;
             }
 
             if count < if continuation { 7 } else { 16 } {
                 self.erase_path(start)?;
             } else {
+                if let Some(policy) = &mut policy {
+                    policy.commit(continuation);
+                }
                 self.commit_path(start, continuation)?;
                 if continuation {
                     self.widen_downstream(start)?;
