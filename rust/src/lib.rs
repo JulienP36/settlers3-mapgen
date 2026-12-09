@@ -38,6 +38,7 @@ pub struct Map {
     side: usize,
     area: Vec<u8>,
     starts: Vec<(u32, u32)>,
+    start_nations: Vec<Option<u8>>,
 }
 
 impl Map {
@@ -47,7 +48,7 @@ impl Map {
         }
         let version = read_u32(&bytes[4..8]);
         let mut area = None;
-        let mut starts = None;
+        let mut players = None;
         let mut offset = HEADER_BYTES;
         let mut terminal = false;
 
@@ -60,15 +61,22 @@ impl Map {
             let payload = &bytes[offset + HEADER_BYTES..offset + length];
             match kind {
                 6 if area.is_none() => area = read_area(payload),
-                2 if starts.is_none()
+                2 if players.is_none()
                     && payload.len() >= PLAYER_BYTES
                     && payload.len() % PLAYER_BYTES == 0 =>
                 {
-                    starts = Some(
+                    players = Some(
                         decrypt(payload, 2)
                             .chunks_exact(PLAYER_BYTES)
-                            .map(|record| (read_u32(&record[4..8]), read_u32(&record[8..12])))
-                            .collect(),
+                            .map(|record| {
+                                let nation = read_u32(&record[..4]);
+                                let position = (read_u32(&record[4..8]), read_u32(&record[8..12]));
+                                (
+                                    position,
+                                    matches!(nation, 0..=3 | 255).then_some(nation as u8),
+                                )
+                            })
+                            .unzip(),
                     );
                 }
                 _ => {}
@@ -84,11 +92,13 @@ impl Map {
         }
 
         let (side, area) = area.ok_or(ReadError::MissingArea)?;
+        let (starts, start_nations) = players.unwrap_or_default();
         Ok(Self {
             version,
             side,
             area,
-            starts: starts.unwrap_or_default(),
+            starts,
+            start_nations,
         })
     }
 
@@ -108,6 +118,11 @@ impl Map {
     /// Player positions in original slot order.
     pub fn starts(&self) -> &[(u32, u32)] {
         &self.starts
+    }
+
+    /// Optional civilization codes in the same order as the start positions.
+    pub fn start_nations(&self) -> &[Option<u8>] {
+        &self.start_nations
     }
 
     /// Native bytes at column x, row y.

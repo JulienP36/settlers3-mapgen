@@ -66,7 +66,7 @@ fn family(id: u8) -> usize {
     }
 }
 
-fn snowy(id: u8) -> bool {
+pub fn snowy(id: u8) -> bool {
     matches!(id, 35 | 128 | 129)
 }
 

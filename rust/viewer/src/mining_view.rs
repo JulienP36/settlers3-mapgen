@@ -1,0 +1,349 @@
+use std::{cell::OnceCell, fs, path::PathBuf};
+
+use eframe::egui::{self, pos2, vec2, Color32, Context, Rect, TextureHandle};
+use mapgen_edm::{
+    analysis::{ore_family, snowy, MapStats, MINERALS},
+    Map,
+};
+
+const ORE_COLORS: [[Color32; 2]; 5] = [
+    [
+        Color32::from_rgb(120, 131, 141),
+        Color32::from_rgb(190, 198, 207),
+    ],
+    [
+        Color32::from_rgb(202, 140, 80),
+        Color32::from_rgb(236, 196, 155),
+    ],
+    [
+        Color32::from_rgb(211, 182, 76),
+        Color32::from_rgb(239, 225, 164),
+    ],
+    [
+        Color32::from_rgb(206, 118, 155),
+        Color32::from_rgb(236, 192, 212),
+    ],
+    [
+        Color32::from_rgb(169, 160, 88),
+        Color32::from_rgb(216, 210, 167),
+    ],
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct MineralScope {
+    ore: usize,
+    snow: bool,
+}
+
+impl MineralScope {
+    fn color(self) -> Color32 {
+        ORE_COLORS[self.ore][usize::from(self.snow)]
+    }
+
+    pub fn label(self) -> String {
+        format!(
+            "{} · {}",
+            MINERALS[self.ore],
+            if self.snow {
+                "Sous neige"
+            } else {
+                "À ciel ouvert"
+            }
+        )
+    }
+
+    fn includes(self, cell: &[u8]) -> bool {
+        ore_family(cell[5]) == Some(self.ore) && cell[5] & 15 != 0 && snowy(cell[1]) == self.snow
+    }
+}
+
+#[derive(Default)]
+pub struct HighlightCache {
+    base: OnceCell<Vec<u8>>,
+    textures: [[OnceCell<TextureHandle>; 2]; 5],
+}
+
+impl HighlightCache {
+    pub fn texture(&self, ctx: &Context, map: &Map, scope: MineralScope) -> &TextureHandle {
+        self.textures[scope.ore][usize::from(scope.snow)].get_or_init(|| {
+            let pixels = map
+                .area()
+                .chunks_exact(6)
+                .zip(self.base.get_or_init(|| map.global_rgb()).chunks_exact(3))
+                .map(|(cell, rgb)| {
+                    if scope.includes(cell) {
+                        scope.color()
+                    } else {
+                        Color32::from_rgb(rgb[0] / 3, rgb[1] / 3, rgb[2] / 3)
+                    }
+                })
+                .collect();
+            let side = map.side();
+            ctx.load_texture(
+                scope.label(),
+                egui::ColorImage {
+                    size: [side, side],
+                    pixels,
+                },
+                egui::TextureOptions::NEAREST,
+            )
+        })
+    }
+}
+
+struct Capture {
+    rect: Rect,
+    pixels_per_point: f32,
+    map_name: String,
+}
+
+pub struct MiningView {
+    link: bool,
+    capture: Option<Capture>,
+    saved: Option<Result<PathBuf, String>>,
+}
+
+impl Default for MiningView {
+    fn default() -> Self {
+        Self {
+            link: true,
+            capture: None,
+            saved: None,
+        }
+    }
+}
+
+impl MiningView {
+    pub fn poll(&mut self, ctx: &Context) {
+        if self.capture.is_none() {
+            return;
+        }
+        let image = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some((image, capture)) = image.zip(self.capture.as_ref()) {
+            self.saved = Some(save_png(&image, capture).map_err(|e| e.to_string()));
+            self.capture = None;
+        }
+    }
+
+    pub fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        stats: &MapStats,
+        name: &str,
+    ) -> Option<MineralScope> {
+        let mut export = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut self.link, "Lier à la carte");
+            export = ui
+                .add_enabled(
+                    self.capture.is_none(),
+                    egui::Button::new("Exporter la figure…"),
+                )
+                .clicked();
+        });
+        let (focus, figure) = self.figure(ui, stats);
+        if export {
+            // The figure may be partly hidden when the panel has been scrolled.
+            if ui.clip_rect().contains_rect(figure) {
+                self.capture = Some(Capture {
+                    rect: figure,
+                    pixels_per_point: ui.ctx().pixels_per_point(),
+                    map_name: name.to_owned(),
+                });
+                ui.ctx()
+                    .send_viewport_cmd(
+                        egui::ViewportCommand::Screenshot(egui::UserData::default()),
+                    );
+            } else {
+                self.saved = Some(Err("Affiche la figure entière avant de l’exporter.".into()));
+            }
+        }
+        if let Some(result) = &self.saved {
+            match result {
+                Ok(path) => {
+                    ui.label("Figure exportée")
+                        .on_hover_text(path.display().to_string());
+                }
+                Err(error) => {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+            }
+        }
+        if self.link {
+            focus
+        } else {
+            None
+        }
+    }
+
+    fn figure(&self, ui: &mut egui::Ui, stats: &MapStats) -> (Option<MineralScope>, Rect) {
+        let figure = ui.scope(|ui| {
+            ui.heading("Stock minier");
+            ui.weak("Unités de minerai");
+            let (response, painter) =
+                ui.allocate_painter(vec2(ui.available_width(), 240.0), egui::Sense::hover());
+            let plot = Rect::from_min_max(
+                response.rect.min + vec2(48.0, 15.0),
+                response.rect.max - vec2(5.0, 24.0),
+            );
+            let max = stats
+                .minerals
+                .iter()
+                .map(|m| m.open_stock + m.snow_stock)
+                .max()
+                .unwrap_or(0);
+            let step = (max.div_ceil(4).div_ceil(5_000) * 5_000).max(5_000);
+            let scale = (step * 4) as f32;
+            let tick_font = egui::FontId::proportional(11.0);
+            let color = ui.visuals().text_color();
+            for tick in 0..=4 {
+                let y = plot.bottom() - plot.height() * tick as f32 / 4.0;
+                painter.hline(
+                    plot.x_range(),
+                    y,
+                    ui.visuals().widgets.noninteractive.bg_stroke,
+                );
+                painter.text(
+                    pos2(plot.left() - 6.0, y),
+                    egui::Align2::RIGHT_CENTER,
+                    format_number(tick * step),
+                    tick_font.clone(),
+                    color,
+                );
+            }
+            let col = plot.width() / 5.0;
+            let mut active = None;
+            let mut description = None;
+            for (ore, (name, counts)) in MINERALS.iter().zip(&stats.minerals).enumerate() {
+                let x = plot.left() + col * (ore as f32 + 0.5);
+                painter.text(
+                    pos2(x, plot.bottom() + 8.0),
+                    egui::Align2::CENTER_TOP,
+                    name,
+                    tick_font.clone(),
+                    color,
+                );
+                let mut y = plot.bottom();
+                for (snow, stock) in [(false, counts.open_stock), (true, counts.snow_stock)] {
+                    if stock == 0 {
+                        continue;
+                    }
+                    let scope = MineralScope { ore, snow };
+                    let top = y - plot.height() * stock as f32 / scale;
+                    let rect =
+                        Rect::from_min_max(pos2(x - col * 0.29, top), pos2(x + col * 0.29, y));
+                    let segment = ui.interact(
+                        rect,
+                        ui.id().with(("mineral", ore, snow)),
+                        egui::Sense::click(),
+                    );
+                    if segment.clicked() {
+                        segment.surrender_focus();
+                    }
+                    if segment.hovered() || segment.has_focus() {
+                        active = Some(scope);
+                        description = Some(format!(
+                            "{} · {} unités",
+                            scope.label(),
+                            format_number(stock)
+                        ));
+                    }
+                    painter.rect_filled(
+                        rect,
+                        0.0,
+                        if segment.hovered() || segment.has_focus() {
+                            scope.color().gamma_multiply(1.12)
+                        } else {
+                            scope.color()
+                        },
+                    );
+                    y = top;
+                }
+                painter.text(
+                    pos2(x, y - 3.0),
+                    egui::Align2::CENTER_BOTTOM,
+                    format_number(counts.open_stock + counts.snow_stock),
+                    tick_font.clone(),
+                    color,
+                );
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(ORE_COLORS[1][0], "■");
+                ui.label("À ciel ouvert");
+                ui.colored_label(ORE_COLORS[1][1], "■");
+                ui.label("Sous neige");
+            });
+            (active, description)
+        });
+        ui.label(
+            figure
+                .inner
+                .1
+                .as_deref()
+                .unwrap_or("Survole un segment pour lire son stock."),
+        );
+        (figure.inner.0, figure.response.rect)
+    }
+}
+
+fn format_number(value: usize) -> String {
+    let digits = value.to_string();
+    let mut result = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            result.push(' ');
+        }
+        result.push(ch);
+    }
+    result
+}
+
+fn save_png(
+    image: &egui::ColorImage,
+    capture: &Capture,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let ppp = capture.pixels_per_point;
+    let x = (capture.rect.min.x * ppp).floor().max(0.0) as usize;
+    let y = (capture.rect.min.y * ppp).floor().max(0.0) as usize;
+    let right = ((capture.rect.max.x * ppp).ceil() as usize).min(image.size[0]);
+    let bottom = ((capture.rect.max.y * ppp).ceil() as usize).min(image.size[1]);
+    if x >= right || y >= bottom {
+        return Err("La figure est hors de la fenêtre.".into());
+    }
+    let pixels = (y..bottom)
+        .flat_map(|row| {
+            image.pixels[row * image.size[0] + x..row * image.size[0] + right]
+                .iter()
+                .flat_map(|color| color.to_array())
+        })
+        .collect::<Vec<_>>();
+    let folder = std::env::current_exe()?.with_file_name("output");
+    fs::create_dir_all(&folder)?;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis();
+    let stem = std::path::Path::new(&capture.map_name)
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or("Carte");
+    let path = folder.join(format!("{stem}-stock-minier-{timestamp}.png"));
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    let mut encoder = png::Encoder::new(file, (right - x) as u32, (bottom - y) as u32);
+    encoder.set_color(png::ColorType::Rgba);
+    let result = encoder
+        .write_header()
+        .and_then(|mut writer| writer.write_image_data(&pixels));
+    if let Err(error) = result {
+        let _ = fs::remove_file(&path);
+        return Err(error.into());
+    }
+    Ok(path)
+}

@@ -232,16 +232,7 @@ impl Generation {
                         });
                     }
                 });
-                if ui.button("Générer la carte").clicked() {
-                    self.start(ui.ctx());
-                }
             });
-            if self.pending.is_some() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Génération en cours…");
-                });
-            }
             if let Some(result) = &image.generated {
                 ui.separator();
                 ui.heading("Carte affichée");
@@ -285,62 +276,77 @@ impl Generation {
                         }
                     },
                 );
-                if ui
-                    .add_enabled(
-                        self.saving.is_none(),
-                        egui::Button::new("Exporter EDM ou MAP…"),
-                    )
-                    .clicked()
-                {
-                    let format = if placed == result.slots.len() {
-                        "map"
-                    } else {
-                        "edm"
-                    };
-                    let folder = std::env::current_exe()
-                        .ok()
-                        .and_then(|path| path.parent().map(Path::to_owned))
-                        .unwrap_or_default()
-                        .join("output");
-                    self.export_path = Some(
-                        folder
-                            .join(format!("{}.{format}", image.name))
-                            .to_string_lossy()
-                            .into_owned(),
-                    );
-                    self.export_players = if placed == result.slots.len() {
-                        ExportPlayers::All
-                    } else {
-                        ExportPlayers::Placed
-                    };
-                    self.export_error = None;
-                }
-            }
-            if self.saving.is_some() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Export en cours…");
-                });
-            }
-            if let Some(path) = &self.saved {
-                ui.label(format!("Exporté · {}", path.display()));
-                ui.horizontal(|ui| {
-                    if ui.button("Ouvrir le fichier").clicked() {
-                        self.export_error = open(path).err().map(|error| error.to_string());
-                    }
-                    if ui.button("Ouvrir le dossier").clicked() {
-                        if let Some(folder) = path.parent() {
-                            self.export_error = open(folder).err().map(|error| error.to_string());
-                        }
-                    }
-                });
-            }
-            if self.export_path.is_none() {
-                if let Some(error) = &self.export_error {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
             }
         });
+    }
+
+    pub fn actions(&mut self, ui: &mut egui::Ui, image: &MapImage) {
+        if ui
+            .add_enabled(
+                self.pending.is_none(),
+                egui::Button::new("Générer").fill(ui.visuals().selection.bg_fill),
+            )
+            .clicked()
+        {
+            self.start(ui.ctx());
+        }
+        let export = ui.add_enabled(
+            image.generated.is_some() && self.saving.is_none(),
+            egui::Button::new("Exporter…"),
+        );
+        if image.generated.is_none() {
+            export
+                .clone()
+                .on_disabled_hover_text("L’export EDM/MAP est disponible pour une carte générée.");
+        }
+        if export.clicked() {
+            if let Some(data) = &image.generated {
+                let complete = data.slots.iter().all(|slot| slot.position.is_some());
+                let format = if complete { "map" } else { "edm" };
+                let folder = std::env::current_exe()
+                    .ok()
+                    .and_then(|path| path.parent().map(Path::to_owned))
+                    .unwrap_or_default()
+                    .join("output");
+                self.export_path = Some(
+                    folder
+                        .join(format!("{}.{format}", image.name))
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+                self.export_players = if complete {
+                    ExportPlayers::All
+                } else {
+                    ExportPlayers::Placed
+                };
+                self.export_error = None;
+            }
+        }
+        if self.pending.is_some() {
+            ui.spinner();
+            ui.weak("Génération en cours…");
+        }
+        if self.saving.is_some() {
+            ui.spinner();
+            ui.weak("Export en cours…");
+        }
+        if let Some(path) = &self.saved {
+            ui.label("Carte exportée")
+                .on_hover_text(path.display().to_string());
+            if ui.button("Ouvrir le fichier").clicked() {
+                self.export_error = open(path).err().map(|error| error.to_string());
+            }
+            if ui.button("Ouvrir le dossier").clicked() {
+                if let Some(folder) = path.parent() {
+                    self.export_error = open(folder).err().map(|error| error.to_string());
+                }
+            }
+        }
+        if self.export_path.is_none() {
+            if let Some(error) = &self.export_error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+        }
     }
 
     pub fn export_dialog(&mut self, ctx: &Context, image: &MapImage) {
@@ -372,6 +378,7 @@ impl Generation {
             .open(&mut visible)
             .collapsible(false)
             .show(ctx, |ui| {
+                ui.strong(&image.name);
                 ui.add_enabled_ui(self.saving.is_none(), |ui| {
                     ui.horizontal(|ui| {
                         let is_map = Path::new(path)

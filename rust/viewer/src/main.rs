@@ -6,16 +6,18 @@ mod custom;
 mod departure_view;
 mod generation;
 mod island_view;
+mod mining_view;
 mod relief_view;
 
 use std::{
     cell::OnceCell,
     fs,
+    path::Path,
     sync::{mpsc, Arc},
 };
 
 use eframe::egui::{
-    self, epaint::Vertex, pos2, vec2, Color32, Context, Mesh, Pos2, Rect, RichText, Sense, Stroke,
+    self, epaint::Vertex, pos2, vec2, Color32, Context, Mesh, Pos2, Rect, Sense, Stroke,
     TextureHandle, TextureOptions,
 };
 use mapgen_edm::Map;
@@ -29,8 +31,9 @@ use island_view::IslandView;
 use mapgen_edm::{
     analysis::MapStats,
     export::{ExportGoods, ExportSlot},
-    relief::{IslandCheck, PlayableMap},
+    relief::{placed_start_checks, IslandCheck, PlacedStartCheck, PlayableMap},
 };
+use mining_view::{HighlightCache, MineralScope, MiningView};
 use relief_view::ReliefView;
 
 const REFERENCE: &[u8] =
@@ -72,6 +75,16 @@ enum Analysis {
     Failed,
 }
 
+type StartReport = Result<Vec<PlacedStartCheck>, String>;
+
+#[derive(Default)]
+enum StartChecks {
+    #[default]
+    Idle,
+    Pending(mpsc::Receiver<StartReport>),
+    Ready(StartReport),
+}
+
 struct MapImage {
     name: String,
     map: Arc<Map>,
@@ -81,6 +94,8 @@ struct MapImage {
     height: OnceCell<TextureHandle>,
     resources: OnceCell<TextureHandle>,
     departures: DepartureView,
+    starts: StartChecks,
+    highlight: HighlightCache,
 }
 
 impl MapImage {
@@ -123,6 +138,8 @@ impl MapImage {
             height: OnceCell::new(),
             resources: OnceCell::new(),
             departures: DepartureView::default(),
+            starts: StartChecks::default(),
+            highlight: HighlightCache::default(),
         })
     }
 
@@ -135,20 +152,78 @@ impl MapImage {
         }
     }
 
+    fn players(&self) -> impl Iterator<Item = (usize, (u32, u32), Option<u8>)> + '_ {
+        let generated = self.generated.iter().flat_map(|data| {
+            data.slots.iter().enumerate().filter_map(|(slot, entry)| {
+                entry
+                    .position
+                    .map(|point| (slot, point, Some(entry.nation)))
+            })
+        });
+        let imported = self
+            .generated
+            .is_none()
+            .then_some(&self.map)
+            .into_iter()
+            .flat_map(|map| {
+                map.starts()
+                    .iter()
+                    .copied()
+                    .zip(map.start_nations().iter().copied())
+                    .enumerate()
+                    .map(|(slot, (point, nation))| (slot, point, nation))
+            });
+        generated.chain(imported)
+    }
+
+    fn request_start_checks(&mut self, ctx: &Context) {
+        match &self.starts {
+            StartChecks::Idle => {
+                let (send, receive) = mpsc::channel();
+                let map = Arc::clone(&self.map);
+                let starts: Vec<_> = self.players().collect();
+                let ctx = ctx.clone();
+                let worker = std::thread::Builder::new()
+                    .name("placed starts".into())
+                    .spawn(move || {
+                        let result =
+                            placed_start_checks(&map, &starts).map_err(|error| error.to_string());
+                        let _ = send.send(result);
+                        ctx.request_repaint();
+                    });
+                self.starts = match worker {
+                    Ok(_) => StartChecks::Pending(receive),
+                    Err(error) => StartChecks::Ready(Err(error.to_string())),
+                };
+            }
+            StartChecks::Pending(receive) => match receive.try_recv() {
+                Ok(result) => self.starts = StartChecks::Ready(result),
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.starts =
+                        StartChecks::Ready(Err("Le contrôle des départs a été interrompu.".into()));
+                }
+                Err(mpsc::TryRecvError::Empty) => (),
+            },
+            StartChecks::Ready(_) => (),
+        }
+    }
+
+    fn start_report(&self) -> &[PlacedStartCheck] {
+        match &self.starts {
+            StartChecks::Ready(Ok(report)) => report,
+            _ => &[],
+        }
+    }
+
     fn request_analysis(&mut self, ctx: &Context) {
         match &self.stats {
             Analysis::Idle => {
                 let (send, receive) = mpsc::channel();
                 let map = Arc::clone(&self.map);
-                let starts: Vec<_> = match &self.generated {
-                    Some(data) => data
-                        .slots
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, slot)| slot.position.map(|pos| (i, pos)))
-                        .collect(),
-                    None => map.starts().iter().copied().enumerate().collect(),
-                };
+                let starts: Vec<_> = self
+                    .players()
+                    .map(|(slot, position, _)| (slot, position))
+                    .collect();
                 let ctx = ctx.clone();
                 let spawned = std::thread::Builder::new()
                     .name("map analysis".into())
@@ -181,6 +256,7 @@ fn draw_starts(
     projection: Projection,
     side: usize,
     starts: impl Iterator<Item = (usize, (u32, u32))>,
+    badges: &[PlacedStartCheck],
 ) {
     for (index, (x, y)) in starts {
         if x as usize >= side || y as usize >= side {
@@ -193,6 +269,20 @@ fn draw_starts(
         let (r, g, b) = PLAYER_COLORS[index % PLAYER_COLORS.len()];
         let color = Color32::from_rgb(r, g, b);
         painter.circle(point, 9.0, Color32::from_gray(20), Stroke::new(1.7, color));
+        if let Some(check) = badges.iter().find(|check| check.slot == index) {
+            let badge = match (check.editor(), check.game_exact) {
+                (Some(true), Some(_)) => Color32::from_rgb(50, 255, 100),
+                (Some(false), Some(true)) => Color32::from_rgb(255, 210, 45),
+                (Some(false), Some(false)) => Color32::from_rgb(235, 75, 65),
+                _ => Color32::GRAY,
+            };
+            painter.circle(
+                point + vec2(8.0, -8.0),
+                3.5,
+                badge,
+                Stroke::new(1.0, Color32::BLACK),
+            );
+        }
         painter.text(
             point,
             egui::Align2::CENTER_CENTER,
@@ -235,6 +325,13 @@ enum View {
     Islands,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Workspace {
+    Generation,
+    Analysis,
+    Archetype,
+}
+
 struct Viewer {
     image: MapImage,
     custom: Custom,
@@ -249,6 +346,12 @@ struct Viewer {
     show_starts: bool,
     show_custom: bool,
     panel: Panel,
+    workspace: Workspace,
+    mining: MiningView,
+    mine_focus: Option<MineralScope>,
+    selected_start: Option<usize>,
+    analysis_wide: bool,
+    open_path: Option<String>,
     layer: Layer,
     departure_filter: Filter,
     chart: usize,
@@ -270,10 +373,16 @@ impl Viewer {
             projection: Projection::Oblique,
             show_starts: true,
             show_custom: false,
-            panel: Panel::Generation,
+            panel: Panel::Charts,
+            workspace: Workspace::Generation,
+            mining: MiningView::default(),
+            mine_focus: None,
+            selected_start: None,
+            analysis_wide: false,
+            open_path: None,
             layer: Layer::Global,
             departure_filter: Filter::default(),
-            chart: 0,
+            chart: 1,
             error: None,
         })
     }
@@ -282,7 +391,12 @@ impl Viewer {
         match result {
             Ok(image) => {
                 self.generation.close_export();
+                if image.map.side() != self.image.map.side() {
+                    self.camera = None;
+                }
                 self.image = image;
+                self.selected_start = None;
+                self.mine_focus = None;
                 self.view = View::Map;
                 self.error = None;
             }
@@ -298,7 +412,12 @@ impl Viewer {
                 .last()
                 .and_then(|file| file.path.clone())
         });
-        let Some(path) = path else { return };
+        if let Some(path) = path {
+            self.open_file(ctx, &path);
+        }
+    }
+
+    fn open_file(&mut self, ctx: &Context, path: &Path) {
         let name = path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -308,7 +427,7 @@ impl Viewer {
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("edm") || ext.eq_ignore_ascii_case("map"));
         let result = if supported {
-            fs::read(&path)
+            fs::read(path)
                 .map_err(|error| error.to_string())
                 .and_then(|bytes| MapImage::load(ctx, &bytes, name.to_string()))
         } else {
@@ -323,75 +442,19 @@ impl Viewer {
             ui.horizontal_wrapped(|ui| {
                 ui.heading("Settlers III MapGen");
                 ui.separator();
-                if self.view == View::Relief {
-                    ui.label(RichText::new("Aperçu du relief").strong());
-                } else if self.view == View::Islands {
-                    ui.label(RichText::new("Aperçu des îles").strong());
-                } else {
-                    ui.label(RichText::new(&self.image.name).strong());
-                    ui.weak(format!(
-                        "{} × {}  ·  {} départs",
-                        self.image.map.side(),
-                        self.image.map.side(),
-                        self.image.map.starts().len()
-                    ));
-                    if self.image.name != REFERENCE_NAME
-                        && ui.button("Carte de référence").clicked()
-                    {
-                        self.replace(MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned()));
-                    }
-                }
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.selectable_value(&mut self.projection, Projection::Square, "Carré");
-                ui.selectable_value(&mut self.projection, Projection::Oblique, "Oblique");
+                ui.strong(&self.image.name);
+                ui.weak(format!(
+                    "{} × {}  ·  {} départs",
+                    self.image.map.side(),
+                    self.image.map.side(),
+                    self.image.map.starts().len()
+                ));
                 ui.separator();
-                ui.selectable_value(&mut self.view, View::Map, "Carte");
-                ui.selectable_value(&mut self.view, View::Relief, "Relief");
-                if self.view != View::Islands || self.islands.stage.shows_starts() {
-                    ui.separator();
-                    ui.checkbox(&mut self.show_starts, "Départs");
+                if ui.button("Ouvrir…").clicked() {
+                    self.open_path = Some(String::new());
                 }
-                ui.selectable_value(&mut self.view, View::Islands, "Îles");
-                if self.view == View::Map {
-                    egui::ComboBox::from_id_salt("map layer")
-                        .selected_text(self.layer.label())
-                        .show_ui(ui, |ui| {
-                            for layer in [
-                                Layer::Global,
-                                Layer::Height,
-                                Layer::Resources,
-                                Layer::Departures,
-                            ] {
-                                ui.selectable_value(&mut self.layer, layer, layer.label());
-                            }
-                        });
-                    ui.toggle_value(&mut self.show_custom, "Custom");
-                    ui.separator();
-                    for (panel, label) in [
-                        (Panel::Generation, "Génération"),
-                        (Panel::Diagnostics, "Diagnostics"),
-                        (Panel::Statistics, "Statistiques"),
-                        (Panel::Charts, "Graphiques"),
-                    ] {
-                        if ui
-                            .selectable_label(!self.show_custom && self.panel == panel, label)
-                            .clicked()
-                        {
-                            self.show_custom = false;
-                            self.panel = panel;
-                        }
-                    }
-                    ui.weak("Déposer un fichier .EDM ou .MAP");
-                }
+                self.generation.actions(ui, &self.image);
             });
-            if self.view == View::Map && self.layer == Layer::Departures {
-                ui.horizontal_wrapped(|ui| self.departure_filter.controls(ui));
-                self.image
-                    .departures
-                    .request(ctx, &self.image.map, self.departure_filter);
-                ui.horizontal_wrapped(|ui| self.image.departures.legend(ui, self.departure_filter));
-            }
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
@@ -399,7 +462,242 @@ impl Viewer {
         });
     }
 
+    fn open_dialog(&mut self, ctx: &Context) {
+        let Some(path) = &mut self.open_path else {
+            return;
+        };
+        let mut open = true;
+        let mut selected = None;
+        let mut reference = false;
+        egui::Window::new("Ouvrir une carte")
+            .open(&mut open)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.label("Chemin d’un fichier EDM ou MAP");
+                let input = ui.add(egui::TextEdit::singleline(path).desired_width(390.0));
+                let enter =
+                    input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+                if (ui.button("Ouvrir").clicked() || enter) && !path.trim().is_empty() {
+                    selected = Some(std::path::PathBuf::from(path.trim().trim_matches('"')));
+                }
+                ui.weak("Tu peux aussi déposer un fichier dans la fenêtre.");
+                reference = ui.button("Carte de référence").clicked();
+            });
+        if let Some(path) = selected {
+            self.open_file(ctx, &path);
+            open = self.error.is_some();
+        } else if reference {
+            self.replace(MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned()));
+            open = false;
+        }
+        if !open {
+            self.open_path = None;
+        }
+    }
+
+    fn select_workspace(&mut self, workspace: Workspace) {
+        if self.workspace != workspace {
+            self.workspace = workspace;
+            self.view = View::Map;
+        }
+    }
+
+    fn side_panel(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            for (workspace, label) in [
+                (Workspace::Generation, "Génération"),
+                (Workspace::Analysis, "Analyse"),
+                (Workspace::Archetype, "Archétype"),
+            ] {
+                if ui
+                    .selectable_label(self.workspace == workspace, label)
+                    .clicked()
+                {
+                    self.select_workspace(workspace);
+                }
+            }
+        });
+        ui.separator();
+        match self.workspace {
+            Workspace::Generation => {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.show_custom, false, "Réglages");
+                    ui.selectable_value(&mut self.show_custom, true, "Custom");
+                });
+                if self.show_custom {
+                    self.custom.show(ui);
+                } else {
+                    self.generation.panel(ui, &self.image);
+                }
+            }
+            Workspace::Analysis => {
+                ui.horizontal_wrapped(|ui| {
+                    for (panel, label) in [
+                        (Panel::Statistics, "Statistiques"),
+                        (Panel::Charts, "Graphiques"),
+                        (Panel::Diagnostics, "Diagnostic"),
+                    ] {
+                        ui.selectable_value(&mut self.panel, panel, label);
+                    }
+                    if self.panel == Panel::Charts {
+                        let label = if self.analysis_wide {
+                            "Partage équilibré"
+                        } else {
+                            "Élargir"
+                        };
+                        if ui.button(label).clicked() {
+                            self.analysis_wide = !self.analysis_wide;
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                });
+                self.image.request_analysis(ui.ctx());
+                if self.panel == Panel::Diagnostics {
+                    self.placed_start_panel(ui);
+                    ui.separator();
+                }
+                self.mine_focus = analysis_view::show(
+                    ui,
+                    &self.image,
+                    self.panel,
+                    &mut self.chart,
+                    &mut self.mining,
+                );
+            }
+            Workspace::Archetype => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut self.view, View::Map, "Carte");
+                    ui.selectable_value(&mut self.view, View::Relief, "Relief");
+                    ui.selectable_value(&mut self.view, View::Islands, "Îles");
+                });
+                match self.view {
+                    View::Map => {
+                        ui.weak("Choisis un aperçu du relief ou des îles.");
+                    }
+                    View::Relief => self.relief.show(ui),
+                    View::Islands => self.islands.show(ui),
+                }
+            }
+        }
+    }
+
+    fn placed_start_panel(&mut self, ui: &mut egui::Ui) {
+        let starts: Vec<_> = self.image.players().map(|(slot, _, _)| slot).collect();
+        if starts.is_empty() {
+            return;
+        }
+        ui.heading("Départs posés");
+        ui.horizontal_wrapped(|ui| {
+            for slot in starts {
+                if ui
+                    .selectable_label(self.selected_start == Some(slot), format!("J{}", slot + 1))
+                    .clicked()
+                {
+                    self.selected_start = Some(slot);
+                }
+            }
+        });
+        let Some(slot) = self.selected_start else {
+            ui.weak("Sélectionne un joueur ici ou sur la carte.");
+            return;
+        };
+        self.image.request_start_checks(ui.ctx());
+        match &self.image.starts {
+            StartChecks::Ready(Err(error)) => {
+                ui.colored_label(ui.visuals().warn_fg_color, error);
+            }
+            StartChecks::Ready(Ok(report)) => {
+                if let Some(check) = report.iter().find(|row| row.slot == slot) {
+                    let (x, y) = check.position;
+                    let nation = match check.nation {
+                        Some(0) => "Romains",
+                        Some(1) => "Égyptiens",
+                        Some(2) => "Chinois",
+                        Some(3) => "Amazones",
+                        Some(255) => "Civilisation au choix",
+                        _ => "Civilisation inconnue",
+                    };
+                    ui.strong(format!("J{} · case {x}, {y} · {nation}", slot + 1));
+                    let status = |ok| match ok {
+                        Some(true) => "Admis",
+                        Some(false) => "Refusé",
+                        None => "Indisponible",
+                    };
+                    egui::Grid::new("placed start report").show(ui, |ui| {
+                        for (label, value) in [
+                            ("Éditeur · position locale", status(check.editor_local)),
+                            ("Jeu · position exacte", status(check.game_exact)),
+                            (
+                                "Espacement éditeur",
+                                if check.editor_spacing {
+                                    "50 cases minimum respectées"
+                                } else {
+                                    "Un autre départ est à moins de 50 cases"
+                                },
+                            ),
+                            ("Résultat éditeur", status(check.editor())),
+                        ] {
+                            ui.label(label);
+                            ui.label(value);
+                            ui.end_row();
+                        }
+                    });
+                    if check.editor() == Some(true) && check.game_exact == Some(false) {
+                        ui.weak("Le jeu peut chercher une position voisine.");
+                    }
+                }
+            }
+            _ => {
+                ui.spinner();
+            }
+        }
+    }
+
     fn canvas(&mut self, ui: &mut egui::Ui) {
+        if self.view == View::Map {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Calque");
+                egui::ComboBox::from_id_salt("map layer")
+                    .selected_text(self.layer.label())
+                    .show_ui(ui, |ui| {
+                        for layer in [
+                            Layer::Global,
+                            Layer::Height,
+                            Layer::Resources,
+                            Layer::Departures,
+                        ] {
+                            ui.selectable_value(&mut self.layer, layer, layer.label());
+                        }
+                    });
+                ui.selectable_value(&mut self.projection, Projection::Square, "Carré");
+                ui.selectable_value(&mut self.projection, Projection::Oblique, "Oblique");
+                ui.checkbox(&mut self.show_starts, "Départs");
+            });
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::hover());
+            ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+                ui.set_clip_rect(ui.clip_rect().intersect(rect));
+                if self.layer == Layer::Departures {
+                    ui.horizontal_wrapped(|ui| self.departure_filter.controls(ui));
+                    self.image
+                        .departures
+                        .request(ui.ctx(), &self.image.map, self.departure_filter);
+                    self.image.request_start_checks(ui.ctx());
+                    ui.horizontal_wrapped(|ui| {
+                        self.image.departures.legend(ui, self.departure_filter)
+                    });
+                } else if let Some(scope) = self.mine_focus {
+                    ui.label(scope.label());
+                }
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.projection, Projection::Square, "Carré");
+                ui.selectable_value(&mut self.projection, Projection::Oblique, "Oblique");
+                ui.checkbox(&mut self.show_starts, "Départs");
+            });
+        }
+
         let (side, texture, camera) = if self.view == View::Islands {
             let Some(preview) = &self.islands.preview else {
                 ui.centered_and_justified(|ui| {
@@ -427,8 +725,15 @@ impl Viewer {
         } else {
             (
                 self.image.map.side(),
-                self.image
-                    .texture(self.layer, self.departure_filter, ui.ctx()),
+                match self.mine_focus {
+                    Some(scope) => self
+                        .image
+                        .highlight
+                        .texture(ui.ctx(), &self.image.map, scope),
+                    None => self
+                        .image
+                        .texture(self.layer, self.departure_filter, ui.ctx()),
+                },
                 &mut self.camera,
             )
         };
@@ -453,7 +758,7 @@ impl Viewer {
             ui.available_width(),
             (ui.available_height() - 34.0).max(1.0),
         );
-        let (response, painter) = ui.allocate_painter(canvas_size, Sense::drag());
+        let (response, painter) = ui.allocate_painter(canvas_size, Sense::click_and_drag());
         let rect = response.rect;
         let projection = self.projection;
         let camera = camera.get_or_insert_with(|| Camera::fit(rect, side, projection));
@@ -482,26 +787,80 @@ impl Viewer {
         draw_raster(&painter, rect, camera, projection, side, texture);
         if self.show_starts {
             if self.view == View::Map {
-                if let Some(data) = &self.image.generated {
-                    let starts = data
-                        .slots
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(i, slot)| slot.position.map(|point| (i, point)));
-                    draw_starts(&painter, rect, camera, projection, side, starts);
+                let starts = self
+                    .image
+                    .players()
+                    .map(|(slot, position, _)| (slot, position));
+                let badges = if self.layer == Layer::Departures || self.selected_start.is_some() {
+                    self.image.start_report()
                 } else {
-                    let starts = self.image.map.starts().iter().copied().enumerate();
-                    draw_starts(&painter, rect, camera, projection, side, starts);
+                    &[]
+                };
+                draw_starts(&painter, rect, camera, projection, side, starts, badges);
+                if let Some((_, (x, y), _)) = self
+                    .image
+                    .players()
+                    .find(|(slot, _, _)| Some(*slot) == self.selected_start)
+                {
+                    if (x as usize) < side && (y as usize) < side {
+                        let point =
+                            camera.screen(pos2(x as f32 + 0.5, y as f32 + 0.5), rect, projection);
+                        painter.circle_stroke(point, 12.0, Stroke::new(1.5, Color32::WHITE));
+                    }
+                }
+                if let Some(pointer) = response
+                    .interact_pointer_pos()
+                    .filter(|_| response.clicked())
+                {
+                    let hit = self
+                        .image
+                        .players()
+                        .filter_map(|(slot, (x, y), _)| {
+                            if x as usize >= side || y as usize >= side {
+                                return None;
+                            }
+                            let point = camera.screen(
+                                pos2(x as f32 + 0.5, y as f32 + 0.5),
+                                rect,
+                                projection,
+                            );
+                            let distance = pointer.distance_sq(point);
+                            (distance <= 12.0 * 12.0).then_some((slot, distance))
+                        })
+                        .min_by(|a, b| a.1.total_cmp(&b.1));
+                    if let Some((slot, _)) = hit {
+                        self.workspace = Workspace::Analysis;
+                        self.panel = Panel::Diagnostics;
+                        self.selected_start = Some(slot);
+                        self.mine_focus = None;
+                        ui.ctx().request_repaint();
+                    }
                 }
             } else if self.view == View::Islands && self.islands.stage.shows_starts() {
                 if let Some(preview) = &self.islands.preview {
-                    draw_starts(&painter, rect, camera, projection, side, preview.starts());
+                    draw_starts(
+                        &painter,
+                        rect,
+                        camera,
+                        projection,
+                        side,
+                        preview.starts(),
+                        &[],
+                    );
                 }
             } else if self.view == View::Relief
                 && self.relief.stage == relief_view::ReliefStage::Content
             {
                 if let Some(preview) = &self.relief.preview {
-                    draw_starts(&painter, rect, camera, projection, side, preview.starts());
+                    draw_starts(
+                        &painter,
+                        rect,
+                        camera,
+                        projection,
+                        side,
+                        preview.starts(),
+                        &[],
+                    );
                 }
             }
         }
@@ -586,41 +945,22 @@ impl eframe::App for Viewer {
         if self.islands.poll(ctx) {
             self.island_camera = None;
         }
+        self.mining.poll(ctx);
         self.toolbar(ctx);
-        if self.view == View::Islands {
-            egui::SidePanel::right("island panel")
-                .resizable(true)
-                .default_width(345.0)
-                .width_range(302.0..=470.0)
-                .show(ctx, |ui| self.islands.show(ui));
-        } else if self.view == View::Relief {
-            egui::SidePanel::right("relief panel")
-                .resizable(true)
-                .default_width(345.0)
-                .width_range(302.0..=470.0)
-                .show(ctx, |ui| self.relief.show(ui));
-        } else if self.show_custom {
-            egui::SidePanel::right("custom panel")
-                .resizable(true)
-                .default_width(345.0)
-                .width_range(302.0..=470.0)
-                .show(ctx, |ui| self.custom.show(ui));
-        } else if self.panel != Panel::Generation {
-            self.image.request_analysis(ctx);
-            egui::SidePanel::right("analysis panel")
-                .resizable(true)
-                .default_width(430.0)
-                .width_range(302.0..=620.0)
-                .show(ctx, |ui| {
-                    analysis_view::show(ui, &self.image, self.panel, &mut self.chart)
-                });
+        self.mine_focus = None;
+        let screen = ctx.screen_rect().width();
+        let wide = self.workspace == Workspace::Analysis
+            && self.panel == Panel::Charts
+            && self.analysis_wide;
+        let mut panel = egui::SidePanel::right("workspace panel")
+            .width_range(302.0..=(screen * 0.57).max(340.0));
+        if self.workspace == Workspace::Analysis && self.panel == Panel::Charts {
+            panel = panel.exact_width(screen * if wide { 0.52 } else { 0.38 });
         } else {
-            egui::SidePanel::right("generation panel")
-                .resizable(true)
-                .default_width(345.0)
-                .width_range(302.0..=500.0)
-                .show(ctx, |ui| self.generation.panel(ui, &self.image));
+            panel = panel.resizable(true).default_width(430.0);
         }
+        panel.show(ctx, |ui| self.side_panel(ui));
+        self.open_dialog(ctx);
         self.generation.export_dialog(ctx, &self.image);
         egui::CentralPanel::default().show(ctx, |ui| self.canvas(ui));
     }

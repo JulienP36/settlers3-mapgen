@@ -70,3 +70,44 @@ fn editor_and_game_admission_match_r4_per_cell() {
         assert_eq!(map.area(), original);
     }
 }
+
+#[test]
+fn actual_departures_match_r4_independent_of_candidate_filter() {
+    use mapgen_edm::relief::placed_start_checks;
+
+    let cases: [(&[u8], &[u8], &[usize], &[usize]); 2] = [
+        (
+            EDM,
+            &[255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 255, 255],
+            &[],
+            &[0, 9, 10],
+        ),
+        (GAME_MAP, &[0; 4], &[0], &[]),
+    ];
+    for (bytes, nations, editor_refused, game_refused) in cases {
+        let map = Map::from_bytes(bytes).unwrap();
+        assert_eq!(
+            map.start_nations(),
+            nations.iter().copied().map(Some).collect::<Vec<_>>()
+        );
+        let starts: Vec<_> = map
+            .starts()
+            .iter()
+            .copied()
+            .zip(map.start_nations().iter().copied())
+            .enumerate()
+            .map(|(slot, (point, nation))| (slot, point, nation))
+            .collect();
+        let checks = placed_start_checks(&map, &starts).unwrap();
+        assert_eq!(checks.len(), nations.len());
+        for check in checks {
+            assert!(check.editor_spacing);
+            assert_eq!(check.editor(), Some(!editor_refused.contains(&check.slot)));
+            assert_eq!(check.game_exact, Some(!game_refused.contains(&check.slot)));
+        }
+        let p = starts[0].1;
+        let close = placed_start_checks(&map, &[(0, p, Some(0)), (3, p, Some(0))]).unwrap();
+        assert!(close.iter().all(|c| !c.editor_spacing));
+        assert_eq!(close[1].slot, 3);
+    }
+}

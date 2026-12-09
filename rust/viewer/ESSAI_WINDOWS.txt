@@ -46,3 +46,12 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
     12 129 jaunes. Avec les objets, 45 889 verts et 88 220 jaunes. Survole
     les couleurs pour lire le résultat précis ; change de civilisation
     puis reviens au filtre initial.
+11. Depuis Analyse, clique sur Générer, puis Exporter… sans quitter le panneau.
+    Le dialogue doit nommer la carte affichée. Charge ensuite un EDM/MAP via
+    Ouvrir… en collant son chemin ou en le déposant dans la fenêtre.
+12. Clique sur un départ à l’écran. Diagnostic indique son contrôle local,
+    la position exacte en jeu et l’espacement. Change ensuite le filtre des
+    candidats dans Départs valides et vérifie que le diagnostic du joueur reste.
+13. Dans Analyse > Graphiques > Stock minier, survole un segment. Les cases du
+    minerai apparaissent, puis le calque précédent revient au même cadrage.
+    Essaie Élargir, puis exporte la figure PNG dans le dossier output.

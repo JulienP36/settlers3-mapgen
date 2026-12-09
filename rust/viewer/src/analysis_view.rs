@@ -4,11 +4,13 @@ use mapgen_edm::analysis::{
     FAMILIES, MINERALS, OBJECT_FAMILIES,
 };
 
-use crate::{Analysis, MapImage};
+use crate::{
+    mining_view::{MineralScope, MiningView},
+    Analysis, MapImage,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
-    Generation,
     Diagnostics,
     Statistics,
     Charts,
@@ -133,7 +135,13 @@ pub fn inspect(ui: &mut egui::Ui, x: usize, y: usize, map: &mapgen_edm::Map, cel
     });
 }
 
-pub fn show(ui: &mut egui::Ui, image: &MapImage, panel: Panel, selected_chart: &mut usize) {
+pub fn show(
+    ui: &mut egui::Ui,
+    image: &MapImage,
+    panel: Panel,
+    selected_chart: &mut usize,
+    mining: &mut MiningView,
+) -> Option<MineralScope> {
     let stats = match &image.stats {
         Analysis::Ready(stats) => stats,
         Analysis::Failed => {
@@ -141,24 +149,27 @@ pub fn show(ui: &mut egui::Ui, image: &MapImage, panel: Panel, selected_chart: &
                 ui.visuals().error_fg_color,
                 "Le calcul de l’analyse a échoué.",
             );
-            return;
+            return None;
         }
         Analysis::Idle | Analysis::Pending(_) => {
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label("Analyse de la carte…");
             });
-            return;
+            return None;
         }
     };
     egui::ScrollArea::vertical()
         .id_salt("map analysis scroll")
-        .show(ui, |ui| match panel {
-            Panel::Diagnostics => diagnostics(ui, image, stats),
-            Panel::Statistics => statistics(ui, image, stats),
-            Panel::Charts => charts(ui, stats, selected_chart),
-            Panel::Generation => unreachable!(),
-        });
+        .show(ui, |ui| {
+            match panel {
+                Panel::Diagnostics => diagnostics(ui, image, stats),
+                Panel::Statistics => statistics(ui, image, stats),
+                Panel::Charts => return charts(ui, stats, selected_chart, mining, &image.name),
+            }
+            None
+        })
+        .inner
 }
 
 fn diagnostics(ui: &mut egui::Ui, image: &MapImage, stats: &MapStats) {
@@ -296,7 +307,13 @@ fn number(label: impl Into<String>, value: usize, color: Color32) -> Bar {
     simple(label, value as f64, color)
 }
 
-fn charts(ui: &mut egui::Ui, s: &MapStats, selected: &mut usize) {
+fn charts(
+    ui: &mut egui::Ui,
+    s: &MapStats,
+    selected: &mut usize,
+    mining: &mut MiningView,
+    name: &str,
+) -> Option<MineralScope> {
     ui.heading("Graphiques");
     egui::ComboBox::from_id_salt("analysis chart choice")
         .selected_text(CHARTS[*selected])
@@ -305,6 +322,9 @@ fn charts(ui: &mut egui::Ui, s: &MapStats, selected: &mut usize) {
                 ui.selectable_value(selected, i, *title);
             }
         });
+    if *selected == 1 {
+        return mining.show(ui, s, name);
+    }
     let basic = COLORS[0];
     let mut group = Vec::new();
     let unit = match *selected {
@@ -358,18 +378,6 @@ fn charts(ui: &mut egui::Ui, s: &MapStats, selected: &mut usize) {
                 group.push(bar);
             }
             "cases"
-        }
-        1 => {
-            for (i, m) in s.minerals.iter().enumerate() {
-                group.push((
-                    MINERALS[i].to_owned(),
-                    vec![
-                        (m.open_stock as f64, COLORS[i], "À ciel ouvert"),
-                        (m.snow_stock as f64, Color32::LIGHT_GRAY, "Sous neige"),
-                    ],
-                ));
-            }
-            "unités"
         }
         2 => {
             for id in 115..=127 {
@@ -497,7 +505,7 @@ fn charts(ui: &mut egui::Ui, s: &MapStats, selected: &mut usize) {
     };
     if group.is_empty() {
         ui.weak("Aucune donnée pour cette carte.");
-        return;
+        return None;
     }
     ui.weak(unit);
     let scale = group
@@ -550,4 +558,5 @@ fn charts(ui: &mut egui::Ui, s: &MapStats, selected: &mut usize) {
         }
         ui.add_space(4.0);
     }
+    None
 }

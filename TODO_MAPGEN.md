@@ -215,8 +215,10 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
 - [ ] Lot 3 — premier ensemble disponible pour essai. Inspection par case,
   vues globale/altitudes/ressources, diagnostics, statistiques et 16
   graphiques. Départs valides disponibles en terrain seul ou avec objets,
-  par civilisation. Restent les autres calques spécialisés, les badges
-  des départs posés et les interactions carte–graphiques.
+  par civilisation. Maquette de l’agencement validée et intégrée avec
+  Génération, Analyse et Archétype, actions globales, contrôles des
+  départs posés et stock minier lié à la carte. Restent les autres
+  calques spécialisés et l’extension du lien carte aux autres figures.
 - [ ] Lot 4 — générateur Custom et bonus optionnels.
 - [ ] Lot 5 — historique, comparaison A/B, configurations et lots.
 - [ ] Lot 6 — archétypes personnalisés, formules et masques.
@@ -225,6 +227,18 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   R4 fixe la parité fonctionnelle. Companion et le wiki complètent les
   références de rendu, d’interaction et de règles du jeu.
   Voir `references/SETTLERS3_RUST_PORT.md`.
+- [ ] **Faible priorité, idéalement lors de la qualification du lot 8** — étudier
+  un export de captures de diagnostic inspiré de Companion. Un ZIP local
+  regrouperait la fenêtre telle qu’affichée, des PNG des panneaux et vues clés
+  (Génération, calque actif, Départs valides, Graphiques, Diagnostic), et un
+  rapport avec version, taille de fenêtre, échelle d’affichage, thème, carte et
+  graine/réglages quand disponibles. Première passe limitée à MapGen et au
+  contexte nécessaire à la reproduction. Étendre ensuite aux panneaux complets
+  et variantes hors écran si le besoin se confirme, en préservant la page, les
+  replis et le cadrage de l’utilisateur. Utile aussi pour les revues de maquettes
+  et les écarts visuels Windows. Montrer une maquette du bouton et du contenu
+  du ZIP avant implémentation.
+  [Référence Companion](https://github.com/JulienP36/settlers3-companion/blob/86ac3de3d7ef6c8f143d556a04101c9d267a6f9d/src/capture.rs).
 
 ## v2.1 — travaux de la référence Python
 

@@ -140,6 +140,10 @@ impl MapRequest {
             side: self.side,
             area: interleaved,
             starts: starts.into_iter().flatten().collect(),
+            start_nations: slots
+                .iter()
+                .filter_map(|slot| slot.position.map(|_| Some(slot.nation)))
+                .collect(),
         };
         // The R4 named Continental route uses the explicit geography profile.
         // Classic departure selection still writes its own goods level.

@@ -163,16 +163,7 @@ impl DepartureMask {
         context: DepartureContext,
     ) -> Result<Self, ExportError> {
         let side = map.side();
-        if !(64..=768).contains(&side) {
-            return Err(ExportError::InvalidMap);
-        }
-        let mut prepared = map.area().to_vec();
-        for cell in prepared.chunks_exact_mut(6) {
-            cell[3] = 255;
-        }
-        prepare_editor(&mut prepared, side)?;
-        let mut area =
-            StartArea::from_interleaved(side, &prepared).map_err(|_| ExportError::InvalidMap)?;
+        let mut area = prepared_area(map)?;
         let (mut occupied, known) = occupancy(&area);
         if context == DepartureContext::Terrain {
             for ((flags, &object), (&ground, &covered)) in area
@@ -220,6 +211,90 @@ impl DepartureMask {
             editor_available,
         })
     }
+}
+
+pub struct PlacedStartCheck {
+    pub slot: usize,
+    pub nation: Option<u8>,
+    pub position: (u32, u32),
+    pub editor_local: Option<bool>,
+    pub editor_spacing: bool,
+    pub game_exact: Option<bool>,
+}
+
+impl PlacedStartCheck {
+    pub fn editor(&self) -> Option<bool> {
+        self.editor_local.map(|local| local && self.editor_spacing)
+    }
+}
+
+fn prepared_area(map: &Map) -> Result<StartArea, ExportError> {
+    let side = map.side();
+    if !(64..=768).contains(&side) {
+        return Err(ExportError::InvalidMap);
+    }
+    let mut prepared = map.area().to_vec();
+    for cell in prepared.chunks_exact_mut(6) {
+        cell[3] = 255;
+    }
+    prepare_editor(&mut prepared, side)?;
+    StartArea::from_interleaved(side, &prepared).map_err(|_| ExportError::InvalidMap)
+}
+
+/// Checks actual slots on the same prepared terrain used by the editor export.
+pub fn placed_start_checks(
+    map: &Map,
+    starts: &[(usize, (u32, u32), Option<u8>)],
+) -> Result<Vec<PlacedStartCheck>, ExportError> {
+    if starts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let area = prepared_area(map)?;
+    let (occupied, editor_known) = occupancy(&area);
+    let footprints: [_; 4] = std::array::from_fn(Footprint::new);
+    let nations_known = starts
+        .iter()
+        .all(|(_, _, n)| matches!(n, Some(0..=3 | 255)));
+    let interior = 15..map.side() as i32 - 15;
+    Ok(starts
+        .iter()
+        .map(|&(slot, position, nation)| {
+            let (x, y) = (position.0 as i32, position.1 as i32);
+            let in_bounds = position.0 < map.side() as u32 && position.1 < map.side() as u32;
+            let editor_local = (editor_known && in_bounds)
+                .then(|| editor_local(&area, &occupied, x, y, nation == Some(1)));
+            let editor_spacing = starts.iter().all(|&(other, (px, py), _)| {
+                if other == slot {
+                    return true;
+                }
+                let dx = position.0.abs_diff(px);
+                let dy = position.1.abs_diff(py);
+                dx >= 50 || dy >= 50 || dx * dx + dy * dy >= 2500
+            });
+            let game_exact = nations_known.then(|| {
+                in_bounds && interior.contains(&x) && interior.contains(&y) && {
+                    let centre = y as usize * map.side() + x as usize;
+                    match nation {
+                        Some(n @ 0..=3) => {
+                            footprints[usize::from(n)].fits(&area, centre, usize::from(n))
+                        }
+                        _ => footprints
+                            .iter()
+                            .enumerate()
+                            .all(|(i, f)| f.fits(&area, centre, i)),
+                    }
+                }
+            });
+            PlacedStartCheck {
+                slot,
+                nation,
+                position,
+                editor_local,
+                editor_spacing,
+                game_exact,
+            }
+        })
+        .collect())
 }
 
 fn occupancy(area: &StartArea) -> (Vec<bool>, bool) {
