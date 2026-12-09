@@ -113,6 +113,8 @@ Aucune nouvelle attestation exhaustive de jeu/éditeur n’est inventée.
   concordent pour les labels après lacs. Les hauteurs finales présentent
   un écart d’une unité sur une case de l’un des douze témoins.
   L’onglet Îles permet de basculer entre les contours et le relief avec les lacs.
+- Build d’essai `89caee4500098eb05bc3420cdaaa1ae0afae96d9`, CI Windows
+  48240757393 réussie. ZIP Windows x64 téléchargé et contrôlé.
 - Prochaine tâche moteur. Appliquer les seuils locaux dans la classification,
   porter l’hydrologie et raccorder le sélecteur à la génération insulaire.
   Voir l’étape 15 dans `SETTLERS3_RUST_PORT.md`.

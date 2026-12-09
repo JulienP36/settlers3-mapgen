@@ -316,6 +316,12 @@ comme historique de la R4.
 
 ## Étape 15 — relief et lacs intérieurs
 
+- Version d’essai `89caee4500098eb05bc3420cdaaa1ae0afae96d9` sur `rust-port`.
+  [CI Windows réussie](https://github.com/JulienP36/settlers3-mapgen/actions/runs/48240757393).
+  Artefact 16253454868 contrôlé après téléchargement (empreinte GitHub,
+  exécutable PE x64 et fiche d’essai).
+- Essai de l’interface sous Linux avec 768, graine 42, deux joueurs. Deux
+  lacs de 1 250 cases apparaissent et le basculement des vues fonctionne.
 - Les îles individuelles utilisent le bruit par points milieux et les îles
   d’équipe le simplex local. Les grandes équipes combinent le champ continu
   et les crêtes déformées. Le relief garde la distance au rivage extérieur
