@@ -78,3 +78,13 @@ Fenêtre principale A
 - Session, génération de lots et configurations sont des accès réservés
   aux étapes suivantes. Les libellés de certains panneaux de détail
   restent provisoirement en français.
+
+Réexport de carte ouverte
+- Générer des îles par équipe avec deux alliances et exporter un EDM.
+  Ouvrir l’EDM, vérifier les départs dans Diagnostic puis exporter un MAP.
+- Ouvrir l’EDM dans l’éditeur et le MAP dans Settlers III. Vérifier les
+  positions, civilisations et alliances, puis démarrer une partie.
+- Réexporter un fichier au même format avec « Tous les joueurs » :
+  le nouveau fichier doit être identique octet pour octet.
+- Pour un EDM sans départ, le bouton MAP est grisé. Le fichier d’origine
+  reste intact. Les sorties existantes ne sont pas écrasées.

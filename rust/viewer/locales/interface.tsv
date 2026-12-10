@@ -122,3 +122,8 @@ Romains	Romans	Römer	Romanos
 Égyptiens	Egyptians	Ägypter	Egipcios
 Asiatiques	Asians	Asiaten	Asiáticos
 Amazones	Amazons	Amazonen	Amazonas
+Taille non prise en charge pour l’export EDM/MAP.	This size is unsupported for EDM/MAP export.	Diese Größe wird beim EDM-/MAP-Export nicht unterstützt.	Este tamaño no es compatible con la exportación EDM/MAP.
+Le MAP nécessite des départs pour tous les joueurs.	MAP requires starts for all players.	MAP erfordert Startpositionen für alle Spieler.	MAP requiere posiciones iniciales para todos los jugadores.
+Copie à l’identique du fichier ouvert.	Exact copy of the opened file.	Unveränderte Kopie der geöffneten Datei.	Copia exacta del archivo abierto.
+Conversion avec le modèle du format cible. Les blocs spécifiques au format source restent dans l’original.	Conversion uses the destination format template. Format-specific source blocks stay in the original file.	Die Konvertierung verwendet die Vorlage des Zielformats. Formatspezifische Blöcke bleiben in der Originaldatei.	La conversión usa la plantilla del formato de destino. Los bloques específicos del formato original se conservan en el archivo de origen.
+L’EDM vide reprend le terrain et les ressources de la grille.	The empty EDM retains the terrain and grid resources.	Die leere EDM-Datei behält Gelände und Ressourcen des Rasters.	El EDM vacío conserva el terreno y los recursos de la cuadrícula.

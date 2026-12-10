@@ -34,7 +34,7 @@ use heatmap::HeatmapView;
 use island_view::IslandView;
 use mapgen_edm::{
     analysis::MapStats,
-    export::{ExportGoods, ExportSlot},
+    export::{ExportFormat, ExportGoods, ExportSlot},
     relief::{placed_start_checks, IslandCheck, PlacedStartCheck, PlayableMap},
 };
 use mining_view::{ChartView, HighlightCache, MapHighlight, MapScope};
@@ -94,6 +94,7 @@ struct MapImage {
     map: Arc<Map>,
     texture: TextureHandle,
     generated: Option<GeneratedData>,
+    imported: Option<(ExportFormat, Arc<[u8]>)>,
     stats: Analysis,
     height: OnceCell<TextureHandle>,
     resources: OnceCell<TextureHandle>,
@@ -107,9 +108,16 @@ struct MapImage {
 }
 
 impl MapImage {
-    fn load(ctx: &Context, bytes: &[u8], name: String) -> Result<Self, String> {
-        let map = Map::from_bytes(bytes).map_err(|error| error.to_string())?;
-        Self::new(ctx, map, name, None)
+    fn load(
+        ctx: &Context,
+        bytes: Arc<[u8]>,
+        name: String,
+        format: ExportFormat,
+    ) -> Result<Self, String> {
+        let map = Map::from_bytes(&bytes).map_err(|error| error.to_string())?;
+        let mut image = Self::new(ctx, map, name, None)?;
+        image.imported = Some((format, bytes));
+        Ok(image)
     }
 
     fn generated(ctx: &Context, name: String, result: PlayableMap) -> Result<Self, String> {
@@ -142,6 +150,7 @@ impl MapImage {
             map: Arc::new(map),
             texture,
             generated,
+            imported: None,
             stats: Analysis::Idle,
             height: OnceCell::new(),
             resources: OnceCell::new(),
@@ -428,7 +437,12 @@ struct Viewer {
 impl Viewer {
     fn reference(ctx: &Context) -> Result<Self, String> {
         Ok(Self {
-            image: MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned())?,
+            image: MapImage::load(
+                ctx,
+                Arc::from(REFERENCE),
+                REFERENCE_NAME.to_owned(),
+                ExportFormat::Edm,
+            )?,
             custom: Custom::default(),
             generation: Generation::default(),
             camera: None,
@@ -491,14 +505,14 @@ impl Viewer {
             .file_name()
             .unwrap_or(path.as_os_str())
             .to_string_lossy();
-        let supported = path
+        let format = path
             .extension()
             .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("edm") || ext.eq_ignore_ascii_case("map"));
-        let result = if supported {
+            .and_then(ExportFormat::from_extension);
+        let result = if let Some(format) = format {
             fs::read(path)
                 .map_err(|error| error.to_string())
-                .and_then(|bytes| MapImage::load(ctx, &bytes, name.to_string()))
+                .and_then(|bytes| MapImage::load(ctx, bytes.into(), name.to_string(), format))
         } else {
             Err("Le fichier doit être une carte .EDM ou .MAP".to_owned())
         };
@@ -574,7 +588,12 @@ impl Viewer {
             self.open_file(ctx, &path);
             open = self.error.is_some();
         } else if reference {
-            self.replace(MapImage::load(ctx, REFERENCE, REFERENCE_NAME.to_owned()));
+            self.replace(MapImage::load(
+                ctx,
+                Arc::from(REFERENCE),
+                REFERENCE_NAME.to_owned(),
+                ExportFormat::Edm,
+            ));
             open = false;
         }
         if !open {

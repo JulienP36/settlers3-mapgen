@@ -3,7 +3,10 @@ use std::{
     hash::BuildHasher,
     io::Write,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::{
+        mpsc::{self, Receiver, TryRecvError},
+        Arc,
+    },
     thread,
 };
 
@@ -359,38 +362,47 @@ impl Generation {
     }
 
     pub fn export_button(&mut self, ui: &mut egui::Ui, image: &MapImage, sprites: &Sprites) {
+        let available = export::supports_size(image.map.side());
         let export = ui.add_enabled(
-            image.generated.is_some() && self.saving.is_none(),
+            available && self.saving.is_none(),
             egui::Button::image_and_text(icon(&sprites.export), tr(ui, "Exporter…")),
         );
-        if image.generated.is_none() {
+        if !available {
             export.clone().on_disabled_hover_text(tr(
                 ui,
-                "L’export EDM/MAP est disponible pour une carte générée.",
+                "Taille non prise en charge pour l’export EDM/MAP.",
             ));
         }
         if export.clicked() {
-            if let Some(data) = &image.generated {
-                let complete = data.slots.iter().all(|slot| slot.position.is_some());
-                let format = if complete { "map" } else { "edm" };
-                let folder = std::env::current_exe()
-                    .ok()
-                    .and_then(|path| path.parent().map(Path::to_owned))
-                    .unwrap_or_default()
-                    .join("output");
-                self.export_path = Some(
-                    folder
-                        .join(format!("{}.{format}", image.name))
-                        .to_string_lossy()
-                        .into_owned(),
-                );
-                self.export_players = if complete {
-                    ExportPlayers::All
+            let folder = std::env::current_exe()
+                .ok()
+                .and_then(|path| path.parent().map(Path::to_owned))
+                .unwrap_or_default()
+                .join("output");
+            let (basename, format, players) = if let Some((original, _)) = &image.imported {
+                let name = Path::new(&image.name)
+                    .file_stem()
+                    .and_then(|stem| stem.to_str())
+                    .unwrap_or("carte");
+                let format = if image.map.starts().is_empty() {
+                    ExportFormat::Edm
                 } else {
-                    ExportPlayers::Placed
+                    *original
                 };
-                self.export_error = None;
-            }
+                (format!("{name}-export"), format, ExportPlayers::All)
+            } else if can_export_map(image) {
+                (image.name.clone(), ExportFormat::Map, ExportPlayers::All)
+            } else {
+                (image.name.clone(), ExportFormat::Edm, ExportPlayers::Placed)
+            };
+            self.export_path = Some(
+                folder
+                    .join(format!("{basename}.{}", format.extension()))
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            self.export_players = players;
+            self.export_error = None;
         }
     }
 
@@ -446,11 +458,12 @@ impl Generation {
                 Err(TryRecvError::Empty) => {}
             }
         }
-        let (Some(path), Some(data)) = (&mut self.export_path, &image.generated) else {
+        let Some(path) = &mut self.export_path else {
             return;
         };
         let mut visible = true;
         let mut save = false;
+        let allow_map = can_export_map(image);
         egui::Window::new(Language::current(ctx).text("Exporter la carte"))
             .id(egui::Id::new("map export"))
             .open(&mut visible)
@@ -459,19 +472,14 @@ impl Generation {
                 ui.strong(&image.name);
                 ui.add_enabled_ui(self.saving.is_none(), |ui| {
                     ui.horizontal(|ui| {
-                        let is_map = Path::new(path)
-                            .extension()
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("map"));
-                        for (label, ext, selected) in [
-                            ("EDM · éditeur", "edm", !is_map),
-                            ("MAP · jeu", "map", is_map),
-                        ] {
-                            if ui.selectable_label(selected, tr(ui, label)).clicked() {
-                                *path = Path::new(path)
-                                    .with_extension(ext)
-                                    .to_string_lossy()
-                                    .into_owned();
-                                if ext == "map" {
+                        let selected = path_format(Path::new(path));
+                        for (label, format) in [("EDM · éditeur", ExportFormat::Edm), ("MAP · jeu", ExportFormat::Map)] {
+                            let btn = egui::Button::new(tr(ui, label)).selected(selected == Some(format));
+                            if ui.add_enabled(format == ExportFormat::Edm || allow_map, btn)
+                                .on_disabled_hover_text(tr(ui, "Le MAP nécessite des départs pour tous les joueurs.")).clicked()
+                            {
+                                *path = Path::new(path).with_extension(format.extension()).to_string_lossy().into_owned();
+                                if format == ExportFormat::Map {
                                     self.export_players = ExportPlayers::All;
                                 }
                             }
@@ -479,30 +487,34 @@ impl Generation {
                     });
                     ui.label(tr(ui, "Destination"));
                     ui.add(egui::TextEdit::singleline(path).desired_width(460.0));
-                    if !Path::new(path)
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("map"))
-                    {
-                        ui.radio_value(
-                            &mut self.export_players,
-                            ExportPlayers::All,
-                            tr(ui, "Tous les joueurs"),
-                        );
-                        ui.radio_value(
-                            &mut self.export_players,
-                            ExportPlayers::Placed,
-                            tr(ui, "EDM de test · départs disponibles"),
-                        );
-                        ui.radio_value(
-                            &mut self.export_players,
-                            ExportPlayers::Empty,
-                            tr(ui, "EDM vide · aucun joueur"),
-                        );
+                    let format = path_format(Path::new(path));
+                    if format == Some(ExportFormat::Edm) {
+                        ui.add_enabled_ui(image.generated.as_ref().is_none_or(|data| data.slots.iter().all(|slot| slot.position.is_some())), |ui| {
+                            ui.radio_value(&mut self.export_players, ExportPlayers::All, tr(ui, "Tous les joueurs"));
+                        });
+                        if image.generated.is_some() {
+                            ui.radio_value(&mut self.export_players, ExportPlayers::Placed, tr(ui, "EDM de test · départs disponibles"));
+                        }
+                        ui.radio_value(&mut self.export_players, ExportPlayers::Empty, tr(ui, "EDM vide · aucun joueur"));
+                    }
+                    if let (Some((original, _)), Some(format)) = (&image.imported, format) {
+                        if self.export_players == ExportPlayers::Empty && format == ExportFormat::Edm {
+                            ui.weak(tr(ui, "L’EDM vide reprend le terrain et les ressources de la grille."));
+                        } else if *original == format {
+                            ui.weak(tr(ui, "Copie à l’identique du fichier ouvert."));
+                        } else {
+                            ui.weak(tr(ui, "Conversion avec le modèle du format cible. Les blocs spécifiques au format source restent dans l’original."));
+                        }
                     }
                     if let Some(error) = &self.export_error {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }
-                    save = ui.button(tr(ui, "Enregistrer")).clicked();
+                    let can_save = match format {
+                        Some(ExportFormat::Map) => allow_map,
+                        Some(ExportFormat::Edm) => true,
+                        None => false,
+                    };
+                    save = ui.add_enabled(can_save, egui::Button::new(tr(ui, "Enregistrer"))).clicked();
                 });
                 if self.saving.is_some() {
                     ui.spinner();
@@ -510,15 +522,22 @@ impl Generation {
             });
         if save {
             let path = PathBuf::from(path.trim());
-            let map = image.map.clone();
-            let slots = data.slots.clone();
-            let goods = data.goods;
-            let players = self.export_players;
+            let Some(format) = path_format(&path) else {
+                return;
+            };
+            let players = if format == ExportFormat::Map {
+                ExportPlayers::All
+            } else {
+                self.export_players
+            };
+            let Some(source) = ExportSource::from_image(image) else {
+                return;
+            };
             let (sender, receiver) = mpsc::channel();
             let ctx = ctx.clone();
             self.export_error = None;
             match thread::Builder::new().name("export".into()).spawn(move || {
-                let _ = sender.send(save_export(&path, &map, &slots, players, goods));
+                let _ = sender.send(save_export(&path, source, format, players));
                 ctx.request_repaint();
             }) {
                 Ok(_) => self.saving = Some(receiver),
@@ -625,25 +644,65 @@ fn choice<T: Copy + PartialEq>(
     before != *value
 }
 
+fn can_export_map(image: &MapImage) -> bool {
+    if let Some(data) = &image.generated {
+        data.slots.iter().all(|slot| slot.position.is_some())
+    } else {
+        !image.map.starts().is_empty()
+    }
+}
+
+fn path_format(path: &Path) -> Option<ExportFormat> {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .and_then(ExportFormat::from_extension)
+}
+
+enum ExportSource {
+    Generated {
+        map: Arc<mapgen_edm::Map>,
+        slots: Vec<ExportSlot>,
+        goods: ExportGoods,
+    },
+    Imported {
+        format: ExportFormat,
+        bytes: Arc<[u8]>,
+    },
+}
+
+impl ExportSource {
+    fn from_image(image: &MapImage) -> Option<Self> {
+        if let Some((format, bytes)) = &image.imported {
+            return Some(Self::Imported {
+                format: *format,
+                bytes: bytes.clone(),
+            });
+        }
+        let data = image.generated.as_ref()?;
+        Some(Self::Generated {
+            map: image.map.clone(),
+            slots: data.slots.clone(),
+            goods: data.goods,
+        })
+    }
+}
+
 fn save_export(
     path: &Path,
-    map: &mapgen_edm::Map,
-    slots: &[ExportSlot],
+    source: ExportSource,
+    format: ExportFormat,
     players: ExportPlayers,
-    goods: ExportGoods,
 ) -> Result<PathBuf, String> {
-    let format = match path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .map(str::to_ascii_lowercase)
-        .as_deref()
-    {
-        Some("edm") => ExportFormat::Edm,
-        Some("map") => ExportFormat::Map,
-        _ => return Err("Indiquer un nom de fichier .edm ou .map.".into()),
-    };
-    let bytes =
-        export::encode(map, slots, format, players, goods).map_err(|error| error.to_string())?;
+    let bytes = match source {
+        ExportSource::Generated { map, slots, goods } => {
+            export::encode(&map, &slots, format, players, goods)
+        }
+        ExportSource::Imported {
+            format: original,
+            bytes,
+        } => export::reexport(&bytes, original, format, players),
+    }
+    .map_err(|error| error.to_string())?;
     let absolute = std::path::absolute(path).map_err(|error| error.to_string())?;
     if let Some(parent) = absolute.parent() {
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
