@@ -35,6 +35,11 @@ mod upgraded;
 mod upgraded_objects;
 mod upgraded_resources;
 
+/// Offsets in the canonical initial claim used by the classic start simulator.
+pub fn initial_territory_offsets() -> &'static [(i32, i32)] {
+    &content::pattern_bank()[..3500]
+}
+
 pub use classic_starts::{
     select_classic_starts, select_classic_starts_with_mirror, ClassicSlot, StartArea, StartError,
     StartSelection,

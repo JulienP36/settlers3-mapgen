@@ -5,6 +5,7 @@ mod camera;
 mod custom;
 mod departure_view;
 mod generation;
+mod heatmap;
 mod island_view;
 mod mining_view;
 mod relief_view;
@@ -27,13 +28,14 @@ use camera::{Camera, Projection};
 use custom::Custom;
 use departure_view::{DepartureView, Filter};
 use generation::Generation;
+use heatmap::HeatmapView;
 use island_view::IslandView;
 use mapgen_edm::{
     analysis::MapStats,
     export::{ExportGoods, ExportSlot},
     relief::{placed_start_checks, IslandCheck, PlacedStartCheck, PlayableMap},
 };
-use mining_view::{ChartView, HighlightCache, MapHighlight};
+use mining_view::{ChartView, HighlightCache, MapHighlight, MapScope};
 use relief_view::ReliefView;
 
 const REFERENCE: &[u8] =
@@ -93,6 +95,10 @@ struct MapImage {
     stats: Analysis,
     height: OnceCell<TextureHandle>,
     resources: OnceCell<TextureHandle>,
+    paths: OnceCell<TextureHandle>,
+    crops: OnceCell<TextureHandle>,
+    territories: OnceCell<TextureHandle>,
+    heatmap: HeatmapView,
     departures: DepartureView,
     starts: StartChecks,
     highlight: HighlightCache,
@@ -137,19 +143,76 @@ impl MapImage {
             stats: Analysis::Idle,
             height: OnceCell::new(),
             resources: OnceCell::new(),
+            paths: OnceCell::new(),
+            crops: OnceCell::new(),
+            territories: OnceCell::new(),
+            heatmap: HeatmapView::default(),
             departures: DepartureView::default(),
             starts: StartChecks::default(),
             highlight: HighlightCache::default(),
         })
     }
 
-    fn texture(&self, layer: Layer, filter: Filter, ctx: &Context) -> &TextureHandle {
+    fn texture(
+        &self,
+        layer: Layer,
+        filter: Filter,
+        heatmap_filter: usize,
+        ctx: &Context,
+    ) -> &TextureHandle {
         match layer {
             Layer::Global => &self.texture,
             Layer::Departures => self.departures.texture(filter).unwrap_or(&self.texture),
             Layer::Height => self.height.get_or_init(|| layer.texture(&self.map, ctx)),
             Layer::Resources => self.resources.get_or_init(|| layer.texture(&self.map, ctx)),
+            Layer::Paths => self.paths.get_or_init(|| layer.texture(&self.map, ctx)),
+            Layer::Crops => self.crops.get_or_init(|| layer.texture(&self.map, ctx)),
+            Layer::Territories => self.territories.get_or_init(|| self.territory_texture(ctx)),
+            Layer::Heatmap => self
+                .heatmap
+                .texture(heatmap_filter)
+                .unwrap_or(&self.texture),
         }
+    }
+
+    fn territory_texture(&self, ctx: &Context) -> TextureHandle {
+        let side = self.map.side();
+        let mut claims: Vec<_> = self
+            .map
+            .area()
+            .chunks_exact(6)
+            .map(|cell| cell[3] as usize)
+            .collect();
+        if !claims.iter().any(|&claim| claim < PLAYER_COLORS.len()) {
+            for (slot, (x, y), _) in self.players() {
+                if x as usize >= side || y as usize >= side || slot >= PLAYER_COLORS.len() {
+                    continue;
+                }
+                for &(dx, dy) in mapgen_edm::relief::initial_territory_offsets() {
+                    let col = (x as i32 + dx).rem_euclid(side as i32) as usize;
+                    let row = (y as i32 + dy).rem_euclid(side as i32) as usize;
+                    claims[row * side + col] = slot;
+                }
+            }
+        }
+        let pixels = claims
+            .into_iter()
+            .map(|claim| {
+                PLAYER_COLORS
+                    .get(claim)
+                    .map_or(Color32::from_gray(65), |&(r, g, b)| {
+                        Color32::from_rgb(r, g, b)
+                    })
+            })
+            .collect();
+        ctx.load_texture(
+            "Territoires",
+            egui::ColorImage {
+                size: [side, side],
+                pixels,
+            },
+            TextureOptions::NEAREST,
+        )
     }
 
     fn players(&self) -> impl Iterator<Item = (usize, (u32, u32), Option<u8>)> + '_ {
@@ -354,6 +417,7 @@ struct Viewer {
     open_path: Option<String>,
     layer: Layer,
     departure_filter: Filter,
+    heatmap_filter: usize,
     chart: usize,
     error: Option<String>,
 }
@@ -382,6 +446,7 @@ impl Viewer {
             open_path: None,
             layer: Layer::Global,
             departure_filter: Filter::default(),
+            heatmap_filter: 0,
             chart: 1,
             error: None,
         })
@@ -665,6 +730,10 @@ impl Viewer {
                             Layer::Height,
                             Layer::Resources,
                             Layer::Departures,
+                            Layer::Territories,
+                            Layer::Paths,
+                            Layer::Crops,
+                            Layer::Heatmap,
                         ] {
                             ui.selectable_value(&mut self.layer, layer, layer.label());
                         }
@@ -686,7 +755,20 @@ impl Viewer {
                     ui.horizontal_wrapped(|ui| {
                         self.image.departures.legend(ui, self.departure_filter)
                     });
-                } else if let Some(scope) = &self.mine_focus {
+                } else if self.layer == Layer::Heatmap {
+                    ui.horizontal_wrapped(|ui| {
+                        HeatmapView::controls(ui, &mut self.heatmap_filter);
+                        self.image
+                            .heatmap
+                            .request(ui.ctx(), &self.image.map, self.heatmap_filter);
+                        self.image.heatmap.status(ui, self.heatmap_filter);
+                    });
+                } else if self.layer == Layer::Territories {
+                    ui.weak(
+                        "Empreintes initiales estimées si la carte ne fournit pas de territoires.",
+                    );
+                }
+                if let Some(scope) = &self.mine_focus {
                     ui.label(&scope.label);
                 }
             });
@@ -698,11 +780,19 @@ impl Viewer {
             });
         }
 
-        let highlighted = self.mine_focus.as_ref().map(|focus| {
-            self.image
-                .highlight
-                .texture(ui.ctx(), &self.image.map, focus)
-        });
+        let stats = match &self.image.stats {
+            Analysis::Ready(stats) => Some(stats.as_ref()),
+            _ => None,
+        };
+        let highlighted = self
+            .mine_focus
+            .as_ref()
+            .filter(|focus| !matches!(focus.scope, MapScope::Starts(..)))
+            .map(|focus| {
+                self.image
+                    .highlight
+                    .texture(ui.ctx(), &self.image.map, stats, focus)
+            });
         let (side, texture, camera) = if self.view == View::Islands {
             let Some(preview) = &self.islands.preview else {
                 ui.centered_and_justified(|ui| {
@@ -731,8 +821,12 @@ impl Viewer {
             (
                 self.image.map.side(),
                 highlighted.as_ref().unwrap_or_else(|| {
-                    self.image
-                        .texture(self.layer, self.departure_filter, ui.ctx())
+                    self.image.texture(
+                        self.layer,
+                        self.departure_filter,
+                        self.heatmap_filter,
+                        ui.ctx(),
+                    )
                 }),
                 &mut self.camera,
             )
@@ -785,6 +879,21 @@ impl Viewer {
 
         painter.rect_filled(rect, 5.0, ui.visuals().extreme_bg_color);
         draw_raster(&painter, rect, camera, projection, side, texture);
+        if let Some(MapHighlight {
+            scope: MapScope::Starts(first, second),
+            color,
+            ..
+        }) = &self.mine_focus
+        {
+            let at = |(x, y): (u32, u32)| {
+                camera.screen(pos2(x as f32 + 0.5, y as f32 + 0.5), rect, projection)
+            };
+            let (a, b) = (at(*first), at(*second));
+            let stroke = Stroke::new(2.0, *color);
+            painter.line_segment([a, b], stroke);
+            painter.circle_stroke(a, 13.0, stroke);
+            painter.circle_stroke(b, 13.0, stroke);
+        }
         if self.show_starts {
             if self.view == View::Map {
                 let starts = self

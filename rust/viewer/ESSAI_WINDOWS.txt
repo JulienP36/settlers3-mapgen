@@ -59,3 +59,10 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
     ou un détail de montagne et vérifie que seules les cases correspondantes
     ressortent. Essaie aussi « Familles d’objets » ou « Agriculture ».
     Reviens au Stock minier, puis essaie le PNG d’une figure entièrement visible.
+15. Dans Analyse > Graphiques, survole une barre de Taille des lacs,
+    de Minerais proches ou de Hauteurs terrestres. Les cases concernées
+    ressortent, puis le calque précédent revient au même cadrage. Dans
+    « Distance au joueur le plus proche », le survol repère les deux joueurs.
+16. Dans le menu Calque, essaie Territoires, Chemins, Cultures et Carte
+    thermique. Change de ressource dans la carte thermique. Les données de
+    chemin et de culture apparaissent lorsque la carte les contient.

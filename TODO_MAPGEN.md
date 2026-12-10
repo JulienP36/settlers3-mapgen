@@ -212,16 +212,11 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
   couvrent Classique, Continental et les deux archétypes insulaires, avec
   départs, exports et tirage reproductible des équipes. Ouverture en jeu
   et dans l’éditeur à confirmer sous Windows.
-- [ ] Lot 3 — premier ensemble disponible pour essai. Inspection par case,
-  vues globale/altitudes/ressources, diagnostics, statistiques et 16
-  graphiques. Départs valides disponibles en terrain seul ou avec objets,
-  par civilisation. Maquette de l’agencement validée et intégrée avec
-  Génération, Analyse et Archétype, actions globales, contrôles des
-  départs posés. Les 16 figures disposent d’axes et d’un export PNG de la
-  figure visible. Le lien carte couvre le stock minier, les familles de
-  terrain identifiables, les piles de pierres, les arbres, les objets et
-  les cultures. Restent les autres calques spécialisés et le lien carte
-  des mesures spatiales et des hauteurs.
+- [ ] Lot 3 — interface et analyse prêtes pour essai Windows. Les 16
+  graphiques sont liés à la carte, incluant composantes, voisinage,
+  distances et percentiles. Les calques Territoires, Chemins, Cultures
+  et Carte thermique sont disponibles sur le périmètre EDM/MAP.
+  Le masque initial provenant directement d’un SAV reste au lot 7.
 - [ ] Lot 4 — générateur Custom et bonus optionnels.
 - [ ] Lot 5 — historique, comparaison A/B, configurations et lots.
 - [ ] Lot 6 — archétypes personnalisés, formules et masques.

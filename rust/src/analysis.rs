@@ -85,24 +85,38 @@ pub struct Stocks {
     pub ore: [usize; 5],
 }
 
-impl Stocks {
-    fn add(&mut self, cell: &[u8]) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LocalResource {
+    Trees,
+    Stones,
+    Fish,
+    Ore(usize),
+}
+
+impl LocalResource {
+    pub fn units(self, cell: &[u8]) -> usize {
         let ground = cell[1];
         let object = cell[2];
         let stock = cell[5];
-        self.trees += usize::from(matches!(object, 68..=81 | 84 | 216..=222 | 224..=230));
-        self.stone += usize::from(if matches!(object, 115..=127) {
-            127 - object
-        } else {
-            0
-        });
-        if ground <= 7 && (1..=15).contains(&stock) {
-            self.fish += usize::from(stock);
-        }
-        if !snowy(ground) {
-            if let Some(i) = ore_family(stock) {
-                self.ore[i] += usize::from(stock & 15);
+        match self {
+            Self::Trees => usize::from(matches!(object, 68..=81 | 84 | 216..=222 | 224..=230)),
+            Self::Stones if (115..127).contains(&object) => usize::from(127 - object),
+            Self::Fish if ground <= 7 && (1..=15).contains(&stock) => usize::from(stock),
+            Self::Ore(ore) if !snowy(ground) && ore_family(stock) == Some(ore) => {
+                usize::from(stock & 15)
             }
+            _ => 0,
+        }
+    }
+}
+
+impl Stocks {
+    fn add(&mut self, cell: &[u8]) {
+        self.trees += LocalResource::Trees.units(cell);
+        self.stone += LocalResource::Stones.units(cell);
+        self.fish += LocalResource::Fish.units(cell);
+        if let Some(ore) = ore_family(cell[5]) {
+            self.ore[ore] += LocalResource::Ore(ore).units(cell);
         }
     }
 }
@@ -114,6 +128,27 @@ pub struct PlayerStats {
     pub outer: Stocks,
     pub nearest: Option<(usize, usize)>,
 }
+
+/// The graph rank is zero-based, with ties ordered by first cell in file order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ComponentSelection {
+    Island(usize),
+    Mountain(usize),
+    Lake(usize),
+    River(usize),
+    Ocean,
+    AllLakes,
+}
+
+#[derive(Default)]
+struct SpatialLabels {
+    land: Vec<u32>,
+    mountains: Vec<u32>,
+    water: Vec<u32>,
+    rivers: Vec<u32>,
+}
+
+const OCEAN: u32 = u32::MAX;
 
 pub struct MapStats {
     pub terrain: [usize; 256],
@@ -129,6 +164,7 @@ pub struct MapStats {
     pub lakes: Vec<usize>,
     pub rivers: Vec<usize>,
     pub players: Vec<PlayerStats>,
+    spatial: SpatialLabels,
     pub checks: Vec<(&'static str, usize)>,
 }
 
@@ -150,6 +186,7 @@ impl MapStats {
             lakes: Vec::new(),
             rivers: Vec::new(),
             players: Vec::new(),
+            spatial: SpatialLabels::default(),
             checks: Vec::new(),
         };
         let mut wet_height = 0;
@@ -187,31 +224,38 @@ impl MapStats {
             });
         }
         let terrain = |i| map.area()[6 * i + 1];
-        stats.islands = components(side, size, |i| terrain(i) > 7, |_| false)
-            .iter()
-            .map(|c| c.cells)
-            .collect();
-        stats.mountains = components(side, size, |i| terrain_family(terrain(i)) == 1, |_| false)
-            .iter()
-            .map(|c| c.cells)
-            .collect();
-        let mut orphan_rivers = 0;
-        for river in components(
+        let land = components(side, size, |i| terrain(i) > 7, |_| false);
+        stats.islands = land.parts.iter().map(|c| c.cells).collect();
+        stats.spatial.land = land.ranked_labels(|_, rank| rank);
+
+        let mountains = components(side, size, |i| terrain_family(terrain(i)) == 1, |_| false);
+        stats.mountains = mountains.parts.iter().map(|c| c.cells).collect();
+        stats.spatial.mountains = mountains.ranked_labels(|_, rank| rank);
+
+        let rivers = components(
             side,
             size,
             |i| terrain_family(terrain(i)) == 6,
             |i| terrain(i) <= 7,
-        ) {
-            orphan_rivers += usize::from(!river.touches_support);
-            stats.rivers.push(river.cells);
-        }
-        for water in components(side, size, |i| terrain(i) <= 7, |_| false) {
-            if water.edge {
-                stats.ocean += water.cells;
+        );
+        let orphan_rivers = rivers
+            .parts
+            .iter()
+            .filter(|part| !part.touches_support)
+            .count();
+        stats.rivers = rivers.parts.iter().map(|c| c.cells).collect();
+        stats.spatial.rivers = rivers.ranked_labels(|_, rank| rank);
+
+        let water = components(side, size, |i| terrain(i) <= 7, |_| false);
+        stats.spatial.water = water.ranked_labels(|component, _| {
+            if component.edge {
+                stats.ocean += component.cells;
+                OCEAN
             } else {
-                stats.lakes.push(water.cells);
+                stats.lakes.push(component.cells);
+                stats.lakes.len() as u32
             }
-        }
+        });
         let mut invalid_starts = 0;
         let starts: Vec<_> = slots
             .into_iter()
@@ -266,6 +310,27 @@ impl MapStats {
         stats
     }
 
+    pub fn component_contains(&self, selection: ComponentSelection, index: usize) -> bool {
+        let (labels, rank) = match selection {
+            ComponentSelection::Island(rank) => (&self.spatial.land, rank),
+            ComponentSelection::Mountain(rank) => (&self.spatial.mountains, rank),
+            ComponentSelection::Lake(rank) => (&self.spatial.water, rank),
+            ComponentSelection::River(rank) => (&self.spatial.rivers, rank),
+            ComponentSelection::Ocean => return self.spatial.water.get(index) == Some(&OCEAN),
+            ComponentSelection::AllLakes => {
+                return self
+                    .spatial
+                    .water
+                    .get(index)
+                    .is_some_and(|&label| label != 0 && label != OCEAN);
+            }
+        };
+        u32::try_from(rank)
+            .ok()
+            .and_then(|id| id.checked_add(1))
+            .is_some_and(|id| id != OCEAN && labels.get(index) == Some(&id))
+    }
+
     pub fn count_objects(&self, ids: &[u8]) -> usize {
         ids.iter().map(|&id| self.objects[usize::from(id)]).sum()
     }
@@ -288,12 +353,13 @@ pub fn local_slope(map: &Map, x: usize, y: usize) -> Option<u8> {
     )
 }
 
-fn hex_distance((x, y): (i32, i32), (px, py): (i32, i32)) -> i32 {
+pub fn hex_distance((x, y): (i32, i32), (px, py): (i32, i32)) -> i32 {
     let (dx, dy) = (x - px, y - py);
     dx.abs().max(dy.abs()).max((dx - dy).abs())
 }
 
 struct Component {
+    id: u32,
     cells: usize,
     edge: bool,
     touches_support: bool,
@@ -310,22 +376,43 @@ fn neighbors(side: usize, i: usize) -> impl Iterator<Item = usize> {
         })
 }
 
+struct Components {
+    parts: Vec<Component>,
+    labels: Vec<u32>,
+}
+
+impl Components {
+    fn ranked_labels(self, mut rank: impl FnMut(&Component, u32) -> u32) -> Vec<u32> {
+        let mut ranks = vec![0; self.parts.len() + 1];
+        for (i, part) in self.parts.iter().enumerate() {
+            ranks[part.id as usize] = rank(part, (i + 1) as u32);
+        }
+        let mut labels = self.labels;
+        for label in &mut labels {
+            *label = ranks[*label as usize];
+        }
+        labels
+    }
+}
+
 fn components(
     side: usize,
     size: usize,
     included: impl Fn(usize) -> bool,
     support: impl Fn(usize) -> bool,
-) -> Vec<Component> {
-    let mut seen: Vec<_> = (0..size).map(|i| !included(i)).collect();
+) -> Components {
+    let mut labels = vec![0; size];
     let mut queue = VecDeque::new();
-    let mut result = Vec::new();
+    let mut parts = Vec::new();
     for i in 0..size {
-        if seen[i] {
+        if labels[i] != 0 || !included(i) {
             continue;
         }
-        seen[i] = true;
+        let id = (parts.len() + 1) as u32;
+        labels[i] = id;
         queue.push_back(i);
         let mut component = Component {
+            id,
             cells: 0,
             edge: false,
             touches_support: false,
@@ -336,16 +423,16 @@ fn components(
             component.edge |= x == 0 || y == 0 || x + 1 == side || y + 1 == side;
             for j in neighbors(side, cell) {
                 component.touches_support |= support(j);
-                if !seen[j] {
-                    seen[j] = true;
+                if labels[j] == 0 && included(j) {
+                    labels[j] = id;
                     queue.push_back(j);
                 }
             }
         }
-        result.push(component);
+        parts.push(component);
     }
-    result.sort_by_key(|c| std::cmp::Reverse(c.cells));
-    result
+    parts.sort_by_key(|part| std::cmp::Reverse(part.cells));
+    Components { parts, labels }
 }
 
 /// Linear percentile of the non-water heights, as in the R4.

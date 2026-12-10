@@ -1,5 +1,5 @@
 use mapgen_edm::{
-    analysis::{height_percentile, MapStats},
+    analysis::{height_percentile, ComponentSelection, MapStats},
     Map,
 };
 
@@ -88,4 +88,35 @@ fn game_map_statistics_match_r4() {
         (93, 1644, 65_248)
     );
     assert_eq!(p.outer.ore, [1904, 0, 496, 0, 0]);
+}
+
+#[test]
+fn ranked_components_match_their_cells_even_when_sizes_are_equal() {
+    use ComponentSelection::{AllLakes, Island, Lake, Mountain, Ocean, River};
+    let a = analyze(GAME_MAP);
+    let cell_count = a.families.iter().sum::<usize>();
+    let stats = &a;
+    let selected =
+        |selection| (0..cell_count).filter(move |&i| stats.component_contains(selection, i));
+    for (ranks, selection) in [
+        (&a.islands, Island as fn(usize) -> ComponentSelection),
+        (&a.mountains, Mountain),
+        (&a.lakes, Lake),
+        (&a.rivers, River),
+    ] {
+        for (rank, count) in ranks.iter().copied().enumerate() {
+            assert_eq!(selected(selection(rank)).count(), count);
+        }
+    }
+    let first_tie: Vec<_> = selected(Lake(1)).collect();
+    let second_tie: Vec<_> = selected(Lake(2)).collect();
+    assert_eq!(first_tie.len(), second_tie.len());
+    assert!(first_tie[0] < second_tie[0]);
+    assert!(first_tie.iter().all(|i| !second_tie.contains(i)));
+    assert_eq!(selected(Ocean).count(), a.ocean);
+    assert_eq!(selected(AllLakes).count(), a.lakes.iter().sum());
+    assert_eq!(
+        a.families[7],
+        selected(Ocean).count() + selected(AllLakes).count()
+    );
 }

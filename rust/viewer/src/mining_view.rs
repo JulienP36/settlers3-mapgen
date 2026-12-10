@@ -7,7 +7,10 @@ use std::{
 
 use eframe::egui::{self, pos2, vec2, Color32, Context, Rect, TextureHandle};
 use mapgen_edm::{
-    analysis::{ore_family, snowy, terrain_family, MapStats, MINERALS},
+    analysis::{
+        hex_distance, ore_family, snowy, terrain_family, ComponentSelection, LocalResource,
+        MapStats, MINERALS,
+    },
     Map,
 };
 
@@ -69,16 +72,53 @@ pub enum MapScope {
     TerrainFamily(usize),
     Objects(&'static [u8]),
     ObjectRange(u8, u8),
+    Component(ComponentSelection),
+    Height {
+        threshold: u8,
+        upper: bool,
+    },
+    Nearby {
+        position: (u32, u32),
+        inner: bool,
+        resource: LocalResource,
+    },
+    Starts((u32, u32), (u32, u32)),
 }
 
 impl MapScope {
-    fn includes(self, cell: &[u8]) -> bool {
+    fn includes(self, index: usize, side: usize, cell: &[u8], stats: Option<&MapStats>) -> bool {
         match self {
             Self::Mineral(scope) => scope.includes(cell),
             Self::Terrain(ids) => ids.contains(&cell[1]),
             Self::TerrainFamily(family) => terrain_family(cell[1]) == family,
             Self::Objects(ids) => ids.contains(&cell[2]),
             Self::ObjectRange(first, last) => (first..=last).contains(&cell[2]),
+            Self::Component(selection) => {
+                stats.is_some_and(|s| s.component_contains(selection, index))
+            }
+            Self::Height { threshold, upper } => {
+                cell[1] > 7
+                    && if upper {
+                        cell[0] >= threshold
+                    } else {
+                        cell[0] <= threshold
+                    }
+            }
+            Self::Nearby {
+                position,
+                inner,
+                resource,
+            } => {
+                let col = (index % side) as i32;
+                let row = (index / side) as i32;
+                let d = hex_distance((col, row), (position.0 as i32, position.1 as i32));
+                (if inner {
+                    d <= 50
+                } else {
+                    (51..=100).contains(&d)
+                }) && resource.units(cell) > 0
+            }
+            Self::Starts(..) => false,
         }
     }
 }
@@ -98,7 +138,13 @@ pub struct HighlightCache {
 }
 
 impl HighlightCache {
-    pub fn texture(&self, ctx: &Context, map: &Map, focus: &MapHighlight) -> TextureHandle {
+    pub fn texture(
+        &self,
+        ctx: &Context,
+        map: &Map,
+        stats: Option<&MapStats>,
+        focus: &MapHighlight,
+    ) -> TextureHandle {
         let mut textures = self.textures.borrow_mut();
         if let Some(position) = textures
             .iter()
@@ -113,8 +159,9 @@ impl HighlightCache {
             .area()
             .chunks_exact(6)
             .zip(self.base.get_or_init(|| map.global_rgb()).chunks_exact(3))
-            .map(|(cell, rgb)| {
-                if focus.scope.includes(cell) {
+            .enumerate()
+            .map(|(i, (cell, rgb))| {
+                if focus.scope.includes(i, map.side(), cell, stats) {
                     focus.color
                 } else {
                     Color32::from_rgb(rgb[0] / 3, rgb[1] / 3, rgb[2] / 3)

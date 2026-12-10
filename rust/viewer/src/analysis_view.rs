@@ -1,7 +1,7 @@
 use eframe::egui::{self, Color32, RichText};
 use mapgen_edm::analysis::{
-    height_percentile, local_slope, object_name, ore_family, terrain_name, MapStats, Stocks,
-    FAMILIES, MINERALS, OBJECT_FAMILIES,
+    height_percentile, local_slope, object_name, ore_family, terrain_name, ComponentSelection,
+    LocalResource, MapStats, Stocks, FAMILIES, MINERALS, OBJECT_FAMILIES,
 };
 
 use crate::{
@@ -49,6 +49,10 @@ pub enum Layer {
     Height,
     Resources,
     Departures,
+    Territories,
+    Paths,
+    Crops,
+    Heatmap,
 }
 
 impl Layer {
@@ -58,15 +62,21 @@ impl Layer {
             Self::Height => "Altitudes",
             Self::Resources => "Ressources",
             Self::Departures => "Départs valides",
+            Self::Territories => "Territoires",
+            Self::Paths => "Chemins",
+            Self::Crops => "Cultures",
+            Self::Heatmap => "Carte thermique",
         }
     }
 
     pub fn texture(self, map: &mapgen_edm::Map, ctx: &egui::Context) -> egui::TextureHandle {
         let side = map.side();
+        let base = matches!(self, Self::Paths | Self::Crops).then(|| map.global_rgb());
         let pixels = map
             .area()
             .chunks_exact(6)
-            .map(|cell| {
+            .enumerate()
+            .map(|(index, cell)| {
                 let (height, terrain, object, resource) = (cell[0], cell[1], cell[2], cell[5]);
                 match self {
                     Self::Height if terrain <= 7 => Color32::from_rgb(28, 62, 102),
@@ -86,7 +96,20 @@ impl Layer {
                             Color32::from_gray(37)
                         }
                     }
-                    Self::Global | Self::Departures => unreachable!(),
+                    Self::Paths if terrain == 28 => Color32::from_rgb(235, 175, 85),
+                    Self::Crops if (85..=93).contains(&object) => Color32::from_rgb(235, 205, 75),
+                    Self::Crops if (94..=102).contains(&object) => Color32::from_rgb(165, 85, 185),
+                    Self::Crops if (103..=110).contains(&object) => Color32::from_rgb(80, 205, 110),
+                    Self::Crops if (247..=253).contains(&object) => Color32::from_rgb(205, 118, 24),
+                    Self::Paths | Self::Crops => {
+                        let factor = if self == Self::Paths { 0.35 } else { 0.28 };
+                        let rgb = &base.as_ref().unwrap()[index * 3..][..3];
+                        let dim = |v| (v as f32 * factor) as u8;
+                        Color32::from_rgb(dim(rgb[0]), dim(rgb[1]), dim(rgb[2]))
+                    }
+                    Self::Global | Self::Departures | Self::Territories | Self::Heatmap => {
+                        unreachable!()
+                    }
                 }
             })
             .collect();
@@ -454,8 +477,15 @@ fn charts(
                 ("P99", 99.0),
                 ("Maximum", 100.0),
             ] {
-                group.push(simple(label, height_percentile(&s.heights, p), basic));
+                let value = height_percentile(&s.heights, p);
+                let upper = p == 100.0;
+                let scope = MapScope::Height {
+                    threshold: value.floor() as u8,
+                    upper,
+                };
+                group.push(simple(label, value, basic).with_focus(vec![Some(scope)]));
             }
+            note = Some("Sur la carte : altitude inférieure ou égale au percentile. Maximum : altitude maximale.");
             "hauteur"
         }
         6 => {
@@ -479,29 +509,47 @@ fn charts(
         7 => {
             for p in &s.players {
                 if let Some((dist, other)) = p.nearest {
-                    group.push(number(
-                        format!("J{} → J{}", p.slot + 1, other + 1),
-                        dist,
-                        basic,
-                    ));
+                    let scope = s
+                        .players
+                        .iter()
+                        .find(|other_player| other_player.slot == other)
+                        .map(|other_player| MapScope::Starts(p.position, other_player.position));
+                    group.push(
+                        number(format!("J{} → J{}", p.slot + 1, other + 1), dist, basic)
+                            .with_focus(vec![scope]),
+                    );
                 }
             }
             "HEX entre les bordures"
         }
         8..=10 => {
-            let measure: fn(&Stocks) -> usize = match *selected {
-                8 => |m| m.trees,
-                9 => |m| m.stone,
-                _ => |m| m.fish,
+            let (measure, resource): (fn(&Stocks) -> usize, LocalResource) = match *selected {
+                8 => (|m| m.trees, LocalResource::Trees),
+                9 => (|m| m.stone, LocalResource::Stones),
+                _ => (|m| m.fish, LocalResource::Fish),
             };
             for p in &s.players {
-                group.push(Bar::new(
-                    format!("J{}", p.slot + 1),
-                    vec![
-                        (measure(&p.inner) as f64, COLORS[0], "0–50 HEX"),
-                        (measure(&p.outer) as f64, COLORS[3], "50–100 HEX"),
-                    ],
-                ));
+                group.push(
+                    Bar::new(
+                        format!("J{}", p.slot + 1),
+                        vec![
+                            (measure(&p.inner) as f64, COLORS[0], "0–50 HEX"),
+                            (measure(&p.outer) as f64, COLORS[3], "51–100 HEX"),
+                        ],
+                    )
+                    .with_focus(
+                        [true, false]
+                            .into_iter()
+                            .map(|inner| {
+                                Some(MapScope::Nearby {
+                                    position: p.position,
+                                    inner,
+                                    resource,
+                                })
+                            })
+                            .collect(),
+                    ),
+                );
             }
             if *selected == 8 {
                 "arbres et pousses"
@@ -511,26 +559,44 @@ fn charts(
         }
         11 => {
             for p in &s.players {
-                for (radius, ores) in [("0–50", p.inner.ore), ("50–100", p.outer.ore)] {
-                    group.push(Bar::new(
-                        format!("J{} · {radius} HEX", p.slot + 1),
-                        (0..5)
-                            .map(|i| (ores[i] as f64, COLORS[i], MINERALS[i]))
-                            .collect(),
-                    ));
+                for (inner, radius, ores) in
+                    [(true, "0–50", p.inner.ore), (false, "51–100", p.outer.ore)]
+                {
+                    group.push(
+                        Bar::new(
+                            format!("J{} · {radius} HEX", p.slot + 1),
+                            (0..5)
+                                .map(|i| (ores[i] as f64, COLORS[i], MINERALS[i]))
+                                .collect(),
+                        )
+                        .with_focus(
+                            (0..5)
+                                .map(|i| {
+                                    Some(MapScope::Nearby {
+                                        position: p.position,
+                                        inner,
+                                        resource: LocalResource::Ore(i),
+                                    })
+                                })
+                                .collect(),
+                        ),
+                    );
                 }
             }
             "unités à ciel ouvert"
         }
         key => {
-            let sizes = match key {
-                12 => &s.islands,
-                13 => &s.mountains,
-                14 => &s.lakes,
-                _ => &s.rivers,
+            let (sizes, scope, label): (_, fn(usize) -> ComponentSelection, _) = match key {
+                12 => (&s.islands, ComponentSelection::Island, "Île"),
+                13 => (&s.mountains, ComponentSelection::Mountain, "Massif"),
+                14 => (&s.lakes, ComponentSelection::Lake, "Lac"),
+                _ => (&s.rivers, ComponentSelection::River, "Rivière"),
             };
             for (i, &size) in sizes.iter().take(20).enumerate() {
-                group.push(number(format!("#{}", i + 1), size, COLORS[key - 12]));
+                group.push(
+                    number(format!("{label} {}", i + 1), size, COLORS[key - 12])
+                        .with_focus(vec![Some(MapScope::Component(scope(i)))]),
+                );
             }
             if sizes.len() > 20 {
                 note = Some("20 plus grandes composantes");
@@ -577,8 +643,10 @@ fn terrain_focus(family: usize) -> Vec<Option<MapScope>> {
             Some(MapScope::Terrain(&[17, 32, 33, 34])),
             Some(MapScope::Terrain(&[35, 128, 129])),
         ],
-        // Ocean and lakes are connected components, not unique terrain IDs.
-        7 => vec![None, None],
+        7 => vec![
+            Some(MapScope::Component(ComponentSelection::Ocean)),
+            Some(MapScope::Component(ComponentSelection::AllLakes)),
+        ],
         _ => vec![Some(MapScope::TerrainFamily(family))],
     }
 }
@@ -677,11 +745,17 @@ fn horizontal_chart(
             if !label.is_empty() && !legend.contains(&(label, color)) {
                 legend.push((label, color));
             }
-            if value <= 0.0 {
+            let scope = bar.focus.get(index).copied().flatten();
+            if value <= 0.0 && !(bar.segments.len() == 1 && scope.is_some()) {
                 continue;
             }
             let right = x + plot.width() * (value / scale) as f32;
-            let rect = Rect::from_min_max(pos2(x, y - 5.0), pos2(right, y + 5.0));
+            let hit_edge = if bar.segments.len() == 1 {
+                right.max(x + 2.0)
+            } else {
+                right
+            };
+            let rect = Rect::from_min_max(pos2(x, y - 5.0), pos2(hit_edge, y + 5.0));
             let hit = ui
                 .interact(
                     rect,
