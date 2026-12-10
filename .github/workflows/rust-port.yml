@@ -353,6 +353,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Analyse-Spatiale-Lot-3-Windows-x64
+          name: Settlers3MapGen-Rust-Interface-A-Windows-x64
           path: windows-preview/
           if-no-files-found: error

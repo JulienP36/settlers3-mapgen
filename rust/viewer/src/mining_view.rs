@@ -1,3 +1,4 @@
+use crate::appearance::tr;
 use std::{
     cell::{OnceCell, RefCell},
     collections::VecDeque,
@@ -228,11 +229,11 @@ impl ChartView {
     pub fn controls(&mut self, ui: &mut egui::Ui, linked: bool) -> bool {
         ui.horizontal_wrapped(|ui| {
             if linked {
-                ui.checkbox(&mut self.link, "Lier à la carte");
+                ui.checkbox(&mut self.link, tr(ui, "Lier à la carte"));
             }
             ui.add_enabled(
                 self.capture.is_none(),
-                egui::Button::new("Exporter la figure…"),
+                egui::Button::new(tr(ui, "Exporter la figure…")),
             )
             .clicked()
         })
@@ -268,7 +269,7 @@ impl ChartView {
         if let Some(result) = &self.saved {
             match result {
                 Ok(path) => {
-                    ui.label("Figure exportée")
+                    ui.label(tr(ui, "Figure exportée"))
                         .on_hover_text(path.display().to_string());
                 }
                 Err(error) => {
@@ -301,8 +302,8 @@ impl ChartView {
 
     fn figure(&self, ui: &mut egui::Ui, stats: &MapStats) -> (Option<MineralScope>, Rect) {
         let figure = ui.scope(|ui| {
-            ui.heading("Stock minier");
-            ui.weak("Unités de minerai");
+            ui.heading(tr(ui, "Stock minier"));
+            ui.weak(tr(ui, "Unités de minerai"));
             let (response, painter) =
                 ui.allocate_painter(vec2(ui.available_width(), 240.0), egui::Sense::hover());
             let plot = Rect::from_min_max(
@@ -342,7 +343,7 @@ impl ChartView {
                 painter.text(
                     pos2(x, plot.bottom() + 8.0),
                     egui::Align2::CENTER_TOP,
-                    name,
+                    tr(ui, name),
                     tick_font.clone(),
                     color,
                 );
@@ -392,9 +393,9 @@ impl ChartView {
             }
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(ORE_COLORS[1][0], "■");
-                ui.label("À ciel ouvert");
+                ui.label(tr(ui, "À ciel ouvert"));
                 ui.colored_label(ORE_COLORS[1][1], "■");
-                ui.label("Sous neige");
+                ui.label(tr(ui, "Sous neige"));
             });
             (active, description)
         });
@@ -403,7 +404,7 @@ impl ChartView {
                 .inner
                 .1
                 .as_deref()
-                .unwrap_or("Survole un segment pour lire son stock."),
+                .unwrap_or(tr(ui, "Survole un segment pour lire son stock.")),
         );
         (figure.inner.0, figure.response.rect)
     }

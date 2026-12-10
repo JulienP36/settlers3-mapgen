@@ -1,5 +1,6 @@
 use std::{
     fs::{self, OpenOptions},
+    hash::BuildHasher,
     io::Write,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, TryRecvError},
@@ -15,7 +16,11 @@ use mapgen_edm::{
     },
 };
 
-use crate::{relief_view::NATIONS, MapImage};
+use crate::{
+    appearance::{icon, tr, Language, Sprites},
+    relief_view::NATIONS,
+    MapImage,
+};
 
 const GEOGRAPHIES: [(Geography, &str); 5] = [
     (Geography::Classic, "Classique"),
@@ -49,6 +54,7 @@ pub struct Generation {
     count: usize,
     players: [PlayerOptions; 20],
     random_team_count: u8,
+    players_open: bool,
     pending: Option<Receiver<Result<(String, PlayableMap), String>>>,
     export_path: Option<String>,
     saving: Option<Receiver<Result<PathBuf, String>>>,
@@ -69,6 +75,7 @@ impl Default for Generation {
             count: 4,
             players: [PlayerOptions::default(); 20],
             random_team_count: 2,
+            players_open: false,
             pending: None,
             export_path: None,
             saving: None,
@@ -80,41 +87,91 @@ impl Default for Generation {
 }
 
 impl Generation {
-    pub fn panel(&mut self, ui: &mut egui::Ui, image: &MapImage) {
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading("Génération");
-            ui.add_enabled_ui(self.pending.is_none(), |ui| {
-                egui::Grid::new("generation options").show(ui, |ui| {
-                    ui.label("Moteur");
-                    egui::ComboBox::from_id_salt("engine")
-                        .selected_text(match self.engine {
-                            EngineMode::Classic => "Classique",
-                            EngineMode::Upgraded => "Amélioré",
-                        })
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.engine, EngineMode::Classic, "Classique");
-                            ui.selectable_value(&mut self.engine, EngineMode::Upgraded, "Amélioré");
-                        });
-                    ui.end_row();
-                    ui.label("Archétype");
-                    let name = GEOGRAPHIES
+    pub fn controls(&mut self, ui: &mut egui::Ui, sprites: &Sprites) {
+        let lang = Language::current(ui.ctx());
+        ui.add_enabled_ui(self.pending.is_none(), |ui| {
+            ui.horizontal_wrapped(|ui| {
+                field(ui, lang.text("Mode"), |ui| {
+                    let engines = [
+                        (EngineMode::Classic, "Classique"),
+                        (EngineMode::Upgraded, "Amélioré"),
+                    ];
+                    choice(ui, "engine", 106.0, &mut self.engine, &engines, lang);
+                });
+                field(ui, lang.text("Archétype"), |ui| {
+                    if choice(
+                        ui,
+                        "geography",
+                        156.0,
+                        &mut self.geography,
+                        &GEOGRAPHIES,
+                        lang,
+                    ) {
+                        self.departure = DepartureMode::Automatic;
+                        self.mirror = MirrorMode::None;
+                    }
+                });
+                field(ui, lang.text("Départs"), |ui| {
+                    let available: Vec<_> = DEPARTURES
                         .iter()
-                        .find(|pair| pair.0 == self.geography)
-                        .unwrap()
-                        .1;
-                    egui::ComboBox::from_id_salt("geography")
-                        .selected_text(name)
-                        .show_ui(ui, |ui| {
-                            for (id, name) in GEOGRAPHIES {
-                                if ui.selectable_value(&mut self.geography, id, name).changed() {
-                                    self.departure = DepartureMode::Automatic;
-                                    self.mirror = MirrorMode::None;
-                                }
+                        .copied()
+                        .filter(|(id, _)| {
+                            if !matches!(self.geography, Geography::Islands(_)) {
+                                *id != DepartureMode::Islands
+                            } else {
+                                matches!(
+                                    id,
+                                    DepartureMode::Automatic
+                                        | DepartureMode::Islands
+                                        | DepartureMode::Spacing
+                                ) || (self.geography == Geography::Islands(IslandKind::Teams)
+                                    && *id == DepartureMode::Teams)
                             }
-                        });
-                    ui.end_row();
-                    ui.label("Taille");
+                        })
+                        .collect();
+                    choice(
+                        ui,
+                        "departure",
+                        116.0,
+                        &mut self.departure,
+                        &available,
+                        lang,
+                    );
+                });
+                field(ui, lang.text("Miroir"), |ui| {
+                    ui.add_enabled_ui(!matches!(self.geography, Geography::Islands(_)), |ui| {
+                        let modes = [
+                            (MirrorMode::None, "Aucun"),
+                            (MirrorMode::Long, "Axe long"),
+                            (MirrorMode::Short, "Axe court"),
+                            (MirrorMode::Both, "Les deux"),
+                        ];
+                        choice(ui, "mirror", 101.0, &mut self.mirror, &modes, lang);
+                    });
+                });
+                field(ui, "", |ui| {
+                    if ui
+                        .add_sized(
+                            [100.0, 27.0],
+                            egui::Button::new(lang.text("Générer"))
+                                .fill(ui.visuals().selection.bg_fill),
+                        )
+                        .clicked()
+                    {
+                        self.start(ui.ctx());
+                    }
+                });
+                field(ui, "", |ui| {
+                    ui.add_enabled(false, egui::Button::new(lang.text("Générer un lot…")))
+                        .on_disabled_hover_text(
+                            lang.text("Prévu dans une prochaine étape du portage."),
+                        );
+                });
+            });
+            ui.horizontal_wrapped(|ui| {
+                field(ui, lang.text("Taille"), |ui| {
                     egui::ComboBox::from_id_salt("size")
+                        .width(66.0)
                         .selected_text(self.side.to_string())
                         .show_ui(ui, |ui| {
                             for (side, limit) in SIZES_AND_PLAYERS {
@@ -126,116 +183,137 @@ impl Generation {
                                 }
                             }
                         });
-                    ui.end_row();
-                    ui.label("Graine");
-                    ui.add(egui::DragValue::new(&mut self.seed).range(0..=u32::MAX));
-                    ui.end_row();
-                    ui.label("Joueurs");
+                });
+                field(ui, lang.text("Joueurs"), |ui| {
                     let limit = SIZES_AND_PLAYERS[(self.side - 256) / 64].1;
-                    ui.add(egui::DragValue::new(&mut self.count).range(2..=limit));
-                    ui.end_row();
-                    ui.label("Départs");
-                    let name = DEPARTURES
-                        .iter()
-                        .find(|pair| pair.0 == self.departure)
-                        .unwrap()
-                        .1;
-                    egui::ComboBox::from_id_salt("departure")
-                        .selected_text(name)
-                        .show_ui(ui, |ui| {
-                            for (id, name) in DEPARTURES {
-                                let available = if !matches!(self.geography, Geography::Islands(_))
-                                {
-                                    id != DepartureMode::Islands
-                                } else {
-                                    matches!(
-                                        id,
-                                        DepartureMode::Automatic
-                                            | DepartureMode::Islands
-                                            | DepartureMode::Spacing
-                                    ) || (self.geography == Geography::Islands(IslandKind::Teams)
-                                        && id == DepartureMode::Teams)
-                                };
-                                if available {
-                                    ui.selectable_value(&mut self.departure, id, name);
-                                }
-                            }
-                        });
-                    ui.end_row();
-                    if !matches!(self.geography, Geography::Islands(_)) {
-                        ui.label("Miroir");
-                        let modes = [
-                            (MirrorMode::None, "Aucun"),
-                            (MirrorMode::Long, "Axe long"),
-                            (MirrorMode::Short, "Axe court"),
-                            (MirrorMode::Both, "Les deux"),
-                        ];
-                        let name = modes.iter().find(|pair| pair.0 == self.mirror).unwrap().1;
-                        egui::ComboBox::from_id_salt("mirror")
-                            .selected_text(name)
-                            .show_ui(ui, |ui| {
-                                for (id, name) in modes {
-                                    ui.selectable_value(&mut self.mirror, id, name);
-                                }
-                            });
-                        ui.end_row();
+                    ui.add_sized(
+                        [65.0, 27.0],
+                        egui::DragValue::new(&mut self.count).range(2..=limit),
+                    );
+                });
+                field(ui, lang.text("Seed"), |ui| {
+                    ui.add_sized(
+                        [121.0, 27.0],
+                        egui::DragValue::new(&mut self.seed).range(0..=u32::MAX),
+                    );
+                });
+                field(ui, "", |ui| {
+                    if ui
+                        .add_sized([34.0, 27.0], egui::Button::image(icon(&sprites.dice)))
+                        .on_hover_text(lang.text("Nouveau seed"))
+                        .clicked()
+                    {
+                        self.seed = std::collections::hash_map::RandomState::new()
+                            .hash_one(self.seed) as u32;
                     }
                 });
-                ui.collapsing("Civilisations et équipes", |ui| {
-                    egui::Grid::new("generated players").show(ui, |ui| {
-                        ui.label("Joueur");
-                        ui.label("Civilisation");
-                        ui.label("Équipe");
-                        ui.end_row();
-                        for (i, player) in self.players[..self.count].iter_mut().enumerate() {
-                            ui.label(format!("J{}", i + 1));
-                            let index = if player.nation == 255 {
-                                0
-                            } else {
-                                usize::from(player.nation) + 1
-                            };
-                            egui::ComboBox::from_id_salt(("nation", i))
-                                .selected_text(NATIONS[index].1)
-                                .show_ui(ui, |ui| {
-                                    for (id, name) in NATIONS {
-                                        ui.selectable_value(&mut player.nation, id, name);
-                                    }
-                                });
-                            let label = match player.team {
-                                -1 => "?".into(),
-                                0 => "—".into(),
-                                number => number.to_string(),
-                            };
-                            egui::ComboBox::from_id_salt(("team", i))
-                                .selected_text(label)
-                                .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut player.team, -1, "? · Aléatoire");
-                                    ui.selectable_value(&mut player.team, 0, "— · Sans équipe");
-                                    for team in 1..=20 {
-                                        ui.selectable_value(
-                                            &mut player.team,
-                                            team,
-                                            team.to_string(),
-                                        );
-                                    }
-                                });
-                            ui.end_row();
-                        }
-                    });
-                    if self.players[..self.count]
-                        .iter()
-                        .any(|player| player.team == -1)
+                field(ui, "", |ui| {
+                    if ui
+                        .button(lang.text("Copier"))
+                        .on_hover_text(lang.text("Copier le seed"))
+                        .clicked()
                     {
-                        ui.horizontal(|ui| {
-                            ui.label("Nombre d’équipes");
-                            ui.add(egui::DragValue::new(&mut self.random_team_count).range(2..=20));
-                        });
+                        ui.ctx().copy_text(self.seed.to_string());
+                    }
+                });
+                field(ui, "", |ui| {
+                    if ui
+                        .add(egui::Button::image_and_text(
+                            icon(&sprites.starts),
+                            lang.text("Civilisations et équipes…"),
+                        ))
+                        .clicked()
+                    {
+                        self.players_open = true;
                     }
                 });
             });
+        });
+    }
+
+    pub fn players_dialog(&mut self, ctx: &Context) {
+        let lang = Language::current(ctx);
+        let mut open = self.players_open;
+        if open {
+            egui::Window::new(lang.text("Civilisations et équipes"))
+                .id(egui::Id::new("generation players"))
+                .open(&mut open)
+                .collapsible(false)
+                .vscroll(true)
+                .show(ctx, |ui| {
+                    ui.add_enabled_ui(self.pending.is_none(), |ui| {
+                        egui::Grid::new("generated players").show(ui, |ui| {
+                            ui.label(lang.text("Joueur"));
+                            ui.label(lang.text("Civilisation"));
+                            ui.label(lang.text("Équipe"));
+                            ui.end_row();
+                            for (i, player) in self.players[..self.count].iter_mut().enumerate() {
+                                ui.label(format!("J{}", i + 1));
+                                let index = if player.nation == 255 {
+                                    0
+                                } else {
+                                    usize::from(player.nation) + 1
+                                };
+                                egui::ComboBox::from_id_salt(("nation", i))
+                                    .selected_text(lang.text(NATIONS[index].1))
+                                    .show_ui(ui, |ui| {
+                                        for (id, name) in NATIONS {
+                                            ui.selectable_value(
+                                                &mut player.nation,
+                                                id,
+                                                lang.text(name),
+                                            );
+                                        }
+                                    });
+                                let label = match player.team {
+                                    -1 => "?".into(),
+                                    0 => "—".into(),
+                                    number => number.to_string(),
+                                };
+                                egui::ComboBox::from_id_salt(("team", i))
+                                    .selected_text(label)
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(
+                                            &mut player.team,
+                                            -1,
+                                            lang.text("? · Aléatoire"),
+                                        );
+                                        ui.selectable_value(
+                                            &mut player.team,
+                                            0,
+                                            lang.text("— · Sans équipe"),
+                                        );
+                                        for team in 1..=20 {
+                                            ui.selectable_value(
+                                                &mut player.team,
+                                                team,
+                                                team.to_string(),
+                                            );
+                                        }
+                                    });
+                                ui.end_row();
+                            }
+                        });
+                        if self.players[..self.count]
+                            .iter()
+                            .any(|player| player.team == -1)
+                        {
+                            ui.horizontal(|ui| {
+                                ui.label(lang.text("Nombre d’équipes"));
+                                ui.add(
+                                    egui::DragValue::new(&mut self.random_team_count).range(2..=20),
+                                );
+                            });
+                        }
+                    });
+                });
+        }
+        self.players_open = open;
+    }
+
+    pub fn result_summary(&self, ui: &mut egui::Ui, image: &MapImage) {
+        ui.collapsing(tr(ui, "Carte affichée"), |ui| {
             if let Some(result) = &image.generated {
-                ui.separator();
-                ui.heading("Carte affichée");
                 let placed = result.slots.iter().filter(|s| s.position.is_some()).count();
                 ui.label(format!("{placed}/{} départs", result.slots.len()));
                 if placed < result.slots.len() {
@@ -280,24 +358,16 @@ impl Generation {
         });
     }
 
-    pub fn actions(&mut self, ui: &mut egui::Ui, image: &MapImage) {
-        if ui
-            .add_enabled(
-                self.pending.is_none(),
-                egui::Button::new("Générer").fill(ui.visuals().selection.bg_fill),
-            )
-            .clicked()
-        {
-            self.start(ui.ctx());
-        }
+    pub fn export_button(&mut self, ui: &mut egui::Ui, image: &MapImage, sprites: &Sprites) {
         let export = ui.add_enabled(
             image.generated.is_some() && self.saving.is_none(),
-            egui::Button::new("Exporter…"),
+            egui::Button::image_and_text(icon(&sprites.export), tr(ui, "Exporter…")),
         );
         if image.generated.is_none() {
-            export
-                .clone()
-                .on_disabled_hover_text("L’export EDM/MAP est disponible pour une carte générée.");
+            export.clone().on_disabled_hover_text(tr(
+                ui,
+                "L’export EDM/MAP est disponible pour une carte générée.",
+            ));
         }
         if export.clicked() {
             if let Some(data) = &image.generated {
@@ -322,25 +392,32 @@ impl Generation {
                 self.export_error = None;
             }
         }
-        if self.pending.is_some() {
-            ui.spinner();
-            ui.weak("Génération en cours…");
-        }
-        if self.saving.is_some() {
-            ui.spinner();
-            ui.weak("Export en cours…");
-        }
-        if let Some(path) = &self.saved {
-            ui.label("Carte exportée")
-                .on_hover_text(path.display().to_string());
-            if ui.button("Ouvrir le fichier").clicked() {
-                self.export_error = open(path).err().map(|error| error.to_string());
-            }
-            if ui.button("Ouvrir le dossier").clicked() {
-                if let Some(folder) = path.parent() {
-                    self.export_error = open(folder).err().map(|error| error.to_string());
+    }
+
+    pub fn status(&mut self, ui: &mut egui::Ui) {
+        if self.pending.is_some() || self.saving.is_some() || self.saved.is_some() {
+            ui.horizontal_wrapped(|ui| {
+                if self.pending.is_some() {
+                    ui.spinner();
+                    ui.weak(tr(ui, "Génération en cours…"));
                 }
-            }
+                if self.saving.is_some() {
+                    ui.spinner();
+                    ui.weak(tr(ui, "Export en cours…"));
+                }
+                if let Some(path) = &self.saved {
+                    ui.label(tr(ui, "Carte exportée"))
+                        .on_hover_text(path.display().to_string());
+                    if ui.button(tr(ui, "Ouvrir le fichier")).clicked() {
+                        self.export_error = open(path).err().map(|error| error.to_string());
+                    }
+                    if ui.button(tr(ui, "Ouvrir le dossier")).clicked() {
+                        if let Some(folder) = path.parent() {
+                            self.export_error = open(folder).err().map(|error| error.to_string());
+                        }
+                    }
+                }
+            });
         }
         if self.export_path.is_none() {
             if let Some(error) = &self.export_error {
@@ -374,7 +451,8 @@ impl Generation {
         };
         let mut visible = true;
         let mut save = false;
-        egui::Window::new("Exporter la carte")
+        egui::Window::new(Language::current(ctx).text("Exporter la carte"))
+            .id(egui::Id::new("map export"))
             .open(&mut visible)
             .collapsible(false)
             .show(ctx, |ui| {
@@ -388,7 +466,7 @@ impl Generation {
                             ("EDM · éditeur", "edm", !is_map),
                             ("MAP · jeu", "map", is_map),
                         ] {
-                            if ui.selectable_label(selected, label).clicked() {
+                            if ui.selectable_label(selected, tr(ui, label)).clicked() {
                                 *path = Path::new(path)
                                     .with_extension(ext)
                                     .to_string_lossy()
@@ -399,7 +477,7 @@ impl Generation {
                             }
                         }
                     });
-                    ui.label("Destination");
+                    ui.label(tr(ui, "Destination"));
                     ui.add(egui::TextEdit::singleline(path).desired_width(460.0));
                     if !Path::new(path)
                         .extension()
@@ -408,23 +486,23 @@ impl Generation {
                         ui.radio_value(
                             &mut self.export_players,
                             ExportPlayers::All,
-                            "Tous les joueurs",
+                            tr(ui, "Tous les joueurs"),
                         );
                         ui.radio_value(
                             &mut self.export_players,
                             ExportPlayers::Placed,
-                            "EDM de test · départs disponibles",
+                            tr(ui, "EDM de test · départs disponibles"),
                         );
                         ui.radio_value(
                             &mut self.export_players,
                             ExportPlayers::Empty,
-                            "EDM vide · aucun joueur",
+                            tr(ui, "EDM vide · aucun joueur"),
                         );
                     }
                     if let Some(error) = &self.export_error {
                         ui.colored_label(ui.visuals().error_fg_color, error);
                     }
-                    save = ui.button("Enregistrer").clicked();
+                    save = ui.button(tr(ui, "Enregistrer")).clicked();
                 });
                 if self.saving.is_some() {
                     ui.spinner();
@@ -506,6 +584,45 @@ impl Generation {
     pub fn close_export(&mut self) {
         self.export_path = None;
     }
+}
+
+fn field(ui: &mut egui::Ui, label: &str, content: impl FnOnce(&mut egui::Ui)) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.spacing_mut().interact_size.y = 27.0;
+        ui.allocate_ui_with_layout(
+            egui::vec2(0.0, 16.0),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.small(label);
+            },
+        );
+        content(ui);
+    });
+}
+
+fn choice<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    id: &str,
+    width: f32,
+    value: &mut T,
+    options: &[(T, &str)],
+    lang: Language,
+) -> bool {
+    let before = *value;
+    let selected = options
+        .iter()
+        .find(|(option, _)| before == *option)
+        .map_or("", |(_, label)| lang.text(label));
+    egui::ComboBox::from_id_salt(id)
+        .width(width)
+        .selected_text(selected)
+        .show_ui(ui, |ui| {
+            for &(option, label) in options {
+                ui.selectable_value(value, option, lang.text(label));
+            }
+        });
+    before != *value
 }
 
 fn save_export(

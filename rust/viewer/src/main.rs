@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod analysis_view;
+mod appearance;
 mod camera;
 mod custom;
 mod departure_view;
@@ -24,6 +25,7 @@ use eframe::egui::{
 use mapgen_edm::Map;
 
 use analysis_view::{Layer, Panel};
+use appearance::{icon, tr, Appearance, Language, Sprites};
 use camera::{Camera, Projection};
 use custom::Custom;
 use departure_view::{DepartureView, Filter};
@@ -407,7 +409,8 @@ struct Viewer {
     island_camera: Option<Camera>,
     projection: Projection,
     show_starts: bool,
-    show_custom: bool,
+    appearance: Appearance,
+    sprites: Sprites,
     panel: Panel,
     workspace: Workspace,
     mining: ChartView,
@@ -436,7 +439,8 @@ impl Viewer {
             island_camera: None,
             projection: Projection::Oblique,
             show_starts: true,
-            show_custom: false,
+            appearance: Appearance::load(ctx),
+            sprites: Sprites::load(ctx),
             panel: Panel::Charts,
             workspace: Workspace::Generation,
             mining: ChartView::default(),
@@ -502,28 +506,45 @@ impl Viewer {
     }
 
     fn toolbar(&mut self, ctx: &Context) {
+        let lang = Language::current(ctx);
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
-            ui.add_space(5.0);
+            ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
+                ui.add(icon(&self.sprites.brand));
                 ui.heading("Settlers III MapGen");
                 ui.separator();
                 ui.strong(&self.image.name);
                 ui.weak(format!(
-                    "{} × {}  ·  {} départs",
+                    "{} × {}",
                     self.image.map.side(),
-                    self.image.map.side(),
-                    self.image.map.starts().len()
+                    self.image.map.side()
                 ));
-                ui.separator();
-                if ui.button("Ouvrir…").clicked() {
-                    self.open_path = Some(String::new());
-                }
-                self.generation.actions(ui, &self.image);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.appearance.controls(ui, &self.sprites);
+                    ui.add_enabled(false, egui::Button::new(lang.text("Session")))
+                        .on_disabled_hover_text(
+                            lang.text("Prévu dans une prochaine étape du portage."),
+                        );
+                    self.generation
+                        .export_button(ui, &self.image, &self.sprites);
+                    if ui
+                        .add(egui::Button::image_and_text(
+                            icon(&self.sprites.open),
+                            lang.text("Ouvrir…"),
+                        ))
+                        .clicked()
+                    {
+                        self.open_path = Some(String::new());
+                    }
+                });
             });
+            ui.separator();
+            self.generation.controls(ui, &self.sprites);
+            self.generation.status(ui);
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
-            ui.add_space(5.0);
+            ui.add_space(4.0);
         });
     }
 
@@ -534,19 +555,20 @@ impl Viewer {
         let mut open = true;
         let mut selected = None;
         let mut reference = false;
-        egui::Window::new("Ouvrir une carte")
+        egui::Window::new(Language::current(ctx).text("Ouvrir une carte"))
+            .id(egui::Id::new("open map"))
             .open(&mut open)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.label("Chemin d’un fichier EDM ou MAP");
+                ui.label(tr(ui, "Chemin d’un fichier EDM ou MAP"));
                 let input = ui.add(egui::TextEdit::singleline(path).desired_width(390.0));
                 let enter =
                     input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                if (ui.button("Ouvrir").clicked() || enter) && !path.trim().is_empty() {
+                if (ui.button(tr(ui, "Ouvrir")).clicked() || enter) && !path.trim().is_empty() {
                     selected = Some(std::path::PathBuf::from(path.trim().trim_matches('"')));
                 }
-                ui.weak("Tu peux aussi déposer un fichier dans la fenêtre.");
-                reference = ui.button("Carte de référence").clicked();
+                ui.weak(tr(ui, "Tu peux aussi déposer un fichier dans la fenêtre."));
+                reference = ui.button(tr(ui, "Carte de référence")).clicked();
             });
         if let Some(path) = selected {
             self.open_file(ctx, &path);
@@ -568,54 +590,53 @@ impl Viewer {
     }
 
     fn side_panel(&mut self, ui: &mut egui::Ui) {
+        let lang = Language::current(ui.ctx());
         ui.horizontal_wrapped(|ui| {
-            for (workspace, label) in [
-                (Workspace::Generation, "Génération"),
-                (Workspace::Analysis, "Analyse"),
-                (Workspace::Archetype, "Archétype"),
+            ui.spacing_mut().interact_size.y = 25.0;
+            for (panel, label) in [
+                (Panel::Diagnostics, "Diagnostic"),
+                (Panel::Statistics, "Statistiques"),
+                (Panel::Charts, "Graphiques"),
             ] {
-                if ui
-                    .selectable_label(self.workspace == workspace, label)
-                    .clicked()
-                {
-                    self.select_workspace(workspace);
+                let active = self.workspace == Workspace::Analysis && self.panel == panel;
+                if ui.selectable_label(active, lang.text(label)).clicked() {
+                    self.panel = panel;
+                    self.select_workspace(Workspace::Analysis);
                 }
             }
+            let mut selected_workspace = self.workspace;
+            for (workspace, label, sprite) in [
+                (Workspace::Generation, "Générateur", &self.sprites.generator),
+                (Workspace::Archetype, "Archétype", &self.sprites.archetype),
+            ] {
+                let button = egui::Button::image_and_text(icon(sprite), lang.text(label))
+                    .selected(self.workspace == workspace);
+                if ui.add(button).clicked() {
+                    selected_workspace = workspace;
+                }
+            }
+            self.select_workspace(selected_workspace);
+            ui.add_enabled(false, egui::Button::new(lang.text("Configurations")))
+                .on_disabled_hover_text(lang.text("Prévu dans une prochaine étape du portage."));
         });
         ui.separator();
         match self.workspace {
             Workspace::Generation => {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.show_custom, false, "Réglages");
-                    ui.selectable_value(&mut self.show_custom, true, "Custom");
-                });
-                if self.show_custom {
-                    self.custom.show(ui);
-                } else {
-                    self.generation.panel(ui, &self.image);
-                }
+                self.generation.result_summary(ui, &self.image);
+                self.custom.show(ui);
             }
             Workspace::Analysis => {
-                ui.horizontal_wrapped(|ui| {
-                    for (panel, label) in [
-                        (Panel::Statistics, "Statistiques"),
-                        (Panel::Charts, "Graphiques"),
-                        (Panel::Diagnostics, "Diagnostic"),
-                    ] {
-                        ui.selectable_value(&mut self.panel, panel, label);
+                if self.panel == Panel::Charts {
+                    let label = if self.analysis_wide {
+                        "Partage équilibré"
+                    } else {
+                        "Élargir"
+                    };
+                    if ui.button(lang.text(label)).clicked() {
+                        self.analysis_wide = !self.analysis_wide;
+                        ui.ctx().request_repaint();
                     }
-                    if self.panel == Panel::Charts {
-                        let label = if self.analysis_wide {
-                            "Partage équilibré"
-                        } else {
-                            "Élargir"
-                        };
-                        if ui.button(label).clicked() {
-                            self.analysis_wide = !self.analysis_wide;
-                            ui.ctx().request_repaint();
-                        }
-                    }
-                });
+                }
                 self.image.request_analysis(ui.ctx());
                 if self.panel == Panel::Diagnostics {
                     self.placed_start_panel(ui);
@@ -631,13 +652,13 @@ impl Viewer {
             }
             Workspace::Archetype => {
                 ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut self.view, View::Map, "Carte");
-                    ui.selectable_value(&mut self.view, View::Relief, "Relief");
-                    ui.selectable_value(&mut self.view, View::Islands, "Îles");
+                    ui.selectable_value(&mut self.view, View::Map, lang.text("Carte"));
+                    ui.selectable_value(&mut self.view, View::Relief, lang.text("Relief"));
+                    ui.selectable_value(&mut self.view, View::Islands, lang.text("Îles"));
                 });
                 match self.view {
                     View::Map => {
-                        ui.weak("Choisis un aperçu du relief ou des îles.");
+                        ui.weak(lang.text("Choisis un aperçu du relief ou des îles."));
                     }
                     View::Relief => self.relief.show(ui),
                     View::Islands => self.islands.show(ui),
@@ -719,11 +740,20 @@ impl Viewer {
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui) {
-        if self.view == View::Map {
-            ui.horizontal_wrapped(|ui| {
-                ui.label("Calque");
+        let lang = Language::current(ui.ctx());
+        let shown_camera = match self.view {
+            View::Map => self.camera.as_ref(),
+            View::Relief => self.relief_camera.as_ref(),
+            View::Islands => self.island_camera.as_ref(),
+        };
+        let mut zoom = 1.0;
+        let mut fit = false;
+        ui.horizontal_wrapped(|ui| {
+            if self.view == View::Map {
+                ui.add(icon(&self.sprites.map));
+                ui.label(lang.text("Vue"));
                 egui::ComboBox::from_id_salt("map layer")
-                    .selected_text(self.layer.label())
+                    .selected_text(lang.text(self.layer.label()))
                     .show_ui(ui, |ui| {
                         for layer in [
                             Layer::Global,
@@ -735,13 +765,46 @@ impl Viewer {
                             Layer::Crops,
                             Layer::Heatmap,
                         ] {
-                            ui.selectable_value(&mut self.layer, layer, layer.label());
+                            ui.selectable_value(&mut self.layer, layer, lang.text(layer.label()));
                         }
                     });
-                ui.selectable_value(&mut self.projection, Projection::Square, "Carré");
-                ui.selectable_value(&mut self.projection, Projection::Oblique, "Oblique");
-                ui.checkbox(&mut self.show_starts, "Départs");
-            });
+            }
+            ui.selectable_value(&mut self.projection, Projection::Square, lang.text("Carré"));
+            ui.selectable_value(
+                &mut self.projection,
+                Projection::Oblique,
+                lang.text("Oblique"),
+            );
+            let starts =
+                egui::Button::image_and_text(icon(&self.sprites.starts), lang.text("Départs"))
+                    .selected(self.show_starts);
+            if ui.add(starts).clicked() {
+                self.show_starts = !self.show_starts;
+            }
+            if ui
+                .button("−")
+                .on_hover_text(lang.text("Dézoomer"))
+                .clicked()
+            {
+                zoom = 0.8;
+            }
+            if ui.button("+").on_hover_text(lang.text("Zoomer")).clicked() {
+                zoom = 1.25;
+            }
+            fit = ui
+                .add(egui::Button::image(icon(&self.sprites.recenter)))
+                .on_hover_text(lang.text("Ajuster"))
+                .clicked();
+            if let Some(camera) = shown_camera {
+                ui.monospace(format!("{:.0} %", 100.0 * camera.scale));
+            }
+        });
+        if self.view == View::Map
+            && matches!(
+                self.layer,
+                Layer::Departures | Layer::Heatmap | Layer::Territories
+            )
+        {
             let (rect, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 60.0), Sense::hover());
             ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -768,18 +831,8 @@ impl Viewer {
                         "Empreintes initiales estimées si la carte ne fournit pas de territoires.",
                     );
                 }
-                if let Some(scope) = &self.mine_focus {
-                    ui.label(&scope.label);
-                }
-            });
-        } else {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.projection, Projection::Square, "Carré");
-                ui.selectable_value(&mut self.projection, Projection::Oblique, "Oblique");
-                ui.checkbox(&mut self.show_starts, "Départs");
             });
         }
-
         let stats = match &self.image.stats {
             Analysis::Ready(stats) => Some(stats.as_ref()),
             _ => None,
@@ -831,23 +884,6 @@ impl Viewer {
                 &mut self.camera,
             )
         };
-        let mut zoom = 1.0;
-        let mut fit = false;
-        ui.horizontal(|ui| {
-            if ui.button("−").on_hover_text("Dézoomer").clicked() {
-                zoom = 0.8;
-            }
-            if ui.button("+").on_hover_text("Zoomer").clicked() {
-                zoom = 1.25;
-            }
-            fit = ui.button("Ajuster").clicked();
-            if let Some(camera) = camera.as_ref() {
-                ui.monospace(format!("{:.0} %", 100.0 * camera.scale));
-            }
-            ui.separator();
-            ui.weak("Molette pour zoomer · glisser pour déplacer");
-        });
-
         let canvas_size = vec2(
             ui.available_width(),
             (ui.available_height() - 34.0).max(1.0),
@@ -877,8 +913,22 @@ impl Viewer {
             }
         }
 
-        painter.rect_filled(rect, 5.0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(rect, 5.0, Color32::from_rgb(12, 14, 16));
         draw_raster(&painter, rect, camera, projection, side, texture);
+        if let Some(scope) = &self.mine_focus {
+            let text = painter.layout_no_wrap(
+                scope.label.clone(),
+                egui::FontId::proportional(13.0),
+                Color32::WHITE,
+            );
+            let at = rect.left_top() + vec2(12.0, 10.0);
+            painter.rect_filled(
+                Rect::from_min_size(at - vec2(5.0, 3.0), text.size() + vec2(10.0, 6.0)),
+                4.0,
+                Color32::from_black_alpha(200),
+            );
+            painter.galley(at, text, Color32::WHITE);
+        }
         if let Some(MapHighlight {
             scope: MapScope::Starts(first, second),
             color,
@@ -1036,7 +1086,7 @@ impl Viewer {
                 }
             }
         } else {
-            ui.weak("Survoler la carte pour lire une case.");
+            ui.weak(tr(ui, "Survoler la carte pour lire une case."));
         }
     }
 }
@@ -1046,7 +1096,6 @@ impl eframe::App for Viewer {
         self.handle_drop(ctx);
         if let Some(result) = self.generation.poll() {
             self.replace(result.and_then(|(name, result)| MapImage::generated(ctx, name, result)));
-            self.show_custom = false;
         }
         if self.relief.poll(ctx) {
             self.relief_camera = None;
@@ -1064,13 +1113,14 @@ impl eframe::App for Viewer {
         let mut panel = egui::SidePanel::right("workspace panel")
             .width_range(302.0..=(screen * 0.57).max(340.0));
         if self.workspace == Workspace::Analysis && self.panel == Panel::Charts {
-            panel = panel.exact_width(screen * if wide { 0.52 } else { 0.38 });
+            panel = panel.exact_width((screen * if wide { 0.52 } else { 0.47 }).max(370.0));
         } else {
-            panel = panel.resizable(true).default_width(430.0);
+            panel = panel.resizable(true).default_width(screen * 0.47);
         }
         panel.show(ctx, |ui| self.side_panel(ui));
         self.open_dialog(ctx);
         self.generation.export_dialog(ctx, &self.image);
+        self.generation.players_dialog(ctx);
         egui::CentralPanel::default().show(ctx, |ui| self.canvas(ui));
     }
 }

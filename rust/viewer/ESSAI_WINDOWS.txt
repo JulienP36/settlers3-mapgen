@@ -66,3 +66,15 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
 16. Dans le menu Calque, essaie Territoires, Chemins, Cultures et Carte
     thermique. Change de ressource dans la carte thermique. Les données de
     chemin et de culture apparaissent lorsque la carte les contient.
+
+Fenêtre principale A
+- Ouvrir Graphiques, modifier le seed et générer sans quitter l’onglet
+  (clic dans le champ seed pour le saisir). Vérifier que le graphique
+  est recalculé pour la nouvelle carte.
+- Tester le dé, la copie du seed et le bouton Civilisations et équipes.
+- Passer au thème clair, puis choisir Deutsch. Vérifier la lisibilité
+  du bandeau, de la carte et du stock minier. Relancer le programme et
+  vérifier que le thème et la langue sont retrouvés.
+- Session, génération de lots et configurations sont des accès réservés
+  aux étapes suivantes. Les libellés de certains panneaux de détail
+  restent provisoirement en français.

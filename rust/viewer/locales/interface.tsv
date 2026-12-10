@@ -1,0 +1,124 @@
+Langue	Language	Sprache	Idioma
+Thème clair · passer au thème sombre	Light theme · switch to dark	Helles Design · zum dunklen Design wechseln	Tema claro · cambiar a oscuro
+Thème sombre · passer au thème clair	Dark theme · switch to light	Dunkles Design · zum hellen Design wechseln	Tema oscuro · cambiar a claro
+Mode	Mode	Modus	Modo
+Archétype	Archetype	Archetyp	Arquetipo
+Départs	Starts	Startpositionen	Posiciones iniciales
+Miroir	Mirror	Spiegelung	Simetría
+Taille	Size	Größe	Tamaño
+Joueurs	Players	Spieler	Jugadores
+Seed	Seed	Seed	Semilla
+Copier	Copy	Kopieren	Copiar
+Copier le seed	Copy seed	Seed kopieren	Copiar semilla
+Nouveau seed	New seed	Neuer Seed	Nueva semilla
+Classique	Classic	Klassisch	Clásico
+Amélioré	Improved	Verbessert	Mejorado
+Continental	Continental	Kontinental	Continental
+Îles individuelles	Individual islands	Einzelinseln	Islas individuales
+Îles par équipe	Team islands	Inseln pro Team	Islas por equipo
+Îles individuelles — relief ondulé	Individual islands — rolling terrain	Einzelinseln — hügeliges Gelände	Islas individuales — relieve ondulado
+Automatique	Automatic	Automatisch	Automático
+Éloignement	Spacing	Abstand	Separación
+Équilibré	Balanced	Ausgewogen	Equilibrado
+Par équipes	By team	Nach Teams	Por equipos
+Îles	Islands	Inseln	Islas
+Aucun	None	Keine	Ninguno
+Axe long	Long axis	Längsachse	Eje largo
+Axe court	Short axis	Querachse	Eje corto
+Les deux	Both	Beide	Ambos
+Générer	Generate	Erzeugen	Generar
+Générer un lot…	Generate a batch…	Kartenserie erzeugen…	Generar un lote…
+Génération en cours…	Generating…	Karte wird erzeugt…	Generando…
+Carte affichée	Displayed map	Angezeigte Karte	Mapa visible
+Civilisations et équipes	Civilizations and teams	Völker und Teams	Civilizaciones y equipos
+Civilisations et équipes…	Civilizations and teams…	Völker und Teams…	Civilizaciones y equipos…
+Joueur	Player	Spieler	Jugador
+Civilisation	Civilization	Volk	Civilización
+Équipe	Team	Team	Equipo
+Nombre d’équipes	Number of teams	Anzahl der Teams	Número de equipos
+Sans équipe	No team	Ohne Team	Sin equipo
+? · Aléatoire	? · Random	? · Zufällig	? · Aleatorio
+— · Sans équipe	— · No team	— · Ohne Team	— · Sin equipo
+Ouvrir…	Open…	Öffnen…	Abrir…
+Ouvrir	Open	Öffnen	Abrir
+Ouvrir une carte	Open a map	Karte öffnen	Abrir un mapa
+Chemin d’un fichier EDM ou MAP	Path to an EDM or MAP file	Pfad zu einer EDM- oder MAP-Datei	Ruta de un archivo EDM o MAP
+Tu peux aussi déposer un fichier dans la fenêtre.	You can also drop a file on the window.	Eine Datei kann auch ins Fenster gezogen werden.	También puedes arrastrar un archivo a la ventana.
+Carte de référence	Reference map	Referenzkarte	Mapa de referencia
+Exporter…	Export…	Exportieren…	Exportar…
+Exporter la carte	Export map	Karte exportieren	Exportar el mapa
+L’export EDM/MAP est disponible pour une carte générée.	EDM/MAP export is available for a generated map.	Der EDM-/MAP-Export ist für erzeugte Karten verfügbar.	La exportación EDM/MAP está disponible para mapas generados.
+Export en cours…	Exporting…	Export läuft…	Exportando…
+Carte exportée	Map exported	Karte exportiert	Mapa exportado
+Ouvrir le fichier	Open file	Datei öffnen	Abrir el archivo
+Ouvrir le dossier	Open folder	Ordner öffnen	Abrir la carpeta
+EDM · éditeur	EDM · editor	EDM · Editor	EDM · editor
+MAP · jeu	MAP · game	MAP · Spiel	MAP · juego
+Destination	Destination	Ziel	Destino
+Tous les joueurs	All players	Alle Spieler	Todos los jugadores
+EDM de test · départs disponibles	Test EDM · available starts	Test-EDM · verfügbare Startpositionen	EDM de prueba · posiciones disponibles
+EDM vide · aucun joueur	Empty EDM · no players	Leere EDM · keine Spieler	EDM vacío · sin jugadores
+Enregistrer	Save	Speichern	Guardar
+Session	Session	Sitzung	Sesión
+Configurations	Configurations	Konfigurationen	Configuraciones
+Prévu dans une prochaine étape du portage.	Planned for a future porting step.	Für einen späteren Schritt der Portierung geplant.	Previsto para una fase posterior de la migración.
+Diagnostic	Diagnostics	Diagnose	Diagnóstico
+Statistiques	Statistics	Statistik	Estadísticas
+Graphiques	Charts	Diagramme	Gráficos
+Générateur	Generator	Generator	Generador
+Partage équilibré	Balanced split	Ausgewogene Aufteilung	División equilibrada
+Élargir	Expand	Verbreitern	Ampliar
+Carte	Map	Karte	Mapa
+Relief	Relief	Relief	Relieve
+Choisis un aperçu du relief ou des îles.	Choose a relief or islands preview.	Wähle eine Vorschau für Relief oder Inseln.	Elige una vista previa del relieve o de las islas.
+Vue	View	Ansicht	Vista
+Vue globale	Overview	Gesamtansicht	Vista general
+Altitudes	Elevations	Höhen	Altitudes
+Ressources	Resources	Ressourcen	Recursos
+Départs valides	Valid starts	Gültige Startpositionen	Posiciones iniciales válidas
+Territoires	Territories	Gebiete	Territorios
+Chemins	Paths	Wege	Caminos
+Cultures	Crops	Feldfrüchte	Cultivos
+Carte thermique	Heat map	Heatmap	Mapa de calor
+Carré	Square	Quadrat	Cuadrado
+Oblique	Oblique	Schräg	Oblicuo
+Dézoomer	Zoom out	Verkleinern	Alejar
+Zoomer	Zoom in	Vergrößern	Acercar
+Ajuster	Fit map	Karte einpassen	Ajustar mapa
+Molette pour zoomer · glisser pour déplacer	Scroll to zoom · drag to pan	Mausrad: Zoom · ziehen: verschieben	Rueda para acercar · arrastra para desplazar
+Survoler la carte pour lire une case.	Hover over the map to inspect a tile.	Zeige auf die Karte, um ein Feld zu prüfen.	Pasa el cursor por el mapa para inspeccionar una casilla.
+Analyse de la carte…	Analyzing map…	Karte wird analysiert…	Analizando el mapa…
+Le calcul de l’analyse a échoué.	Map analysis failed.	Kartenanalyse fehlgeschlagen.	El análisis del mapa ha fallado.
+Lier à la carte	Link to map	Mit Karte verknüpfen	Vincular al mapa
+Exporter la figure…	Export chart…	Diagramm exportieren…	Exportar gráfico…
+Figure exportée	Chart exported	Diagramm exportiert	Gráfico exportado
+Stock minier	Mineral reserves	Mineralvorrat	Reservas mineras
+Familles de terrain	Terrain families	Geländegruppen	Tipos de terreno
+Pierres de construction	Building stones	Bausteine	Piedras de construcción
+Arbres et pousses	Trees and saplings	Bäume und Setzlinge	Árboles y brotes
+Familles d’objets	Object families	Objektgruppen	Tipos de objetos
+Hauteurs terrestres	Land elevations	Landhöhen	Altitudes terrestres
+Agriculture	Agriculture	Landwirtschaft	Agricultura
+Distance au joueur le plus proche	Distance to nearest player	Abstand zum nächsten Spieler	Distancia al jugador más cercano
+Arbres proches	Nearby trees	Bäume in der Nähe	Árboles cercanos
+Pierres proches	Nearby stones	Steine in der Nähe	Piedras cercanas
+Poissons proches	Nearby fish	Fische in der Nähe	Peces cercanos
+Minerais proches	Nearby minerals	Erze in der Nähe	Minerales cercanos
+Taille des îles	Island sizes	Inselgrößen	Tamaño de las islas
+Taille des massifs	Massif sizes	Gebirgsgrößen	Tamaño de los macizos
+Taille des lacs	Lake sizes	Seegrößen	Tamaño de los lagos
+Taille des rivières	River sizes	Flussgrößen	Tamaño de los ríos
+Unités de minerai	Mineral units	Erzeinheiten	Unidades de mineral
+À ciel ouvert	Exposed	Freiliegend	Al descubierto
+Sous neige	Under snow	Unter Schnee	Bajo la nieve
+Survole un segment pour lire son stock.	Hover over a segment to read its reserves.	Zeige auf ein Segment, um den Vorrat zu sehen.	Pasa el cursor sobre un segmento para ver sus reservas.
+Charbon	Coal	Kohle	Carbón
+Fer	Iron	Eisen	Hierro
+Or	Gold	Gold	Oro
+Gemmes	Gems	Edelsteine	Gemas
+Soufre	Sulfur	Schwefel	Azufre
+Choisir	Choose	Auswählen	Elegir
+Romains	Romans	Römer	Romanos
+Égyptiens	Egyptians	Ägypter	Egipcios
+Asiatiques	Asians	Asiaten	Asiáticos
+Amazones	Amazons	Amazonen	Amazonas

@@ -1,0 +1,252 @@
+use std::{collections::HashMap, fs, path::PathBuf, sync::OnceLock};
+
+use eframe::egui::{self, Context, Id, TextureHandle, TextureOptions, Ui, Vec2};
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Language {
+    #[default]
+    French,
+    English,
+    German,
+    Spanish,
+}
+
+impl Language {
+    pub const ALL: [Self; 4] = [Self::French, Self::English, Self::German, Self::Spanish];
+
+    pub fn from_code(code: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|lang| lang.code() == code)
+            .unwrap_or_default()
+    }
+
+    pub fn current(ctx: &Context) -> Self {
+        ctx.data(|data| data.get_temp(Id::new("mapgen.language")))
+            .unwrap_or_default()
+    }
+
+    fn code(self) -> &'static str {
+        ["fr", "en", "de", "es"][self as usize]
+    }
+
+    fn name(self) -> &'static str {
+        ["Français", "English", "Deutsch", "Español"][self as usize]
+    }
+
+    pub fn text<'a>(self, key: &'a str) -> &'a str {
+        if self == Self::French {
+            return key;
+        }
+        static CATALOG: OnceLock<HashMap<&'static str, [&'static str; 3]>> = OnceLock::new();
+        let entries = CATALOG.get_or_init(|| {
+            include_str!("../locales/interface.tsv")
+                .lines()
+                .filter_map(|line| {
+                    let mut fields = line.split('\t');
+                    Some((
+                        fields.next()?,
+                        [fields.next()?, fields.next()?, fields.next()?],
+                    ))
+                })
+                .collect()
+        });
+        entries
+            .get(key)
+            .map(|values| values[self as usize - 1])
+            .unwrap_or(key)
+    }
+}
+
+pub fn tr<'a>(ui: &Ui, key: &'a str) -> &'a str {
+    Language::current(ui.ctx()).text(key)
+}
+
+#[derive(Default)]
+pub struct Appearance {
+    language: Language,
+    light: bool,
+}
+
+impl Appearance {
+    fn path() -> Option<PathBuf> {
+        let root = if cfg!(windows) {
+            std::env::var_os("APPDATA").map(PathBuf::from)
+        } else {
+            std::env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .or_else(|| {
+                    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config"))
+                })
+        }?;
+        Some(root.join("Settlers3MapGen").join("rust-viewer-appearance"))
+    }
+
+    pub fn load(ctx: &Context) -> Self {
+        let contents = Self::path()
+            .and_then(|path| fs::read_to_string(path).ok())
+            .unwrap_or_default();
+        let appearance = Self {
+            language: Language::from_code(contents.lines().next().unwrap_or_default()),
+            light: contents.lines().nth(1) == Some("light"),
+        };
+        appearance.apply(ctx);
+        appearance
+    }
+
+    fn apply(&self, ctx: &Context) {
+        ctx.data_mut(|data| data.insert_temp(Id::new("mapgen.language"), self.language));
+        let visuals = if self.light {
+            egui::Visuals::light()
+        } else {
+            egui::Visuals::dark()
+        };
+        ctx.set_visuals(visuals);
+    }
+
+    fn save(&self) -> std::io::Result<()> {
+        let Some(path) = Self::path() else {
+            return Ok(());
+        };
+        let Some(parent) = path.parent() else {
+            return Ok(());
+        };
+        fs::create_dir_all(parent)?;
+        let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+        let theme = if self.light { "light" } else { "dark" };
+        fs::write(&temporary, format!("{}\n{theme}\n", self.language.code()))?;
+        fs::rename(temporary, path)
+    }
+
+    pub fn controls(&mut self, ui: &mut Ui, sprites: &Sprites) {
+        let current = self.language;
+        let theme = if self.light {
+            &sprites.sun
+        } else {
+            &sprites.moon
+        };
+        let tooltip = if self.light {
+            "Thème clair · passer au thème sombre"
+        } else {
+            "Thème sombre · passer au thème clair"
+        };
+        let change_theme = ui
+            .add_sized([32.0, 27.0], egui::Button::image(icon(theme)))
+            .on_hover_text(current.text(tooltip))
+            .clicked();
+        let flag = &sprites.flags[current as usize];
+        egui::menu::menu_custom_button(
+            ui,
+            egui::Button::image_and_text(icon(flag), current.name()),
+            |ui| {
+                for language in Language::ALL {
+                    let button = egui::Button::image_and_text(
+                        icon(&sprites.flags[language as usize]),
+                        language.name(),
+                    )
+                    .selected(language == current);
+                    if ui.add(button).clicked() {
+                        self.language = language;
+                        ui.close_menu();
+                    }
+                }
+            },
+        )
+        .response
+        .on_hover_text(current.text("Langue"));
+        if change_theme {
+            self.light = !self.light;
+        }
+        if change_theme || self.language != current {
+            self.apply(ui.ctx());
+            if let Err(error) = self.save() {
+                eprintln!("MapGen appearance: {error}");
+            }
+        }
+    }
+}
+
+pub fn icon(texture: &TextureHandle) -> egui::Image<'_> {
+    egui::Image::new(texture).fit_to_exact_size(Vec2::new(18.0, 18.0))
+}
+
+pub struct Sprites {
+    flags: [TextureHandle; 4],
+    sun: TextureHandle,
+    moon: TextureHandle,
+    pub open: TextureHandle,
+    pub export: TextureHandle,
+    pub dice: TextureHandle,
+    pub recenter: TextureHandle,
+    pub map: TextureHandle,
+    pub starts: TextureHandle,
+    pub generator: TextureHandle,
+    pub archetype: TextureHandle,
+    pub brand: TextureHandle,
+}
+
+impl Sprites {
+    pub fn load(ctx: &Context) -> Self {
+        macro_rules! asset {
+            ($name:literal,$path:literal) => {
+                ctx.load_texture(
+                    $name,
+                    decode(include_bytes!($path)),
+                    TextureOptions::NEAREST,
+                )
+            };
+        }
+        Self {
+            flags: [
+                asset!("flag-fr", "../assets/drapeau_fr.png"),
+                asset!("flag-en", "../assets/drapeau_en.png"),
+                asset!("flag-de", "../assets/drapeau_de.png"),
+                asset!("flag-es", "../assets/drapeau_es.png"),
+            ],
+            sun: asset!("sun", "../assets/soleil.png"),
+            moon: asset!("moon", "../assets/lune.png"),
+            open: asset!("open", "../../../assets/sprites/mask_editor/import.png"),
+            export: asset!("export", "../../../assets/sprites/mask_editor/export.png"),
+            dice: asset!("dice", "../../../assets/sprites/ui/seed_dice.png"),
+            recenter: asset!("recenter", "../assets/recadrer.png"),
+            map: asset!("map", "../../../assets/sprites/views/global.png"),
+            starts: asset!("starts", "../assets/drapeau.png"),
+            generator: asset!("generator", "../assets/marteau.png"),
+            archetype: asset!("archetype", "../assets/montagne.png"),
+            brand: asset!("brand", "../../../assets/Settlers3MapGen_64.png"),
+        }
+    }
+}
+
+fn decode(bytes: &[u8]) -> egui::ColorImage {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(
+        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+    );
+    let mut reader = decoder.read_info().expect("bundled sprite PNG");
+    let mut output = vec![0; reader.output_buffer_size().expect("bundled sprite size")];
+    let frame = reader
+        .next_frame(&mut output)
+        .expect("bundled sprite pixels");
+    let size = [frame.width as usize, frame.height as usize];
+    let output = &output[..frame.buffer_size()];
+    match frame.color_type {
+        png::ColorType::Rgba => egui::ColorImage::from_rgba_unmultiplied(size, output),
+        png::ColorType::Rgb => egui::ColorImage::from_rgb(size, output),
+        png::ColorType::Grayscale | png::ColorType::GrayscaleAlpha => {
+            let rgba: Vec<_> = if frame.color_type == png::ColorType::Grayscale {
+                output
+                    .iter()
+                    .flat_map(|&gray| [gray, gray, gray, 255])
+                    .collect()
+            } else {
+                output
+                    .chunks_exact(2)
+                    .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                    .collect()
+            };
+            egui::ColorImage::from_rgba_unmultiplied(size, &rgba)
+        }
+        png::ColorType::Indexed => unreachable!("PNG decoder expands indexed sprites"),
+    }
+}

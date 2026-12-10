@@ -5,6 +5,7 @@ use mapgen_edm::analysis::{
 };
 
 use crate::{
+    appearance::tr,
     mining_view::{format_number, ChartView, MapHighlight, MapScope},
     Analysis, MapImage,
 };
@@ -170,14 +171,14 @@ pub fn show(
         Analysis::Failed => {
             ui.colored_label(
                 ui.visuals().error_fg_color,
-                "Le calcul de l’analyse a échoué.",
+                tr(ui, "Le calcul de l’analyse a échoué."),
             );
             return None;
         }
         Analysis::Idle | Analysis::Pending(_) => {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label("Analyse de la carte…");
+                ui.label(tr(ui, "Analyse de la carte…"));
             });
             return None;
         }
@@ -228,7 +229,7 @@ fn diagnostics(ui: &mut egui::Ui, image: &MapImage, stats: &MapStats) {
 }
 
 fn statistics(ui: &mut egui::Ui, image: &MapImage, stats: &MapStats) {
-    ui.heading("Statistiques");
+    ui.heading(tr(ui, "Statistiques"));
     let side = image.map.side();
     let cells = side * side;
     let water = stats.families[7];
@@ -360,12 +361,12 @@ fn charts(
     mining: &mut ChartView,
     name: &str,
 ) -> Option<MapHighlight> {
-    ui.heading("Graphiques");
+    ui.heading(tr(ui, "Graphiques"));
     egui::ComboBox::from_id_salt("analysis chart choice")
-        .selected_text(CHARTS[*selected])
+        .selected_text(tr(ui, CHARTS[*selected]))
         .show_ui(ui, |ui| {
             for (i, title) in CHARTS.iter().enumerate() {
-                ui.selectable_value(selected, i, *title);
+                ui.selectable_value(selected, i, tr(ui, title));
             }
         });
     if *selected == 1 {
@@ -605,7 +606,7 @@ fn charts(
         }
     };
     if group.is_empty() {
-        ui.weak("Aucune donnée pour cette carte.");
+        ui.weak(tr(ui, "Aucune donnée pour cette carte."));
         return None;
     }
     let linked = group
@@ -613,7 +614,7 @@ fn charts(
         .any(|bar| bar.focus.iter().any(Option::is_some));
     let export = mining.controls(ui, linked);
     let figure = ui.scope(|ui| {
-        ui.heading(CHARTS[*selected]);
+        ui.heading(tr(ui, CHARTS[*selected]));
         ui.weak(unit);
         if let Some(note) = note {
             ui.weak(note);
