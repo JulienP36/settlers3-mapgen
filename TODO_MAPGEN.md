@@ -168,6 +168,21 @@ hors quotas sont conservés. Maximum 768 ; Petites îles abandonné ; Archipel h
 
 ## Portage Rust — décision du 8 décembre 2026
 
+**Priorité actuelle — parité complète avec la R4.** La progression par lots
+est suspendue. Reprendre tous les parcours existants et à porter, en préservant
+les capacités disponibles. Voir `references/SETTLERS3_AUDIT_PARITE_RUST_R4_20261210.md`.
+La disposition A à deux rangées est approuvée et implémentée pour essai.
+Évaluer séparément fonctionnement, parité et validation à l’usage.
+
+- [x] Disposition A sur deux rangées validée visuellement par Julien.
+- [ ] Réexport d’un EDM/MAP ouvert : valider les fichiers de conversion
+  dans l’éditeur et en jeu, avec deux alliances sur Îles par équipe.
+- [x] Maquettes Rust des 17 figures approuvées par Julien le 11 décembre.
+- [ ] Valider le premier rendu Rust sous Windows : barres verticales, palettes
+  R4, descriptions au survol, liaison à la vue, export PNG et comparaison A/B.
+  Les deux emplacements sont accessibles dans Session. Les fonctionnalités
+  d’historique de session et le centre d’export complet restent à reprendre.
+
 - [x] Étape 0 : fixer le périmètre, la reprise GitHub, les références R4 et
   la provenance du futur jeu de sprites.
 - [x] Étape 1 — lecteur EDM/MAP et rendu global carré. Parité R4 confirmée

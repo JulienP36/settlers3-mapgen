@@ -127,3 +127,94 @@ Le MAP nécessite des départs pour tous les joueurs.	MAP requires starts for al
 Copie à l’identique du fichier ouvert.	Exact copy of the opened file.	Unveränderte Kopie der geöffneten Datei.	Copia exacta del archivo abierto.
 Conversion avec le modèle du format cible. Les blocs spécifiques au format source restent dans l’original.	Conversion uses the destination format template. Format-specific source blocks stay in the original file.	Die Konvertierung verwendet die Vorlage des Zielformats. Formatspezifische Blöcke bleiben in der Originaldatei.	La conversión usa la plantilla del formato de destino. Los bloques específicos del formato original se conservan en el archivo de origen.
 L’EDM vide reprend le terrain et les ressources de la grille.	The empty EDM retains the terrain and grid resources.	Die leere EDM-Datei behält Gelände und Ressourcen des Rasters.	El EDM vacío conserva el terreno y los recursos de la cuadrícula.
+Stock des pierres de construction	Building stone stock	Bausteinvorrat	Reservas de piedra de construcción
+Distribution des hauteurs terrestres	Land height distribution	Verteilung der Landhöhen	Distribución de alturas terrestres
+Stock minier proche	Nearby mining stock	Mineralvorrat in der Nähe	Minerales cercanos
+Comparaison A/B	A/B comparison	A/B-Vergleich	Comparación A/B
+Pierres décoratives	Decorative stones	Dekorative Steine	Piedras decorativas
+Épaves	Wrecks	Wracks	Naufragios
+Tombes	Graves	Gräber	Tumbas
+Plantes et champignons	Plants and fungi	Pflanzen und Pilze	Plantas y hongos
+Souches	Stumps	Baumstümpfe	Tocones
+Arbres morts	Dead trees	Tote Bäume	Árboles muertos
+Décors désertiques	Desert props	Wüstendekor	Decoración desértica
+Fleurs et buissons	Flowers and bushes	Blumen und Büsche	Flores y arbustos
+Roseaux	Reeds	Schilf	Juncos
+Arbres adultes	Adult trees	Ausgewachsene Bäume	Árboles adultos
+Petites pousses	Small saplings	Kleine Setzlinge	Retoños pequeños
+Récifs	Reefs	Riffe	Arrecifes
+Grosses pierres	Big stones	Große Steine	Piedras grandes
+Pierres de bordure	Border stones	Randsteine	Piedras de borde
+Petites pierres	Small stones	Kleine Steine	Piedras pequeñas
+Petites plantes	Small plants	Kleine Pflanzen	Plantas pequeñas
+Champignons	Toadstools	Pilze	Hongos
+Cactus	Cacti	Kakteen	Cactus
+Squelettes	Skeletons	Skelette	Esqueletos
+Petites fleurs	Small flowers	Kleine Blumen	Flores pequeñas
+Petits buissons	Small bushes	Kleine Büsche	Arbustos pequeños
+Buissons	Bushes	Büsche	Arbustos
+Palmiers adultes	Adult palms	Ausgewachsene Palmen	Palmeras adultas
+Lier à la vue	Link to view	Mit Ansicht verknüpfen	Vincular a la vista
+Vide	Empty	Leer	Vacío
+Vider	Clear	Leeren	Vaciar
+Affecter la carte à A	Assign map to A	Karte A zuweisen	Asignar mapa a A
+Affecter la carte à B	Assign map to B	Karte B zuweisen	Asignar mapa a B
+Affecte deux cartes aux emplacements A et B dans Session.	Assign two maps to slots A and B in Session.	Weise unter Sitzung den Plätzen A und B zwei Karten zu.	Asigna dos mapas a los espacios A y B en Sesión.
+Aucune donnée pour cette carte.	No data for this map.	Keine Daten für diese Karte.	No hay datos para este mapa.
+Aucune culture sur la carte affichée	No crops on the displayed map	Keine Nutzpflanzen auf der angezeigten Karte	No hay cultivos en el mapa mostrado
+Affiche la figure entière avant de l’exporter.	Show the entire chart before exporting.	Zeige vor dem Export das ganze Diagramm an.	Muestra el gráfico completo antes de exportarlo.
+Herbe verte	Green grass	Grünes Gras	Hierba verde
+Détails d’herbe	Grass details	Grasdetails	Detalles de hierba
+Herbe sèche	Dry grass	Trockenes Gras	Hierba seca
+Roche	Rocky	Fels	Roca
+Patch d’herbe rocheuse	Rocky grass patch	Felsgrasfleck	Parche de hierba rocosa
+Mer	Ocean	Meer	Mar
+Lacs	Lakes	Seen	Lagos
+Terre	Land	Land	Tierra
+Cases terrestres	Land cells	Landzellen	Celdas terrestres
+Stock pierre	Stone stock	Steinvorrat	Reserva de piedra
+Stock poisson	Fish stock	Fischvorrat	Reserva de peces
+Pierre	Stone	Stein	Piedra
+Poisson	Fish	Fisch	Pez
+Épuisé	Exhausted	Erschöpft	Agotado
+1 pierre	1 stone	1 Stein	1 piedra
+pierres	stones	Steine	piedras
+piles	piles	Haufen	pilas
+cases	cells	Felder	celdas
+objets	objects	Objekte	objetos
+arbres	trees	Bäume	árboles
+hauteur	height	Höhe	altura
+Unités de stock	Stock units	Vorratseinheiten	Unidades de reserva
+Teinte claire = sous neige	Lighter shade = under snow	Heller Farbton = unter Schnee	Tono claro = bajo nieve
+Pousses stade 2	Stage 2 saplings	Setzlinge Stufe 2	Retoños etapa 2
+Pousses stade 1	Stage 1 saplings	Setzlinge Stufe 1	Retoños etapa 1
+Plantations	Plantations	Pflanzungen	Plantaciones
+Survole un segment pour voir la sous-famille et les IDs.	Hover a segment to see its subgroup and IDs.	Zeige auf ein Segment für Untergruppe und IDs.	Pasa por un segmento para ver su subgrupo e IDs.
+P10 bas	P10 low	P10 niedrig	P10 bajo
+P25 bas	P25 low	P25 niedrig	P25 bajo
+Médiane	Median	Median	Mediana
+P75 haut	P75 high	P75 hoch	P75 alto
+P90 haut	P90 high	P90 hoch	P90 alto
+P95 haut	P95 high	P95 hoch	P95 alto
+P99 haut	P99 high	P99 hoch	P99 alto
+Maximum	Maximum	Maximum	Máximo
+Blé	Wheat	Weizen	Trigo
+Vigne	Vine	Weinreben	Vid
+Riz	Rice	Reis	Arroz
+Nids d’abeilles	Bee nests	Bienennester	Nidos de abejas
+Foncé : 0–50 HEX · clair : 51–100 HEX	Dark: 0–50 HEX · light: 51–100 HEX	Dunkel: 0–50 HEX · hell: 51–100 HEX	Oscuro: 0–50 HEX · claro: 51–100 HEX
+Barre gauche : 0–50 HEX · droite : 51–100 HEX	Left bar: 0–50 HEX · right: 51–100 HEX	Linker Balken: 0–50 HEX · rechter: 51–100 HEX	Barra izquierda: 0–50 HEX · derecha: 51–100 HEX
+20 plus grandes composantes	20 largest components	20 größte Komponenten	20 componentes más grandes
+Même échelle pour A et B sur une ligne.	Same scale for A and B within each row.	Gleiche Skala für A und B je Zeile.	Misma escala para A y B en cada fila.
+IDs de terrain	Terrain IDs	Gelände-IDs	IDs de terreno
+IDs d’objet	Object IDs	Objekt-IDs	IDs de objeto
+IDs de ressource	Resource IDs	Ressourcen-IDs	IDs de recurso
+Herbe	Grass	Gras	Hierba
+Montagne	Mountain	Gebirge	Montaña
+Désert	Desert	Wüste	Desierto
+Marais	Swamp	Sumpf	Pantano
+Boue	Mud	Schlamm	Barro
+Rivage	Shore	Küste	Costa
+Rivière	River	Fluss	Río
+Eau	Water	Wasser	Agua
+Neige	Snow	Schnee	Nieve

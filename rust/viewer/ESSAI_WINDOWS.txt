@@ -37,7 +37,7 @@ La carte de référence Échappée 768 et ses 12 départs sont intégrés.
    L’export applique à une copie la préparation d’altitude de l’éditeur.
 9. Dans « Carte », ouvre « Diagnostics », « Statistiques » et « Graphiques ».
    Échappée doit afficher 12 départs et 392 892 unités de poisson. Essaie les
-   graphiques « Stock minier » et « Minerais proches ». Passe de « Vue globale »
+   graphiques « Stock minier » et « Stock minier proche ». Passe de « Vue globale »
    à « Altitudes » ou « Ressources », puis survole une case pour lire son
    altitude et sa pente maximale. Génère ensuite une nouvelle carte et vérifie
    que les panneaux affichent les valeurs de cette nouvelle carte.
@@ -75,7 +75,7 @@ Fenêtre principale A
 - Passer au thème clair, puis choisir Deutsch. Vérifier la lisibilité
   du bandeau, de la carte et du stock minier. Relancer le programme et
   vérifier que le thème et la langue sont retrouvés.
-- Session, génération de lots et configurations sont des accès réservés
+- Génération de lots et configurations sont des accès réservés
   aux étapes suivantes. Les libellés de certains panneaux de détail
   restent provisoirement en français.
 
@@ -88,3 +88,14 @@ Réexport de carte ouverte
   le nouveau fichier doit être identique octet pour octet.
 - Pour un EDM sans départ, le bouton MAP est grisé. Le fichier d’origine
   reste intact. Les sorties existantes ne sont pas écrasées.
+
+Graphiques
+- Ouvrir Stock minier et survoler une barre pour lire les IDs et voir la
+  sélection sur la carte. Désactiver « Lier à la vue » et refaire le survol.
+- Charger une Continental puis sélectionner « Stock minier proche ».
+  Chaque joueur a deux colonnes empilées (0–50 HEX et 51–100 HEX).
+- Dans Session, affecter la Continental à A, charger une autre carte et
+  l’affecter à B. Sélectionner « Comparaison A/B ». Les huit mesures
+  comparent les deux cartes. Le bouton « Vider » libère un emplacement.
+- Essayer « Exporter… » depuis Graphiques avec la figure entière visible.
+  Le PNG est écrit dans output, à côté de l’exécutable.

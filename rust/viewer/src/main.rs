@@ -3,6 +3,8 @@
 mod analysis_view;
 mod appearance;
 mod camera;
+mod chart_data;
+mod chart_view;
 mod custom;
 mod departure_view;
 mod generation;
@@ -74,8 +76,8 @@ struct GeneratedData {
 
 enum Analysis {
     Idle,
-    Pending(mpsc::Receiver<Box<MapStats>>),
-    Ready(Box<MapStats>),
+    Pending(mpsc::Receiver<Arc<MapStats>>),
+    Ready(Arc<MapStats>),
     Failed,
 }
 
@@ -303,7 +305,7 @@ impl MapImage {
                     .name("map analysis".into())
                     .spawn(move || {
                         let stats = MapStats::from_map(&map, starts);
-                        if send.send(Box::new(stats)).is_ok() {
+                        if send.send(Arc::new(stats)).is_ok() {
                             ctx.request_repaint();
                         }
                     });
@@ -423,6 +425,8 @@ struct Viewer {
     panel: Panel,
     workspace: Workspace,
     mining: ChartView,
+    comparison: chart_view::ComparisonSlots,
+    session_open: bool,
     mine_focus: Option<MapHighlight>,
     selected_start: Option<usize>,
     analysis_wide: bool,
@@ -458,6 +462,8 @@ impl Viewer {
             panel: Panel::Charts,
             workspace: Workspace::Generation,
             mining: ChartView::default(),
+            comparison: chart_view::ComparisonSlots::default(),
+            session_open: false,
             mine_focus: None,
             selected_start: None,
             analysis_wide: false,
@@ -535,10 +541,9 @@ impl Viewer {
                 ));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.appearance.controls(ui, &self.sprites);
-                    ui.add_enabled(false, egui::Button::new(lang.text("Session")))
-                        .on_disabled_hover_text(
-                            lang.text("Prévu dans une prochaine étape du portage."),
-                        );
+                    if ui.button(lang.text("Session")).clicked() {
+                        self.session_open = !self.session_open;
+                    }
                     self.generation
                         .export_button(ui, &self.image, &self.sprites);
                     if ui
@@ -667,6 +672,7 @@ impl Viewer {
                     self.panel,
                     &mut self.chart,
                     &mut self.mining,
+                    &self.comparison,
                 );
             }
             Workspace::Archetype => {
@@ -1137,6 +1143,14 @@ impl eframe::App for Viewer {
             panel = panel.resizable(true).default_width(screen * 0.47);
         }
         panel.show(ctx, |ui| self.side_panel(ui));
+        if self.session_open {
+            self.image.request_analysis(ctx);
+            egui::Window::new(Language::current(ctx).text("Session"))
+                .id(egui::Id::new("comparison slots"))
+                .open(&mut self.session_open)
+                .collapsible(false)
+                .show(ctx, |ui| self.comparison.menu(ui, &self.image));
+        }
         self.open_dialog(ctx);
         self.generation.export_dialog(ctx, &self.image);
         self.generation.players_dialog(ctx);
