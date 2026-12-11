@@ -142,12 +142,7 @@ pub fn show(
                 .fill(surface)
                 .inner_margin(egui::Margin::same(12));
             frame.show(ui, |ui| {
-                let ink = if dark {
-                    Color32::from_rgb(237, 240, 242)
-                } else {
-                    Color32::from_rgb(32, 41, 46)
-                };
-                ui.visuals_mut().override_text_color = Some(ink);
+                ui.visuals_mut().override_text_color = Some(chart_ink(ui));
                 ui.heading(egui::RichText::new(tr(ui, title)).strong());
                 if !figure.unit.is_empty() {
                     ui.colored_label(chart_muted(ui), tr(ui, figure.unit));
@@ -215,6 +210,14 @@ fn axis(max: f64) -> (f64, u32) {
     (step, (max * 1.1 / step).ceil() as u32)
 }
 
+fn chart_ink(ui: &egui::Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        Color32::from_rgb(237, 240, 242)
+    } else {
+        Color32::from_rgb(32, 41, 46)
+    }
+}
+
 fn chart_muted(ui: &egui::Ui) -> Color32 {
     if ui.visuals().dark_mode {
         Color32::from_rgb(185, 195, 202)
@@ -265,6 +268,25 @@ fn id_ranges(ids: &[u8]) -> String {
     parts.join(", ")
 }
 
+fn show_tooltip(ui: &egui::Ui, name: &str, segment: &Segment, unit: &str) {
+    if let Some(pointer) = ui.ctx().input(|input| input.pointer.hover_pos()) {
+        // A plot has exactly one hovered segment. Keep its popover separate
+        // from the scroll area so the chart boundary cannot clip its content.
+        egui::Area::new(ui.id().with("chart segment details"))
+            .order(egui::Order::Tooltip)
+            .interactable(false)
+            .fixed_pos(pointer + vec2(15.0, 15.0))
+            .constrain_to(ui.ctx().screen_rect().shrink(4.0))
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_max_width(320.0);
+                    ui.visuals_mut().override_text_color = Some(chart_ink(ui));
+                    tooltip(ui, name, segment, unit);
+                });
+            });
+    }
+}
+
 fn tooltip(ui: &mut egui::Ui, name: &str, segment: &Segment, unit: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
@@ -288,7 +310,7 @@ fn tooltip(ui: &mut egui::Ui, name: &str, segment: &Segment, unit: &str) {
             }
             Detail::Fish => format!("{} · 1–15", tr(ui, "IDs de ressource")),
         };
-        ui.weak(text);
+        ui.colored_label(chart_muted(ui), text);
     }
 }
 
@@ -409,7 +431,7 @@ fn vertical_chart(
                         label.clone()
                     };
                     let title = segment_name(ui, &prefix, segment);
-                    hit.on_hover_ui_at_pointer(|ui| tooltip(ui, &title, segment, figure.unit));
+                    show_tooltip(ui, &title, segment, figure.unit);
                     focus = segment.scope.map(|scope| MapHighlight {
                         scope,
                         color: segment.color,
@@ -609,12 +631,14 @@ fn paired_chart(ui: &mut egui::Ui, figure: &Figure, a: &str, b: &str) {
                 }
                 let area = Rect::from_min_max(pos2(left, y), pos2(right, y + 16.0));
                 painter.rect_filled(area, 0, segment.color);
-                let key = format!("{} · {label}", if j == 0 { "A" } else { "B" });
-                let name = segment_name(ui, &key, segment);
-                ui.interact(area, response.id.with((i, j, k)), Sense::hover())
-                    .on_hover_ui_at_pointer(|ui| {
-                        tooltip(ui, &name, segment, "");
-                    });
+                if ui
+                    .interact(area, response.id.with((i, j, k)), Sense::hover())
+                    .hovered()
+                {
+                    let key = format!("{} · {label}", if j == 0 { "A" } else { "B" });
+                    let name = segment_name(ui, &key, segment);
+                    show_tooltip(ui, &name, segment, "");
+                }
                 left = right;
             }
             painter.rect_stroke(rect, 0, grid, StrokeKind::Inside);
