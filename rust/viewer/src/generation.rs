@@ -58,7 +58,7 @@ pub struct Generation {
     players: [PlayerOptions; 20],
     random_team_count: u8,
     players_open: bool,
-    pending: Option<Receiver<Result<(String, PlayableMap), String>>>,
+    pending: Option<Receiver<Result<(String, String, PlayableMap), String>>>,
     export_path: Option<String>,
     saving: Option<Receiver<Result<PathBuf, String>>>,
     export_players: ExportPlayers,
@@ -350,9 +350,9 @@ impl Generation {
                     |ui| {
                         for check in &result.checks {
                             if check.passed {
-                                ui.label(check.label);
+                                ui.label(&check.label);
                             } else {
-                                ui.colored_label(ui.visuals().warn_fg_color, check.label);
+                                ui.colored_label(ui.visuals().warn_fg_color, &check.label);
                             }
                         }
                     },
@@ -576,13 +576,37 @@ impl Generation {
             "{prefix}{geography}-{}-{}-{}J",
             self.side, self.seed, self.count
         );
+        let engine = if self.engine == EngineMode::Classic {
+            "Classique"
+        } else {
+            "Amélioré"
+        };
+        let departure = DEPARTURES
+            .iter()
+            .find(|(mode, _)| *mode == self.departure)
+            .map(|(_, label)| *label)
+            .unwrap_or("");
+        let mirror = match self.mirror {
+            MirrorMode::None => "Aucun",
+            MirrorMode::Long => "Axe long",
+            MirrorMode::Short => "Axe court",
+            MirrorMode::Both => "Les deux",
+        };
+        let players = request
+            .players
+            .iter()
+            .map(|p| format!("{}/{}", p.nation, p.team))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let recipe = format!("{engine} · {geography} · Seed {} · {} joueurs · {departure} · {mirror} · {} équipes aléatoires\nCivilisations/équipes demandées · {players}",
+            request.seed, request.players.len(), request.random_team_count);
         let ctx = ctx.clone();
         let (sender, receiver) = mpsc::channel();
         self.export_error = None;
         match thread::Builder::new()
             .name("generation".into())
             .spawn(move || {
-                let _ = sender.send(request.generate().map(|map| (name, map)));
+                let _ = sender.send(request.generate().map(|map| (name, recipe, map)));
                 ctx.request_repaint();
             }) {
             Ok(_) => self.pending = Some(receiver),
@@ -590,7 +614,7 @@ impl Generation {
         }
     }
 
-    pub fn poll(&mut self) -> Option<Result<(String, PlayableMap), String>> {
+    pub fn poll(&mut self) -> Option<Result<(String, String, PlayableMap), String>> {
         let result = match self.pending.as_ref()?.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return None,

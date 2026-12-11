@@ -12,6 +12,7 @@ mod heatmap;
 mod island_view;
 mod mining_view;
 mod relief_view;
+mod session;
 
 use std::{
     cell::OnceCell,
@@ -37,7 +38,7 @@ use island_view::IslandView;
 use mapgen_edm::{
     analysis::MapStats,
     export::{ExportFormat, ExportGoods, ExportSlot},
-    relief::{placed_start_checks, IslandCheck, PlacedStartCheck, PlayableMap},
+    relief::{placed_start_checks, PlacedStartCheck, PlayableMap},
 };
 use mining_view::{ChartView, HighlightCache, MapHighlight, MapScope};
 use relief_view::ReliefView;
@@ -68,10 +69,17 @@ const PLAYER_COLORS: [(u8, u8, u8); 20] = [
     (125, 160, 205),
 ];
 
+#[derive(Clone)]
 struct GeneratedData {
     goods: ExportGoods,
     slots: Vec<ExportSlot>,
-    checks: Vec<IslandCheck>,
+    checks: Vec<GenerationCheck>,
+}
+
+#[derive(Clone)]
+struct GenerationCheck {
+    label: String,
+    passed: bool,
 }
 
 enum Analysis {
@@ -98,6 +106,7 @@ struct MapImage {
     generated: Option<GeneratedData>,
     imported: Option<(ExportFormat, Arc<[u8]>)>,
     stats: Analysis,
+    preview: Vec<u8>,
     height: OnceCell<TextureHandle>,
     resources: OnceCell<TextureHandle>,
     paths: OnceCell<TextureHandle>,
@@ -130,7 +139,14 @@ impl MapImage {
             Some(GeneratedData {
                 goods: result.goods,
                 slots: result.slots,
-                checks: result.checks,
+                checks: result
+                    .checks
+                    .into_iter()
+                    .map(|check| GenerationCheck {
+                        label: check.label.into(),
+                        passed: check.passed,
+                    })
+                    .collect(),
             }),
         )
     }
@@ -141,19 +157,31 @@ impl MapImage {
         name: String,
         generated: Option<GeneratedData>,
     ) -> Result<Self, String> {
+        Self::new_shared(ctx, Arc::new(map), name, generated)
+    }
+
+    fn new_shared(
+        ctx: &Context,
+        map: Arc<Map>,
+        name: String,
+        generated: Option<GeneratedData>,
+    ) -> Result<Self, String> {
         let side = map.side();
         if side == 0 || side > ctx.input(|input| input.max_texture_side) {
             return Err(format!("Dimension non affichable ({side} × {side})"));
         }
-        let image = egui::ColorImage::from_rgb([side, side], &map.global_rgb());
+        let rgb = map.global_rgb();
+        let preview = session::thumbnail(&rgb, side);
+        let image = egui::ColorImage::from_rgb([side, side], &rgb);
         let texture = ctx.load_texture(&name, image, TextureOptions::NEAREST);
         Ok(Self {
             name,
-            map: Arc::new(map),
+            map,
             texture,
             generated,
             imported: None,
             stats: Analysis::Idle,
+            preview,
             height: OnceCell::new(),
             resources: OnceCell::new(),
             paths: OnceCell::new(),
@@ -425,7 +453,7 @@ struct Viewer {
     panel: Panel,
     workspace: Workspace,
     mining: ChartView,
-    comparison: chart_view::ComparisonSlots,
+    session: session::Session,
     session_open: bool,
     mine_focus: Option<MapHighlight>,
     selected_start: Option<usize>,
@@ -462,7 +490,7 @@ impl Viewer {
             panel: Panel::Charts,
             workspace: Workspace::Generation,
             mining: ChartView::default(),
-            comparison: chart_view::ComparisonSlots::default(),
+            session: session::Session::new(),
             session_open: false,
             mine_focus: None,
             selected_start: None,
@@ -491,6 +519,13 @@ impl Viewer {
             }
             Err(error) => self.error = Some(error),
         }
+    }
+
+    fn accept_new(&mut self, result: Result<MapImage, String>, recipe: String) {
+        if let Ok(image) = &result {
+            self.session.archive(image, recipe);
+        }
+        self.replace(result);
     }
 
     fn handle_drop(&mut self, ctx: &Context) {
@@ -522,7 +557,10 @@ impl Viewer {
         } else {
             Err("Le fichier doit être une carte .EDM ou .MAP".to_owned())
         };
-        self.replace(result.map_err(|error| format!("{name} — {error}")));
+        self.accept_new(
+            result.map_err(|error| format!("{name} — {error}")),
+            String::new(),
+        );
     }
 
     fn toolbar(&mut self, ctx: &Context) {
@@ -593,12 +631,15 @@ impl Viewer {
             self.open_file(ctx, &path);
             open = self.error.is_some();
         } else if reference {
-            self.replace(MapImage::load(
-                ctx,
-                Arc::from(REFERENCE),
-                REFERENCE_NAME.to_owned(),
-                ExportFormat::Edm,
-            ));
+            self.accept_new(
+                MapImage::load(
+                    ctx,
+                    Arc::from(REFERENCE),
+                    REFERENCE_NAME.to_owned(),
+                    ExportFormat::Edm,
+                ),
+                String::new(),
+            );
             open = false;
         }
         if !open {
@@ -672,7 +713,7 @@ impl Viewer {
                     self.panel,
                     &mut self.chart,
                     &mut self.mining,
-                    &self.comparison,
+                    &self.session.comparison,
                 );
             }
             Workspace::Archetype => {
@@ -1120,7 +1161,12 @@ impl eframe::App for Viewer {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.handle_drop(ctx);
         if let Some(result) = self.generation.poll() {
-            self.replace(result.and_then(|(name, result)| MapImage::generated(ctx, name, result)));
+            match result {
+                Ok((name, recipe, result)) => {
+                    self.accept_new(MapImage::generated(ctx, name, result), recipe)
+                }
+                Err(error) => self.replace(Err(error)),
+            }
         }
         if self.relief.poll(ctx) {
             self.relief_camera = None;
@@ -1129,6 +1175,40 @@ impl eframe::App for Viewer {
             self.island_camera = None;
         }
         self.mining.poll(ctx);
+        let chart_comparison = self.workspace == Workspace::Analysis
+            && self.panel == Panel::Charts
+            && self.chart == chart_data::COMPARISON;
+        self.session.poll(ctx, self.session_open, chart_comparison);
+        if self.session_open {
+            let action = egui::CentralPanel::default()
+                .show(ctx, |ui| self.session.show(ui, &self.image))
+                .inner;
+            match action {
+                Some(session::Action::Close) => self.session_open = false,
+                Some(session::Action::ArchiveCurrent) => {
+                    self.session.archive(&self.image, String::new())
+                }
+                Some(session::Action::Show(id)) => {
+                    let result = self.session.restore(id, ctx);
+                    if result.is_ok() {
+                        self.session_open = false;
+                    }
+                    self.replace(result);
+                }
+                None => (),
+            }
+            if let Some(error) = self.error.clone() {
+                egui::Window::new(Language::current(ctx).text("Erreur"))
+                    .id(egui::Id::new("session open error"))
+                    .show(ctx, |ui| {
+                        ui.label(error);
+                        if ui.button(tr(ui, "Fermer")).clicked() {
+                            self.error = None;
+                        }
+                    });
+            }
+            return;
+        }
         self.toolbar(ctx);
         self.mine_focus = None;
         let screen = ctx.screen_rect().width();
@@ -1143,14 +1223,6 @@ impl eframe::App for Viewer {
             panel = panel.resizable(true).default_width(screen * 0.47);
         }
         panel.show(ctx, |ui| self.side_panel(ui));
-        if self.session_open {
-            self.image.request_analysis(ctx);
-            egui::Window::new(Language::current(ctx).text("Session"))
-                .id(egui::Id::new("comparison slots"))
-                .open(&mut self.session_open)
-                .collapsible(false)
-                .show(ctx, |ui| self.comparison.menu(ui, &self.image));
-        }
         self.open_dialog(ctx);
         self.generation.export_dialog(ctx, &self.image);
         self.generation.players_dialog(ctx);

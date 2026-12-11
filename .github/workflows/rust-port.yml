@@ -337,7 +337,7 @@ jobs:
           $arguments = @('--playable', '256', '0', 'classic', '3', 'auto', '0/0/5/5', '255/0/3/1', ('"{0}"' -f $incomplete))
           $rejected = Start-Process -FilePath $inspector -ArgumentList $arguments -NoNewWindow -Wait -PassThru
           if ($rejected.ExitCode -ne 1 -or (Test-Path $incomplete)) { throw "Incomplete normal export did not fail as expected" }
-      - name: Test viewer charts and navigation
+      - name: Test viewer charts, session and navigation
         env:
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
         run: cargo test --locked --release --target x86_64-pc-windows-msvc --manifest-path rust/viewer/Cargo.toml
@@ -353,6 +353,6 @@ jobs:
           Copy-Item rust/viewer/ESSAI_WINDOWS.txt windows-preview/
       - uses: actions/upload-artifact@v4
         with:
-          name: Settlers3MapGen-Rust-Graphiques-Windows-x64
+          name: Settlers3MapGen-Rust-Session-Windows-x64
           path: windows-preview/
           if-no-files-found: error

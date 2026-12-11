@@ -637,8 +637,8 @@ fn comparison_metrics(s: &MapStats) -> [Stack; 8] {
     ]
 }
 
-pub fn comparison(a: &MapStats, b: &MapStats) -> Figure {
-    let groups = [
+pub fn comparison<'a>(maps: impl IntoIterator<Item = &'a MapStats>) -> Figure {
+    let mut groups: Vec<_> = [
         "Terre",
         "Eau",
         "Montagne",
@@ -649,19 +649,24 @@ pub fn comparison(a: &MapStats, b: &MapStats) -> Figure {
         "Agriculture",
     ]
     .into_iter()
-    .zip(comparison_metrics(a))
-    .zip(comparison_metrics(b))
-    .map(|((name, left), right)| {
-        let mut group = Group::single(name, left);
-        group.columns.push(right);
-        group
+    .map(|name| Group {
+        label: name.into(),
+        columns: Vec::new(),
+        player: None,
+        nearest: None,
+        medal: None,
     })
     .collect();
+    for map in maps {
+        for (group, column) in groups.iter_mut().zip(comparison_metrics(map)) {
+            group.columns.push(column);
+        }
+    }
     Figure {
         groups,
         unit: "",
         legend: mineral_legend(),
-        note: "Même échelle pour A et B sur une ligne.",
+        note: "Même échelle pour toutes les cartes sur une ligne.",
         empty: "",
     }
 }
@@ -715,7 +720,7 @@ mod tests {
             Some(MapScope::Nearby { inner: false, .. })
         ));
 
-        let ab = comparison(&a, &b);
+        let ab = comparison([&a, &b]);
         let totals: Vec<_> = ab
             .groups
             .iter()

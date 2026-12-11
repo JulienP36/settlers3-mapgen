@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, FontId, Painter, Rect, Sense, Stroke, StrokeKind,
 };
@@ -11,61 +9,8 @@ use crate::{
         self as data, player_color, total, Detail, Figure, Group, Segment, COMPARISON, TITLES,
     },
     mining_view::{format_number, ChartView, MapHighlight},
-    Analysis, MapImage,
+    session::ComparisonSlots,
 };
-
-struct ComparisonMap {
-    name: String,
-    stats: Arc<MapStats>,
-}
-
-#[derive(Default)]
-pub struct ComparisonSlots([Option<ComparisonMap>; 2]);
-
-impl ComparisonSlots {
-    pub fn menu(&mut self, ui: &mut egui::Ui, image: &MapImage) {
-        let current = match &image.stats {
-            Analysis::Ready(stats) => Some(stats),
-            _ => None,
-        };
-        for (i, slot) in self.0.iter_mut().enumerate() {
-            let letter = if i == 0 { 'A' } else { 'B' };
-            let name = slot
-                .as_ref()
-                .map_or_else(|| tr(ui, "Vide"), |m| m.name.as_str());
-            ui.label(format!("{letter} · {name}"));
-            ui.horizontal(|ui| {
-                let key = if i == 0 {
-                    "Affecter la carte à A"
-                } else {
-                    "Affecter la carte à B"
-                };
-                let assign = ui
-                    .add_enabled(current.is_some(), egui::Button::new(tr(ui, key)))
-                    .clicked();
-                if let Some(stats) = current.filter(|_| assign) {
-                    *slot = Some(ComparisonMap {
-                        name: image.name.clone(),
-                        stats: Arc::clone(stats),
-                    });
-                }
-                if ui
-                    .add_enabled(slot.is_some(), egui::Button::new(tr(ui, "Vider")))
-                    .clicked()
-                {
-                    *slot = None;
-                }
-            });
-        }
-        if current.is_none() {
-            ui.weak(tr(ui, "Analyse de la carte…"));
-        }
-    }
-
-    fn pair(&self) -> Option<(&ComparisonMap, &ComparisonMap)> {
-        Some((self.0[0].as_ref()?, self.0[1].as_ref()?))
-    }
-}
 
 pub fn show(
     ui: &mut egui::Ui,
@@ -75,7 +20,20 @@ pub fn show(
     map_name: &str,
     comparison: &ComparisonSlots,
 ) -> Option<MapHighlight> {
-    let pair = comparison.pair();
+    let maps = comparison.maps();
+    let comparable = maps.len() >= 2 && !comparison.loading();
+    let comparison_title = if maps.iter().any(|(slot, _, _)| *slot >= 'C') {
+        "Comparaison A–D"
+    } else {
+        TITLES[COMPARISON]
+    };
+    let title_of = |index| {
+        if index == COMPARISON {
+            comparison_title
+        } else {
+            TITLES[index]
+        }
+    };
     let mut export = false;
     ui.horizontal_wrapped(|ui| {
         let localized_width = |key| {
@@ -99,32 +57,35 @@ pub fn show(
         egui::ComboBox::from_id_salt("analysis chart choice")
             .width(width)
             .truncate()
-            .selected_text(tr(ui, TITLES[*selected]))
+            .selected_text(tr(ui, title_of(*selected)))
             .show_ui(ui, |ui| {
-                for (i, title) in TITLES.iter().enumerate() {
-                    ui.selectable_value(selected, i, tr(ui, title));
+                for i in 0..TITLES.len() {
+                    ui.selectable_value(selected, i, tr(ui, title_of(i)));
                 }
             });
         let comparing = *selected == COMPARISON;
         if !comparing {
             controls.link_control(ui);
         }
-        export = controls.export_control(ui, !comparing || pair.is_some());
+        export = controls.export_control(ui, !comparing || comparable);
     });
 
-    let title = TITLES[*selected];
+    let title = title_of(*selected);
     let comparing = *selected == COMPARISON;
-    if comparing && pair.is_none() {
+    if comparing && !comparable {
         ui.heading(tr(ui, title));
         ui.label(tr(
             ui,
-            "Affecte deux cartes aux emplacements A et B dans Session.",
+            if comparison.loading() {
+                "Analyse de la carte…"
+            } else {
+                "Affecte au moins deux cartes dans Session."
+            },
         ));
         return None;
     }
     let figure = if comparing {
-        let (a, b) = pair.expect("both slots checked above");
-        data::comparison(&a.stats, &b.stats)
+        data::comparison(maps.iter().map(|(_, _, stats)| *stats))
     } else {
         data::figure(*selected, stats)
     };
@@ -148,8 +109,7 @@ pub fn show(
                     ui.colored_label(chart_muted(ui), tr(ui, figure.unit));
                 }
                 let focus = if comparing {
-                    let (a, b) = pair.expect("both slots checked above");
-                    paired_chart(ui, &figure, &a.name, &b.name);
+                    comparison_chart(ui, &figure, &maps);
                     None
                 } else {
                     vertical_chart(ui, &figure, *selected, plot_height)
@@ -175,11 +135,20 @@ pub fn show(
             })
         })
         .inner;
+    let comparison_name = maps
+        .iter()
+        .map(|(slot, _, _)| slot.to_string())
+        .collect::<Vec<_>>()
+        .join("-");
     controls.finish(
         ui,
         export,
         response.response.rect,
-        if comparing { "A-B" } else { map_name },
+        if comparing {
+            &comparison_name
+        } else {
+            map_name
+        },
         title,
         response.inner,
     )
@@ -584,20 +553,24 @@ fn vertical_chart(
     focus
 }
 
-fn paired_chart(ui: &mut egui::Ui, figure: &Figure, a: &str, b: &str) {
+pub(crate) fn comparison_chart(
+    ui: &mut egui::Ui,
+    figure: &Figure,
+    maps: &[(char, &str, &MapStats)],
+) {
     let w = ui.available_width();
     let (response, painter) = ui.allocate_painter(vec2(w, 304.0), Sense::hover());
     let bounds = response.rect;
     let row_label = (w * 0.25).clamp(80.0, 155.0);
-    let column = ((w - row_label - 12.0) / 2.0).max(16.0);
+    let column = ((w - row_label - 12.0) / maps.len() as f32).max(16.0);
     let bar_width = (column - 7.0).max(7.0);
     let fg = ui.visuals().text_color();
     let muted = chart_muted(ui);
     let grid = ui.visuals().widgets.noninteractive.bg_stroke;
     let font = FontId::proportional(11.0);
-    for (j, name) in [a, b].into_iter().enumerate() {
+    for (j, (letter, name, _)) in maps.iter().enumerate() {
         let x = bounds.left() + row_label + column * j as f32;
-        let label = format!("{} · {name}", if j == 0 { "A" } else { "B" });
+        let label = format!("{letter} · {name}");
         let clip = Rect::from_min_size(pos2(x, bounds.top()), vec2(column - 5.0, 20.0));
         painter.with_clip_rect(clip.intersect(ui.clip_rect())).text(
             clip.left_top(),
@@ -635,7 +608,7 @@ fn paired_chart(ui: &mut egui::Ui, figure: &Figure, a: &str, b: &str) {
                     .interact(area, response.id.with((i, j, k)), Sense::hover())
                     .hovered()
                 {
-                    let key = format!("{} · {label}", if j == 0 { "A" } else { "B" });
+                    let key = format!("{} · {label}", maps[j].0);
                     let name = segment_name(ui, &key, segment);
                     show_tooltip(ui, &name, segment, "");
                 }

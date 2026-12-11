@@ -29,6 +29,7 @@ impl Projection {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct Camera {
     center: Pos2,
     pub scale: f32,
@@ -41,6 +42,13 @@ impl Camera {
             center: pos2(middle, middle),
             scale: projection.fit_scale(viewport, side),
         }
+    }
+
+    /// Keep the representative map position and relative zoom across sizes.
+    pub fn retarget(&mut self, from_side: usize, to_side: usize) {
+        let ratio = to_side as f32 / from_side as f32;
+        self.center = (self.center.to_vec2() * ratio).to_pos2();
+        self.scale /= ratio;
     }
 
     pub fn screen(&self, point: Pos2, viewport: Rect, projection: Projection) -> Pos2 {

@@ -42,6 +42,29 @@ pub struct Map {
 }
 
 impl Map {
+    /// Rebuild a previously generated map from the viewer's lossless session snapshot.
+    pub fn from_session_area(
+        version: u32,
+        side: usize,
+        area: Vec<u8>,
+        players: impl IntoIterator<Item = ((u32, u32), u8)>,
+    ) -> Result<Self, ReadError> {
+        if !export::supports_size(side) || area.len() != side * side * CELL_BYTES {
+            return Err(ReadError::MissingArea);
+        }
+        let (starts, start_nations) = players
+            .into_iter()
+            .map(|(position, nation)| (position, Some(nation)))
+            .unzip();
+        Ok(Self {
+            version,
+            side,
+            area,
+            starts,
+            start_nations,
+        })
+    }
+
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, ReadError> {
         if bytes.len() < HEADER_BYTES {
             return Err(ReadError::ShortHeader);

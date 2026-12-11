@@ -5,8 +5,9 @@ use mapgen_edm::analysis::{
 
 use crate::{
     appearance::tr,
-    chart_view::{self, ComparisonSlots},
+    chart_view,
     mining_view::{ChartView, MapHighlight},
+    session::ComparisonSlots,
     Analysis, MapImage,
 };
 

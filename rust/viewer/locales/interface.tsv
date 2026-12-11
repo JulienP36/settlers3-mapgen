@@ -218,3 +218,57 @@ Rivage	Shore	Küste	Costa
 Rivière	River	Fluss	Río
 Eau	Water	Wasser	Agua
 Neige	Snow	Schnee	Nieve
+Retour à la carte	Back to map	Zurück zur Karte	Volver al mapa
+Historique	History	Verlauf	Historial
+Comparaison	Comparison	Vergleich	Comparación
+Stockage	Storage	Speicher	Almacenamiento
++ Ajouter C et D	+ Add C and D	+ C und D hinzufügen	+ Añadir C y D
+Historique des cartes	Map history	Kartenverlauf	Historial de mapas
+Comparer les cartes	Compare maps	Karten vergleichen	Comparar mapas
+Rechercher un nom, une graine…	Search by name or seed…	Nach Name oder Seed suchen…	Buscar por nombre o semilla…
+Toutes les origines	All sources	Alle Quellen	Todos los orígenes
+Générées	Generated	Generiert	Generados
+Importées	Imported	Importiert	Importados
+Générée	Generated	Generiert	Generado
+Importée	Imported	Importiert	Importado
+Épinglées uniquement	Pinned only	Nur angeheftete	Solo fijados
+Les plus récentes	Most recent	Neueste zuerst	Más recientes
+Les plus anciennes	Oldest first	Älteste zuerst	Más antiguos
+Ajouter la carte affichée	Add current map	Aktuelle Karte hinzufügen	Añadir mapa actual
+Épinglée	Pinned	Angeheftet	Fijado
+Épingler	Pin	Anheften	Fijar
+Désépingler	Unpin	Lösen	Desfijar
+Aucune carte dans cette liste.	No maps in this list.	Keine Karten in dieser Liste.	No hay mapas en esta lista.
+Réglages de stockage	Storage settings	Speichereinstellungen	Ajustes de almacenamiento
+Réglages de cette carte	Map settings	Karteneinstellungen	Ajustes del mapa
+Afficher sur la carte	Display map	Karte anzeigen	Mostrar mapa
+Affecter à…	Assign to…	Zuweisen an…	Asignar a…
+Retirer de l’historique	Remove from history	Aus Verlauf entfernen	Quitar del historial
+Retirer cette carte de l’historique ?	Remove this map from history?	Karte aus dem Verlauf entfernen?	¿Quitar este mapa del historial?
+Retirer	Remove	Entfernen	Quitar
+Stockage local	Local storage	Lokaler Speicher	Almacenamiento local
+cartes	maps	Karten	mapas
+épinglées	pinned	angeheftet	fijados
+Stockage de l’historique	History storage	Verlaufsspeicher	Almacenamiento del historial
+Conservation	Retention	Aufbewahrung	Conservación
+Conserver les nouvelles cartes après fermeture	Keep new maps after closing	Neue Karten nach Schließen behalten	Conservar mapas nuevos al cerrar
+Les cartes déjà archivées restent disponibles.	Previously archived maps remain available.	Archivierte Karten bleiben verfügbar.	Los mapas archivados siguen disponibles.
+Budget disque	Disk budget	Speicherbudget	Presupuesto de disco
+Limiter aussi le nombre de cartes	Also limit the number of maps	Auch Anzahl der Karten begrenzen	Limitar también el número de mapas
+Les cartes épinglées ou affectées à la comparaison sont protégées.	Pinned maps and comparison maps are protected.	Angeheftete Karten und Vergleichskarten sind geschützt.	Los mapas fijados o asignados están protegidos.
+Les cartes libres les moins récemment consultées sont retirées en premier.	The oldest unprotected maps are removed first.	Älteste ungeschützte Karten werden zuerst entfernt.	Se quitan primero los mapas sin protección menos recientes.
+Au prochain démarrage	On next start	Beim nächsten Start	Al volver a iniciar
+Une carte archivée retrouve exactement son contenu.	Archived maps keep their exact contents.	Archivierte Karten behalten ihren exakten Inhalt.	Los mapas archivados conservan su contenido exacto.
+Une nouvelle génération utilise le moteur installé.	New maps use the installed generator.	Neue Karten verwenden den installierten Generator.	Los mapas nuevos usan el generador instalado.
+Un format d’archive incompatible est conservé sur le disque.	Incompatible archives stay on disk.	Inkompatible Archive bleiben auf dem Datenträger.	Los archivos incompatibles se conservan en disco.
+Confirmer la réduction	Confirm reduction	Reduzierung bestätigen	Confirmar reducción
+cartes à retirer	maps to remove	Karten zu entfernen	mapas que quitar
+à libérer	to free	freizugeben	por liberar
+Appliquer la réduction	Apply reduction	Reduzierung anwenden	Aplicar reducción
+Cadrage commun	Shared framing	Gemeinsamer Ausschnitt	Encuadre común
+Mesures comparées	Compared metrics	Vergleichswerte	Medidas comparadas
+Affecte au moins deux cartes dans Session.	Assign at least two maps in Session.	Weise unter Sitzung mindestens zwei Karten zu.	Asigna al menos dos mapas en Sesión.
+Même échelle pour toutes les cartes sur une ligne.	Same scale for all maps within a row.	Gleiche Skala je Zeile für alle Karten.	Misma escala para todos los mapas de una fila.
+Comparaison A–D	A–D comparison	A–D-Vergleich	Comparación A–D
+À l’instant	Just now	Gerade eben	Ahora mismo
+j	d	T	d

@@ -180,8 +180,10 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
 - [x] Maquettes Rust des 17 figures approuvées par Julien le 11 décembre.
 - [ ] Valider le premier rendu Rust sous Windows : barres verticales, palettes
   R4, descriptions au survol, liaison à la vue, export PNG et comparaison A/B.
-  Les deux emplacements sont accessibles dans Session. Les fonctionnalités
-  d’historique de session et le centre d’export complet restent à reprendre.
+  Le centre d’export complet reste à reprendre.
+- [x] Maquettes Rust de Session approuvées par Julien.
+- [ ] Valider sous Windows le stockage persistant, les limites, la reprise des
+  imports et des générations, ainsi que la comparaison A à D à cadrage commun.
 
 - [x] Étape 0 : fixer le périmètre, la reprise GitHub, les références R4 et
   la provenance du futur jeu de sprites.

@@ -99,3 +99,16 @@ Graphiques
   comparent les deux cartes. Le bouton « Vider » libère un emplacement.
 - Essayer « Exporter… » depuis Graphiques avec la figure entière visible.
   Le PNG est écrit dans output, à côté de l’exécutable.
+
+Session
+- Générer une carte ou ouvrir un EDM/MAP puis ouvrir Session. Filtrer la
+  liste, épingler une carte et la réafficher par double clic. Les réglages
+  et le seed d’une carte générée figurent dans son détail.
+- Affecter deux cartes à A et B. Ouvrir la comparaison, ajouter C et D
+  si besoin, puis basculer entre les cartes avec « Cadrage commun » coché.
+- Fermer puis relancer MapGen. Vérifier la réouverture des cartes, les
+  affectations et les épingles. Une carte importée se rouvre même si son
+  fichier a été déplacé.
+- Régler le budget dans Stockage. Avant une réduction qui retire des
+  cartes, MapGen indique le nombre d’entrées concernées et la taille
+  libérée. Les cartes épinglées ou comparées sont protégées.
