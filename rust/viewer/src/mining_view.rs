@@ -150,14 +150,35 @@ pub struct ChartView {
     link: bool,
     capture: Option<Capture>,
     saved: Option<Result<PathBuf, String>>,
+    pub collapsed: [bool; 17],
+    pub density: usize,
+    pub export_pending: Option<usize>,
+    pub navigation_target: Option<usize>,
+    pub scroll_offset: f32,
 }
 
 impl Default for ChartView {
     fn default() -> Self {
+        let mut collapsed = [false; 17];
+        if let Some(saved) = crate::appearance::read_ui_text("chart-collapsed") {
+            for (v, ch) in collapsed.iter_mut().zip(saved.chars()) {
+                *v = ch == '1';
+            }
+        }
         Self {
             link: true,
             capture: None,
             saved: None,
+            collapsed,
+            density: crate::appearance::read_ui_text("chart-density")
+                .and_then(|s| s.parse::<usize>().ok())
+                .unwrap_or(1)
+                .min(2),
+            export_pending: None,
+            navigation_target: None,
+            scroll_offset: crate::appearance::read_ui_text("chart-scroll")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0.0),
         }
     }
 }
@@ -174,9 +195,23 @@ impl ChartView {
             })
         });
         if let Some((image, capture)) = image.zip(self.capture.as_ref()) {
-            self.saved = Some(save_png(&image, capture).map_err(|e| e.to_string()));
+            self.saved = match save_png(&image, capture) {
+                Ok(Some(path)) => Some(Ok(path)),
+                Ok(None) => None,
+                Err(error) => Some(Err(error.to_string())),
+            };
             self.capture = None;
+            self.export_pending = None;
         }
+    }
+
+    pub fn cancel_export(&mut self) {
+        self.capture = None;
+        self.export_pending = None;
+    }
+
+    pub fn is_capturing(&self) -> bool {
+        self.capture.is_some()
     }
 
     pub fn link_control(&mut self, ui: &mut egui::Ui) {
@@ -191,36 +226,25 @@ impl ChartView {
         .clicked()
     }
 
-    pub fn finish(
-        &mut self,
-        ui: &mut egui::Ui,
-        export: bool,
-        figure: Rect,
-        name: &str,
-        title: &str,
-        focus: Option<MapHighlight>,
-    ) -> Option<MapHighlight> {
-        if export {
-            // The figure may be partly hidden when the panel has been scrolled.
-            if ui.clip_rect().contains_rect(figure) {
-                self.capture = Some(Capture {
-                    rect: figure,
-                    pixels_per_point: ui.ctx().pixels_per_point(),
-                    map_name: name.to_owned(),
-                    chart_slug: chart_slug(title),
-                });
-                ui.ctx()
-                    .send_viewport_cmd(
-                        egui::ViewportCommand::Screenshot(egui::UserData::default()),
-                    );
-            } else {
-                self.saved = Some(Err(tr(
-                    ui,
-                    "Affiche la figure entière avant de l’exporter.",
-                )
-                .into()));
-            }
+    pub fn capture(&mut self, ui: &egui::Ui, figure: Rect, name: &str, title: &str) -> bool {
+        if self.capture.is_some() {
+            return false;
         }
+        if !ui.clip_rect().contains_rect(figure) || !ui.ctx().screen_rect().contains_rect(figure) {
+            return false;
+        }
+        self.capture = Some(Capture {
+            rect: figure,
+            pixels_per_point: ui.ctx().pixels_per_point(),
+            map_name: name.to_owned(),
+            chart_slug: chart_slug(title),
+        });
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
+        true
+    }
+
+    pub fn status(&self, ui: &mut egui::Ui) {
         if let Some(result) = &self.saved {
             match result {
                 Ok(path) => {
@@ -232,6 +256,9 @@ impl ChartView {
                 }
             }
         }
+    }
+
+    pub fn linked(&self, focus: Option<MapHighlight>) -> Option<MapHighlight> {
         if self.link {
             focus
         } else {
@@ -268,7 +295,7 @@ fn chart_slug(title: &str) -> String {
 fn save_png(
     image: &egui::ColorImage,
     capture: &Capture,
-) -> Result<PathBuf, Box<dyn std::error::Error>> {
+) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
     let ppp = capture.pixels_per_point;
     let x = (capture.rect.min.x * ppp).floor().max(0.0) as usize;
     let y = (capture.rect.min.y * ppp).floor().max(0.0) as usize;
@@ -293,7 +320,22 @@ fn save_png(
         .file_stem()
         .and_then(|name| name.to_str())
         .unwrap_or("Carte");
-    let path = folder.join(format!("{stem}-{}-{timestamp}.png", capture.chart_slug));
+    let suggested = folder.join(format!("{stem}-{}-{timestamp}.png", capture.chart_slug));
+    let Some(path) = crate::file_dialog::save_png(&suggested)? else {
+        return Ok(None);
+    };
+    let path = if path.extension().is_none() {
+        path.with_extension("png")
+    } else {
+        path
+    };
+    if !path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
+    {
+        return Err("L’extension doit être PNG.".into());
+    }
     let file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -307,5 +349,5 @@ fn save_png(
         let _ = fs::remove_file(&path);
         return Err(error.into());
     }
-    Ok(path)
+    Ok(Some(path))
 }

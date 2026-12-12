@@ -31,6 +31,11 @@ impl ComparisonSlots {
     pub fn poll(&mut self, ctx: &Context, store: &Store, needed: bool) {
         let slots = store.slots();
         for (i, item) in self.0.iter_mut().enumerate() {
+            if let Some(item) = item.as_mut() {
+                if let Some(entry) = store.find(item.id) {
+                    item.name.clone_from(&entry.name);
+                }
+            }
             if item.as_ref().map(|item| item.id) != slots[i] {
                 *item = None;
                 if needed {

@@ -34,28 +34,10 @@ pub fn show(
             TITLES[index]
         }
     };
-    let mut export = false;
+    let previous = *selected;
     ui.horizontal_wrapped(|ui| {
-        let localized_width = |key| {
-            ui.painter()
-                .layout_no_wrap(
-                    tr(ui, key).to_owned(),
-                    FontId::proportional(13.0),
-                    ui.visuals().text_color(),
-                )
-                .size()
-                .x
-        };
-        let reserved = localized_width("Exporter…")
-            + 18.0
-            + if *selected == COMPARISON {
-                0.0
-            } else {
-                localized_width("Lier à la vue") + 25.0
-            };
-        let width = (ui.available_width() - reserved).max(145.0);
         egui::ComboBox::from_id_salt("analysis chart choice")
-            .width(width)
+            .width((ui.available_width() - 240.0).max(140.0))
             .truncate()
             .selected_text(tr(ui, title_of(*selected)))
             .show_ui(ui, |ui| {
@@ -63,95 +45,258 @@ pub fn show(
                     ui.selectable_value(selected, i, tr(ui, title_of(i)));
                 }
             });
-        let comparing = *selected == COMPARISON;
-        if !comparing {
-            controls.link_control(ui);
-        }
-        export = controls.export_control(ui, !comparing || comparable);
-    });
-
-    let title = title_of(*selected);
-    let comparing = *selected == COMPARISON;
-    if comparing && !comparable {
-        ui.heading(tr(ui, title));
-        ui.label(tr(
-            ui,
-            if comparison.loading() {
-                "Analyse de la carte…"
-            } else {
-                "Affecte au moins deux cartes dans Session."
-            },
-        ));
-        return None;
-    }
-    let figure = if comparing {
-        data::comparison(maps.iter().map(|(_, _, stats)| *stats))
-    } else {
-        data::figure(*selected, stats)
-    };
-    let plot_height = (ui.available_height() - 210.0).clamp(170.0, 330.0);
-    let response = egui::ScrollArea::vertical()
-        .id_salt(("analysis chart", *selected))
-        .show(ui, |ui| {
-            let dark = ui.visuals().dark_mode;
-            let surface = if dark {
-                Color32::from_rgb(32, 36, 40)
-            } else {
-                Color32::from_rgb(247, 249, 250)
-            };
-            let frame = egui::Frame::new()
-                .fill(surface)
-                .inner_margin(egui::Margin::same(12));
-            frame.show(ui, |ui| {
-                ui.visuals_mut().override_text_color = Some(chart_ink(ui));
-                ui.heading(egui::RichText::new(tr(ui, title)).strong());
-                if !figure.unit.is_empty() {
-                    ui.colored_label(chart_muted(ui), tr(ui, figure.unit));
+        controls.link_control(ui);
+        let densities = ["Compact", "Standard", "Détaillé"];
+        let before = controls.density;
+        egui::ComboBox::from_id_salt("analysis chart density")
+            .selected_text(tr(ui, densities[controls.density]))
+            .show_ui(ui, |ui| {
+                for (i, label) in densities.iter().enumerate() {
+                    ui.selectable_value(&mut controls.density, i, tr(ui, label));
                 }
-                let focus = if comparing {
-                    comparison_chart(ui, &figure, &maps);
-                    None
-                } else {
-                    vertical_chart(ui, &figure, *selected, plot_height)
-                };
-                if !figure.legend.is_empty() {
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        for &(label, color) in &figure.legend {
-                            let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
-                            paint_swatch(ui.painter(), rect.center(), color);
-                            ui.label(
-                                egui::RichText::new(tr(ui, label))
-                                    .small()
-                                    .color(chart_muted(ui)),
+            });
+        if before != controls.density {
+            crate::appearance::write_ui_text("chart-density", &controls.density.to_string());
+        }
+    });
+    controls.status(ui);
+    let jump = previous != *selected;
+    if jump {
+        controls.navigation_target = Some(*selected);
+        controls.collapsed[*selected] = false;
+    }
+    let target = controls.navigation_target;
+    let mut target_visible = false;
+    let plot_height = [135.0, 200.0, 300.0][controls.density];
+    let mut focus = None;
+    let mut first_visible = None;
+    let mut visible_height = 0.0;
+    // Preserve scroll while switching tabs and maps. Each card keeps a stable ID.
+    let output = egui::ScrollArea::vertical()
+        .id_salt("all analysis charts")
+        .vertical_scroll_offset(controls.scroll_offset)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for index in 0..TITLES.len() {
+                let title = title_of(index);
+                let shown = !controls.collapsed[index];
+                let available = index != COMPARISON || comparable;
+                let frame = egui::Frame::new()
+                    .fill(chart_surface(ui))
+                    .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
+                    .corner_radius(4)
+                    .inner_margin(egui::Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            if ui.button(if shown { "−" } else { "+" }).clicked() {
+                                controls.collapsed[index] = shown;
+                                crate::appearance::write_ui_text(
+                                    "chart-collapsed",
+                                    &controls
+                                        .collapsed
+                                        .iter()
+                                        .map(|v| if *v { '1' } else { '0' })
+                                        .collect::<String>(),
+                                );
+                            }
+                            ui.heading(tr(ui, title));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if controls.export_control(ui, available) {
+                                        controls.export_pending = Some(index);
+                                    }
+                                },
                             );
+                        });
+                        if shown {
+                            if !available {
+                                ui.label(tr(
+                                    ui,
+                                    if comparison.loading() {
+                                        "Analyse de la carte…"
+                                    } else {
+                                        "Affecte au moins deux cartes dans Session."
+                                    },
+                                ));
+                            } else {
+                                // Reserve inexpensive offscreen space; only build and paint visible plots.
+                                // A fixed card body avoids size changes when a card crosses the clip boundary.
+                                let body_height = if index == COMPARISON {
+                                    400.0
+                                } else {
+                                    plot_height + 150.0
+                                };
+                                if ui.is_rect_visible(Rect::from_min_size(
+                                    ui.next_widget_position(),
+                                    vec2(ui.available_width(), body_height),
+                                )) {
+                                    let figure = if index == COMPARISON {
+                                        data::comparison(maps.iter().map(|(_, _, s)| *s))
+                                    } else {
+                                        data::figure(index, stats)
+                                    };
+                                    let body = ui.allocate_ui_with_layout(
+                                        vec2(ui.available_width(), body_height),
+                                        egui::Layout::top_down(egui::Align::Min),
+                                        |ui| render_body(ui, &figure, index, plot_height, &maps),
+                                    );
+                                    if body.inner.is_some() {
+                                        focus = body.inner;
+                                    }
+                                } else {
+                                    ui.allocate_space(vec2(ui.available_width(), body_height));
+                                }
+                            }
                         }
                     });
+                if target == Some(index) {
+                    target_visible = ui
+                        .clip_rect()
+                        .contains(frame.response.rect.min + vec2(1.0, 1.0));
+                    if !target_visible || jump {
+                        frame.response.scroll_to_me(Some(egui::Align::Min));
+                    }
                 }
-                if !figure.note.is_empty() {
-                    ui.colored_label(chart_muted(ui), tr(ui, figure.note));
+                let height = ui
+                    .clip_rect()
+                    .intersect(frame.response.rect)
+                    .height()
+                    .max(0.0);
+                if height > visible_height {
+                    visible_height = height;
+                    first_visible = Some(index);
                 }
-                focus
-            })
-        })
-        .inner;
-    let comparison_name = maps
-        .iter()
-        .map(|(slot, _, _)| slot.to_string())
-        .collect::<Vec<_>>()
-        .join("-");
-    controls.finish(
-        ui,
-        export,
-        response.response.rect,
-        if comparing {
-            &comparison_name
+                ui.add_space(5.0);
+            }
+        });
+    controls.scroll_offset = output.state.offset.y;
+    if target.is_some() {
+        if target_visible && !jump {
+            controls.navigation_target = None;
         } else {
-            map_name
-        },
-        title,
-        response.inner,
-    )
+            ui.ctx().request_repaint();
+        }
+        // Selecting a card must remain reversible by normal wheel scrolling.
+        if ui.input(|i| i.smooth_scroll_delta.y != 0.0) {
+            controls.navigation_target = None;
+        }
+    } else if let Some(index) = first_visible {
+        *selected = index;
+    }
+
+    // Export the whole figure in an isolated render, including a collapsed card.
+    // The screenshot is requested only after the preview is fully inside the viewport.
+    if let Some(index) = controls.export_pending {
+        if index != COMPARISON || comparable {
+            let figure = if index == COMPARISON {
+                data::comparison(maps.iter().map(|(_, _, s)| *s))
+            } else {
+                data::figure(index, stats)
+            };
+            let name = if index == COMPARISON {
+                maps.iter()
+                    .map(|(slot, _, _)| slot.to_string())
+                    .collect::<Vec<_>>()
+                    .join("-")
+            } else {
+                map_name.to_owned()
+            };
+            let title = title_of(index);
+            let mut cancel = false;
+            let screen = ui.ctx().screen_rect();
+
+            egui::Window::new(tr(ui, "Exporter…"))
+                .id(egui::Id::new("chart export preview"))
+                .collapsible(false)
+                .resizable(false)
+                .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+                .show(ui.ctx(), |ui| {
+                    ui.set_width((screen.width() - 90.0).min(820.0));
+                    let frame = egui::Frame::new()
+                        .fill(chart_surface(ui))
+                        .inner_margin(egui::Margin::same(12))
+                        .show(ui, |ui| {
+                            ui.heading(tr(ui, title));
+                            render_body(
+                                ui,
+                                &figure,
+                                index,
+                                (screen.height() - 280.0).clamp(90.0, 330.0),
+                                &maps,
+                            );
+                        });
+                    ui.horizontal(|ui| {
+                        cancel = ui
+                            .add_enabled(
+                                !controls.is_capturing(),
+                                egui::Button::new(tr(ui, "Annuler")),
+                            )
+                            .clicked();
+                        if ui
+                            .add_enabled(
+                                !controls.is_capturing(),
+                                egui::Button::new(tr(ui, "Enregistrer")),
+                            )
+                            .clicked()
+                        {
+                            controls.capture(ui, frame.response.rect, &name, title);
+                        }
+                    });
+                });
+            if cancel {
+                controls.export_pending = None;
+            }
+        } else {
+            controls.export_pending = None;
+        }
+    }
+    controls.linked(focus)
+}
+
+fn chart_surface(ui: &egui::Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        Color32::from_rgb(32, 36, 40)
+    } else {
+        Color32::from_rgb(247, 249, 250)
+    }
+}
+
+fn render_body(
+    ui: &mut egui::Ui,
+    figure: &Figure,
+    index: usize,
+    height: f32,
+    maps: &[(char, &str, &MapStats)],
+) -> Option<MapHighlight> {
+    ui.visuals_mut().override_text_color = Some(chart_ink(ui));
+    if !figure.unit.is_empty() {
+        ui.colored_label(chart_muted(ui), tr(ui, figure.unit));
+    }
+    let focus = if index == COMPARISON {
+        comparison_chart(ui, figure, maps);
+        None
+    } else {
+        vertical_chart(ui, figure, index, height)
+    };
+    if !figure.legend.is_empty() {
+        ui.add_space(6.0);
+        ui.horizontal_wrapped(|ui| {
+            for &(label, color) in &figure.legend {
+                let (rect, _) = ui.allocate_exact_size(vec2(9.0, 9.0), Sense::hover());
+                paint_swatch(ui.painter(), rect.center(), color);
+                ui.label(
+                    egui::RichText::new(tr(ui, label))
+                        .small()
+                        .color(chart_muted(ui)),
+                );
+            }
+        });
+    }
+    if !figure.note.is_empty() {
+        ui.colored_label(chart_muted(ui), tr(ui, figure.note));
+    }
+    focus
 }
 
 fn value_text(value: f64) -> String {
@@ -558,8 +703,19 @@ pub(crate) fn comparison_chart(
     figure: &Figure,
     maps: &[(char, &str, &MapStats)],
 ) {
+    comparison_chart_spaced(ui, figure, maps, 34.0);
+}
+
+pub(crate) fn comparison_chart_spaced(
+    ui: &mut egui::Ui,
+    figure: &Figure,
+    maps: &[(char, &str, &MapStats)],
+    row_height: f32,
+) {
     let w = ui.available_width();
-    let (response, painter) = ui.allocate_painter(vec2(w, 304.0), Sense::hover());
+    let bar_height = (row_height * 0.46).clamp(16.0, 26.0);
+    let height = 32.0 + row_height * figure.groups.len() as f32;
+    let (response, painter) = ui.allocate_painter(vec2(w, height), Sense::hover());
     let bounds = response.rect;
     let row_label = (w * 0.25).clamp(80.0, 155.0);
     let column = ((w - row_label - 12.0) / maps.len() as f32).max(16.0);
@@ -583,18 +739,18 @@ pub(crate) fn comparison_chart(
             .on_hover_text(label);
     }
     for (i, row) in figure.groups.iter().enumerate() {
-        let y = bounds.top() + 22.0 + 34.0 * i as f32;
+        let y = bounds.top() + 22.0 + row_height * i as f32;
         let label = tr(ui, &row.label);
         let galley = painter.layout(label.to_owned(), font.clone(), muted, row_label - 6.0);
         painter.galley(
-            pos2(bounds.left(), y + 9.0 - galley.size().y / 2.0),
+            pos2(bounds.left(), y + bar_height / 2.0 - galley.size().y / 2.0),
             galley,
             muted,
         );
         let cap = row.columns.iter().map(|s| total(s)).fold(1.0, f64::max);
         for (j, stack) in row.columns.iter().enumerate() {
             let x = bounds.left() + row_label + column * j as f32;
-            let rect = Rect::from_min_size(pos2(x, y), vec2(bar_width, 16.0));
+            let rect = Rect::from_min_size(pos2(x, y), vec2(bar_width, bar_height));
             painter.rect_filled(rect, 0, ui.visuals().extreme_bg_color);
             let mut left = x;
             for (k, segment) in stack.iter().enumerate() {
@@ -602,7 +758,7 @@ pub(crate) fn comparison_chart(
                 if right - left < 0.01 {
                     continue;
                 }
-                let area = Rect::from_min_max(pos2(left, y), pos2(right, y + 16.0));
+                let area = Rect::from_min_max(pos2(left, y), pos2(right, y + bar_height));
                 painter.rect_filled(area, 0, segment.color);
                 if ui
                     .interact(area, response.id.with((i, j, k)), Sense::hover())
@@ -616,7 +772,7 @@ pub(crate) fn comparison_chart(
             }
             painter.rect_stroke(rect, 0, grid, StrokeKind::Inside);
             painter.text(
-                pos2(rect.right(), y + 17.0),
+                pos2(rect.right(), y + bar_height + 2.0),
                 Align2::RIGHT_TOP,
                 value_text(total(stack)),
                 font.clone(),

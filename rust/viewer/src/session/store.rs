@@ -205,30 +205,65 @@ impl Store {
         self.commit(next)
     }
 
-    pub fn assign(&mut self, slot: usize, id: Option<Id>) -> io::Result<()> {
-        if id.is_some_and(|id| self.find(id).is_none()) {
-            return Err(missing());
+    pub fn rename(&mut self, id: Id, name: String) -> io::Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(io::Error::other("Nom vide."));
         }
+        self.change_entry(id, |entry| entry.name = name.to_owned())
+    }
+
+    pub fn set_pinned(&mut self, ids: &[Id], pinned: bool) -> io::Result<()> {
         let mut next = self.index.clone();
-        // Keep the four positions distinct.
-        for other in &mut next.slots {
-            if *other == id {
-                *other = None;
-            }
+        for id in ids {
+            next.entries
+                .iter_mut()
+                .find(|e| e.id == *id)
+                .ok_or_else(missing)?
+                .pinned = pinned;
         }
-        next.slots[slot] = id;
         self.commit(next)
     }
 
-    pub fn remove(&mut self, id: Id) -> io::Result<()> {
-        if self.find(id).ok_or_else(missing)?.pinned || self.index.slots.contains(&Some(id)) {
-            return Err(io::Error::other(
-                "Désépingle la carte et retire-la de la comparaison avant de la retirer.",
-            ));
+    pub fn assign(&mut self, slot: usize, id: Option<Id>) -> io::Result<()> {
+        if slot >= 4 || id.is_some_and(|id| self.find(id).is_none()) {
+            return Err(missing());
         }
         let mut next = self.index.clone();
-        next.entries.retain(|entry| entry.id != id);
+        if let Some(id) = id {
+            if let Some(other) = next.slots.iter().position(|s| *s == Some(id)) {
+                next.slots.swap(other, slot);
+            } else {
+                next.slots[slot] = Some(id);
+            }
+        } else {
+            next.slots[slot] = None;
+        }
         self.commit(next)
+    }
+
+    pub fn clear_slots(&mut self) -> io::Result<()> {
+        let mut next = self.index.clone();
+        next.slots = [None; 4];
+        self.commit(next)
+    }
+
+    pub fn remove_many(&mut self, ids: &[Id]) -> io::Result<()> {
+        for id in ids {
+            if self.find(*id).ok_or_else(missing)?.pinned || self.index.slots.contains(&Some(*id)) {
+                return Err(io::Error::other(
+                    "Désépingle la carte et retire-la de la comparaison avant de la retirer.",
+                ));
+            }
+        }
+        let mut next = self.index.clone();
+        next.entries.retain(|entry| !ids.contains(&entry.id));
+        self.commit(next)
+    }
+
+    #[cfg(test)]
+    pub fn remove(&mut self, id: Id) -> io::Result<()> {
+        self.remove_many(&[id])
     }
 
     pub fn plan(&self, limits: Limits, active: Option<Id>) -> io::Result<Trim> {
@@ -579,6 +614,36 @@ mod tests {
         assert_eq!(format.extension(), "edm");
         assert_eq!(source.as_ref(), REFERENCE);
         assert_eq!(archive.map().unwrap().side(), 768);
+    }
+
+    #[test]
+    fn rename_swap_and_group_actions_survive_restart() {
+        let dir = Directory::new();
+        let mut store = Store::at(dir.0.clone()).unwrap();
+        let a = store.insert(import("original A")).unwrap();
+        let b = store.insert(import("original B")).unwrap();
+        let c = store.insert(import("original C")).unwrap();
+        store.assign(0, Some(a)).unwrap();
+        store.assign(1, Some(b)).unwrap();
+        store.assign(1, Some(a)).unwrap();
+        assert_eq!(store.slots(), [Some(b), Some(a), None, None]);
+        store.assign(3, Some(a)).unwrap();
+        assert_eq!(store.slots(), [Some(b), None, None, Some(a)]);
+        store.rename(a, "  Archipel – test  ".into()).unwrap();
+        assert!(store.rename(a, " ".into()).is_err());
+        store.set_pinned(&[a, c], true).unwrap();
+        assert!(store.remove_many(&[b, c]).is_err());
+        assert!(store.find(b).is_some());
+        drop(store);
+        let mut store = Store::at(dir.0.clone()).unwrap();
+        assert_eq!(store.find(a).unwrap().name, "Archipel – test");
+        assert_eq!(store.slots(), [Some(b), None, None, Some(a)]);
+        assert!(store.find(a).unwrap().pinned && store.find(c).unwrap().pinned);
+        store.clear_slots().unwrap();
+        store.set_pinned(&[a, c], false).unwrap();
+        store.remove_many(&[a, c]).unwrap();
+        assert_eq!(store.entries().len(), 1);
+        assert!(store.find(b).is_some());
     }
 
     #[test]

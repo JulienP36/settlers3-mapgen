@@ -97,18 +97,33 @@ Graphiques
 - Dans Session, affecter la Continental à A, charger une autre carte et
   l’affecter à B. Sélectionner « Comparaison A/B ». Les huit mesures
   comparent les deux cartes. Le bouton « Vider » libère un emplacement.
-- Essayer « Exporter… » depuis Graphiques avec la figure entière visible.
-  Le PNG est écrit dans output, à côté de l’exécutable.
+- Faire glisser le séparateur carte/panneau ; l'index des graphiques doit
+  suivre le défilement et permettre d'atteindre une figure. Essayer les trois
+  densités et replier une figure. Exporter même une figure repliée : aperçu
+  complet, puis dialogue natif d'enregistrement PNG.
 
 Session
 - Générer une carte ou ouvrir un EDM/MAP puis ouvrir Session. Filtrer la
   liste, épingler une carte et la réafficher par double clic. Les réglages
   et le seed d’une carte générée figurent dans son détail.
-- Affecter deux cartes à A et B. Ouvrir la comparaison, ajouter C et D
-  si besoin, puis basculer entre les cartes avec « Cadrage commun » coché.
+- Affecter deux à quatre cartes aux emplacements A–D toujours visibles.
+  Essayer les boutons, le clic droit et le glisser-déposer depuis la liste,
+  puis permuter deux emplacements et en libérer un. Ouvrir la comparaison,
+  basculer avec A/B/C/D et vérifier le cadrage commun. En quittant la
+  comparaison, retrouver la carte principale.
+- Trier les colonnes, renommer avec F2, sélectionner plusieurs cartes avec
+  Ctrl/Maj ou les cases, épingler/désépingler ensemble. Replier le stockage
+  et vérifier que la liste récupère l'espace.
 - Fermer puis relancer MapGen. Vérifier la réouverture des cartes, les
   affectations et les épingles. Une carte importée se rouvre même si son
   fichier a été déplacé.
 - Régler le budget dans Stockage. Avant une réduction qui retire des
   cartes, MapGen indique le nombre d’entrées concernées et la taille
   libérée. Les cartes épinglées ou comparées sont protégées.
+
+Ergonomie générale
+- Ouvrir un EDM/MAP via Ctrl+O ou le bouton Ouvrir, ou le déposer dans la fenêtre.
+- Ctrl+S ou Exporter : choisir le format/les joueurs puis enregistrer avec le dialogue Windows.
+- Comparer l'affichage natif et le suivi DPI Windows dans le menu ⚙, notamment à 125 %.
+- Redimensionner la fenêtre et le séparateur, fermer normalement puis relancer.
+- Vérifier que les fichiers d'origine et les fichiers existants restent intacts.

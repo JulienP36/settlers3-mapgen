@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fs, path::PathBuf, sync::OnceLock};
 
-use eframe::egui::{self, Context, Id, TextureHandle, TextureOptions, Ui, Vec2};
+use eframe::egui::{self, Context, Id, TextureHandle, TextureOptions, Ui};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub enum Language {
@@ -62,10 +62,34 @@ pub fn tr<'a>(ui: &Ui, key: &'a str) -> &'a str {
     Language::current(ui.ctx()).text(key)
 }
 
+pub fn read_ui_text(name: &str) -> Option<String> {
+    let path = Appearance::path()?.with_file_name(format!("rust-viewer-{name}"));
+    fs::read_to_string(path).ok()
+}
+
+pub fn write_ui_text(name: &str, value: &str) {
+    if let Some(path) = Appearance::path().map(|p| p.with_file_name(format!("rust-viewer-{name}")))
+    {
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+            let _ = fs::write(path, value);
+        }
+    }
+}
+
+pub fn read_ui_flag(name: &str, default: bool) -> bool {
+    read_ui_text(name).map_or(default, |s| s.trim() == "true")
+}
+
+pub fn write_ui_flag(name: &str, value: bool) {
+    write_ui_text(name, if value { "true" } else { "false" });
+}
+
 #[derive(Default)]
 pub struct Appearance {
     language: Language,
     light: bool,
+    system_scale: bool,
 }
 
 impl Appearance {
@@ -89,6 +113,7 @@ impl Appearance {
         let appearance = Self {
             language: Language::from_code(contents.lines().next().unwrap_or_default()),
             light: contents.lines().nth(1) == Some("light"),
+            system_scale: contents.lines().nth(2) == Some("system"),
         };
         appearance.apply(ctx);
         appearance
@@ -96,11 +121,28 @@ impl Appearance {
 
     fn apply(&self, ctx: &Context) {
         ctx.data_mut(|data| data.insert_temp(Id::new("mapgen.language"), self.language));
-        let visuals = if self.light {
+        let mut visuals = if self.light {
             egui::Visuals::light()
         } else {
             egui::Visuals::dark()
         };
+        let rgb = egui::Color32::from_rgb;
+        if !self.light {
+            visuals.panel_fill = rgb(28, 30, 32);
+            visuals.window_fill = rgb(32, 36, 40);
+            visuals.extreme_bg_color = rgb(15, 18, 20);
+            visuals.faint_bg_color = rgb(34, 38, 42);
+            visuals.widgets.noninteractive.fg_stroke.color = rgb(235, 239, 242);
+            visuals.widgets.inactive.bg_fill = rgb(43, 47, 51);
+            visuals.widgets.inactive.weak_bg_fill = rgb(43, 47, 51);
+            visuals.widgets.inactive.bg_stroke.color = rgb(72, 81, 89);
+            visuals.widgets.inactive.fg_stroke.color = rgb(235, 239, 242);
+            visuals.widgets.hovered.bg_fill = rgb(52, 61, 68);
+            visuals.widgets.hovered.weak_bg_fill = rgb(52, 61, 68);
+            visuals.widgets.hovered.fg_stroke.color = rgb(246, 248, 250);
+            visuals.selection.bg_fill = rgb(22, 60, 81);
+            visuals.selection.stroke.color = rgb(142, 216, 252);
+        }
         ctx.set_visuals(visuals);
     }
 
@@ -114,11 +156,50 @@ impl Appearance {
         fs::create_dir_all(parent)?;
         let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
         let theme = if self.light { "light" } else { "dark" };
-        fs::write(&temporary, format!("{}\n{theme}\n", self.language.code()))?;
+        fs::write(
+            &temporary,
+            format!(
+                "{}\n{theme}\n{}\n",
+                self.language.code(),
+                if self.system_scale {
+                    "system"
+                } else {
+                    "native"
+                }
+            ),
+        )?;
         fs::rename(temporary, path)
     }
 
+    pub fn sync_scale(&self, ctx: &Context) {
+        let native = ctx.native_pixels_per_point().unwrap_or(1.0);
+        let scale = if self.system_scale { 1.0 } else { 1.0 / native };
+        if (ctx.zoom_factor() - scale).abs() > 0.001 {
+            ctx.set_zoom_factor(scale);
+        }
+    }
+
     pub fn controls(&mut self, ui: &mut Ui, sprites: &Sprites) {
+        let before = self.system_scale;
+        ui.menu_button("⚙", |ui| {
+            ui.strong(tr(ui, "Affichage"));
+            ui.radio_value(
+                &mut self.system_scale,
+                false,
+                tr(ui, "Native (100 % · pixels 1:1)"),
+            );
+            ui.radio_value(
+                &mut self.system_scale,
+                true,
+                tr(ui, "Suivre la mise à l’échelle Windows"),
+            );
+            ui.separator();
+            ui.label("Ctrl + O · Ctrl + S");
+        });
+        if before != self.system_scale {
+            self.sync_scale(ui.ctx());
+            let _ = self.save();
+        }
         let current = self.language;
         let theme = if self.light {
             &sprites.sun
@@ -131,7 +212,7 @@ impl Appearance {
             "Thème sombre · passer au thème clair"
         };
         let change_theme = ui
-            .add_sized([32.0, 27.0], egui::Button::image(icon(theme)))
+            .add_sized([36.0, 34.0], egui::Button::image(icon(theme)))
             .on_hover_text(current.text(tooltip))
             .clicked();
         let flag = &sprites.flags[current as usize];
@@ -167,7 +248,7 @@ impl Appearance {
 }
 
 pub fn icon(texture: &TextureHandle) -> egui::Image<'_> {
-    egui::Image::new(texture).fit_to_exact_size(Vec2::new(18.0, 18.0))
+    egui::Image::new(texture).fit_to_exact_size(texture.size_vec2())
 }
 
 pub struct Sprites {
@@ -213,7 +294,7 @@ impl Sprites {
             starts: asset!("starts", "../assets/drapeau.png"),
             generator: asset!("generator", "../assets/marteau.png"),
             archetype: asset!("archetype", "../assets/montagne.png"),
-            brand: asset!("brand", "../../../assets/Settlers3MapGen_64.png"),
+            brand: asset!("brand", "../../../assets/Settlers3MapGen.png"),
         }
     }
 }

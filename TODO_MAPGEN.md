@@ -185,6 +185,20 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
 - [ ] Valider sous Windows le stockage persistant, les limites, la reprise des
   imports et des générations, ainsi que la comparaison A à D à cadrage commun.
 
+**12 décembre — reprise ergonomique, maquettes validées par Julien.**
+
+- [x] Base des maquettes : écran principal, graphiques défilants, Session
+  à écran unique, stockage repliable, sélection multiple, menus contextuels,
+  glisser-déposer, comparaison et préférences d'affichage.
+- [ ] Valider la candidate ergonomique Windows : zoom d'interface natif et
+  option DPI Windows, séparateur redimensionnable, dialogues natifs,
+  historique (tri, renommage, actions groupées), quatre emplacements permanents,
+  permutation et raccourcis, graphiques en colonne et trois densités.
+- [ ] Import SAV : afficher dans les formats disponibles après portage du
+  lecteur Rust. Le glisser-déposer actuel couvre EDM et MAP.
+- [ ] Vérifier l'ergonomie à l'usage avant de reprendre les lots Export,
+  Configurations et Génération par lots.
+
 - [x] Étape 0 : fixer le périmètre, la reprise GitHub, les références R4 et
   la provenance du futur jeu de sprites.
 - [x] Étape 1 — lecteur EDM/MAP et rendu global carré. Parité R4 confirmée

@@ -7,6 +7,7 @@ mod chart_data;
 mod chart_view;
 mod custom;
 mod departure_view;
+mod file_dialog;
 mod generation;
 mod heatmap;
 mod island_view;
@@ -457,13 +458,14 @@ struct Viewer {
     session_open: bool,
     mine_focus: Option<MapHighlight>,
     selected_start: Option<usize>,
-    analysis_wide: bool,
-    open_path: Option<String>,
+
     layer: Layer,
     departure_filter: Filter,
     heatmap_filter: usize,
     chart: usize,
     error: Option<String>,
+    split_width: f32,
+    window_geometry: Option<String>,
 }
 
 impl Viewer {
@@ -494,13 +496,16 @@ impl Viewer {
             session_open: false,
             mine_focus: None,
             selected_start: None,
-            analysis_wide: false,
-            open_path: None,
+
             layer: Layer::Global,
             departure_filter: Filter::default(),
             heatmap_filter: 0,
             chart: 1,
             error: None,
+            split_width: appearance::read_ui_text("splitter")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0.0),
+            window_geometry: None,
         })
     }
 
@@ -508,8 +513,11 @@ impl Viewer {
         match result {
             Ok(image) => {
                 self.generation.close_export();
+                self.mining.cancel_export();
                 if image.map.side() != self.image.map.side() {
-                    self.camera = None;
+                    if let Some(camera) = &mut self.camera {
+                        camera.retarget(self.image.map.side(), image.map.side());
+                    }
                 }
                 self.image = image;
                 self.selected_start = None;
@@ -538,6 +546,9 @@ impl Viewer {
         });
         if let Some(path) = path {
             self.open_file(ctx, &path);
+            if self.error.is_none() {
+                self.session_open = false;
+            }
         }
     }
 
@@ -584,15 +595,29 @@ impl Viewer {
                     }
                     self.generation
                         .export_button(ui, &self.image, &self.sprites);
-                    if ui
+                    let open = ui
                         .add(egui::Button::image_and_text(
                             icon(&self.sprites.open),
                             lang.text("Ouvrir…"),
                         ))
-                        .clicked()
-                    {
-                        self.open_path = Some(String::new());
+                        .on_hover_text("Ctrl + O");
+                    if open.clicked() {
+                        self.choose_file(ctx);
                     }
+                    open.context_menu(|ui| {
+                        if ui.button(lang.text("Carte de référence")).clicked() {
+                            self.accept_new(
+                                MapImage::load(
+                                    ctx,
+                                    Arc::from(REFERENCE),
+                                    REFERENCE_NAME.to_owned(),
+                                    ExportFormat::Edm,
+                                ),
+                                String::new(),
+                            );
+                            ui.close_menu();
+                        }
+                    });
                 });
             });
             ui.separator();
@@ -605,45 +630,11 @@ impl Viewer {
         });
     }
 
-    fn open_dialog(&mut self, ctx: &Context) {
-        let Some(path) = &mut self.open_path else {
-            return;
-        };
-        let mut open = true;
-        let mut selected = None;
-        let mut reference = false;
-        egui::Window::new(Language::current(ctx).text("Ouvrir une carte"))
-            .id(egui::Id::new("open map"))
-            .open(&mut open)
-            .collapsible(false)
-            .show(ctx, |ui| {
-                ui.label(tr(ui, "Chemin d’un fichier EDM ou MAP"));
-                let input = ui.add(egui::TextEdit::singleline(path).desired_width(390.0));
-                let enter =
-                    input.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-                if (ui.button(tr(ui, "Ouvrir")).clicked() || enter) && !path.trim().is_empty() {
-                    selected = Some(std::path::PathBuf::from(path.trim().trim_matches('"')));
-                }
-                ui.weak(tr(ui, "Tu peux aussi déposer un fichier dans la fenêtre."));
-                reference = ui.button(tr(ui, "Carte de référence")).clicked();
-            });
-        if let Some(path) = selected {
-            self.open_file(ctx, &path);
-            open = self.error.is_some();
-        } else if reference {
-            self.accept_new(
-                MapImage::load(
-                    ctx,
-                    Arc::from(REFERENCE),
-                    REFERENCE_NAME.to_owned(),
-                    ExportFormat::Edm,
-                ),
-                String::new(),
-            );
-            open = false;
-        }
-        if !open {
-            self.open_path = None;
+    fn choose_file(&mut self, ctx: &Context) {
+        match file_dialog::open_map() {
+            Ok(Some(path)) => self.open_file(ctx, &path),
+            Ok(None) => (),
+            Err(error) => self.error = Some(error.to_string()),
         }
     }
 
@@ -691,17 +682,6 @@ impl Viewer {
                 self.custom.show(ui);
             }
             Workspace::Analysis => {
-                if self.panel == Panel::Charts {
-                    let label = if self.analysis_wide {
-                        "Partage équilibré"
-                    } else {
-                        "Élargir"
-                    };
-                    if ui.button(lang.text(label)).clicked() {
-                        self.analysis_wide = !self.analysis_wide;
-                        ui.ctx().request_repaint();
-                    }
-                }
                 self.image.request_analysis(ui.ctx());
                 if self.panel == Panel::Diagnostics {
                     self.placed_start_panel(ui);
@@ -1159,7 +1139,34 @@ impl Viewer {
 
 impl eframe::App for Viewer {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.appearance.sync_scale(ctx);
+        let window_scale = ctx.zoom_factor();
+        self.window_geometry = ctx
+            .input(|i| {
+                let viewport = i.viewport();
+                if viewport.maximized.unwrap_or(false) || viewport.minimized.unwrap_or(false) {
+                    return None;
+                }
+                let inner = viewport.inner_rect?;
+                let outer = viewport.outer_rect?;
+                Some(format!(
+                    "{} {} {} {}",
+                    inner.width() * window_scale,
+                    inner.height() * window_scale,
+                    outer.min.x * window_scale,
+                    outer.min.y * window_scale
+                ))
+            })
+            .or_else(|| self.window_geometry.take());
         self.handle_drop(ctx);
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
+            self.choose_file(ctx);
+            self.session_open = false;
+        }
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
+            self.generation.request_export(&self.image);
+            self.session_open = false;
+        }
         if let Some(result) = self.generation.poll() {
             match result {
                 Ok((name, recipe, result)) => {
@@ -1175,9 +1182,7 @@ impl eframe::App for Viewer {
             self.island_camera = None;
         }
         self.mining.poll(ctx);
-        let chart_comparison = self.workspace == Workspace::Analysis
-            && self.panel == Panel::Charts
-            && self.chart == chart_data::COMPARISON;
+        let chart_comparison = self.workspace == Workspace::Analysis && self.panel == Panel::Charts;
         self.session.poll(ctx, self.session_open, chart_comparison);
         if self.session_open {
             let action = egui::CentralPanel::default()
@@ -1212,29 +1217,68 @@ impl eframe::App for Viewer {
         self.toolbar(ctx);
         self.mine_focus = None;
         let screen = ctx.screen_rect().width();
-        let wide = self.workspace == Workspace::Analysis
-            && self.panel == Panel::Charts
-            && self.analysis_wide;
-        let mut panel = egui::SidePanel::right("workspace panel")
-            .width_range(302.0..=(screen * 0.57).max(340.0));
-        if self.workspace == Workspace::Analysis && self.panel == Panel::Charts {
-            panel = panel.exact_width((screen * if wide { 0.52 } else { 0.47 }).max(370.0));
+        let width = if self.split_width > 0.0 {
+            self.split_width
         } else {
-            panel = panel.resizable(true).default_width(screen * 0.47);
-        }
-        panel.show(ctx, |ui| self.side_panel(ui));
-        self.open_dialog(ctx);
+            screen * 0.47
+        };
+        let panel = egui::SidePanel::right("workspace panel")
+            .width_range(260.0..=(screen - 240.0).max(260.0))
+            .resizable(true)
+            .default_width(width)
+            .show(ctx, |ui| self.side_panel(ui));
+        self.split_width = panel.response.rect.width();
         self.generation.export_dialog(ctx, &self.image);
         self.generation.players_dialog(ctx);
-        egui::CentralPanel::default().show(ctx, |ui| self.canvas(ui));
+        egui::CentralPanel::default().show(ctx, |ui| {
+            self.canvas(ui);
+            if ctx.input(|input| !input.raw.hovered_files.is_empty()) {
+                let rect = ui.max_rect();
+                ui.painter().rect_stroke(
+                    rect,
+                    4,
+                    Stroke::new(2.0, ui.visuals().selection.stroke.color),
+                    egui::StrokeKind::Inside,
+                );
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    tr(ui, "Déposer pour ouvrir la carte (EDM / MAP)"),
+                    egui::FontId::proportional(20.0),
+                    ui.visuals().text_color(),
+                );
+            }
+        });
+    }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        appearance::write_ui_text("splitter", &self.split_width.to_string());
+        appearance::write_ui_text("chart-scroll", &self.mining.scroll_offset.to_string());
+        if let Some(geometry) = &self.window_geometry {
+            appearance::write_ui_text("geometry", geometry);
+        }
     }
 }
 
 fn main() -> eframe::Result<()> {
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1250.0, 820.0])
+        .with_min_inner_size([820.0, 560.0]);
+    if let Some(saved) = appearance::read_ui_text("geometry") {
+        let values: Vec<f32> = saved
+            .split_whitespace()
+            .filter_map(|v| v.parse().ok())
+            .collect();
+        if let [w, h, x, y] = values.as_slice() {
+            if w.is_finite() && h.is_finite() && x.is_finite() && y.is_finite() {
+                viewport = viewport
+                    .with_inner_size([w.max(820.0), h.max(560.0)])
+                    .with_position([*x, *y]);
+            }
+        }
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1250.0, 820.0])
-            .with_min_inner_size([820.0, 560.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -1243,6 +1287,20 @@ fn main() -> eframe::Result<()> {
         Box::new(|cc| {
             let mut style = (*cc.egui_ctx.style()).clone();
             style.spacing.item_spacing = vec2(8.0, 6.0);
+            style.spacing.interact_size.y = 29.0;
+            style.spacing.button_padding = vec2(8.0, 4.0);
+            style
+                .text_styles
+                .insert(egui::TextStyle::Body, egui::FontId::proportional(14.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Button, egui::FontId::proportional(14.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Small, egui::FontId::proportional(12.0));
+            style
+                .text_styles
+                .insert(egui::TextStyle::Heading, egui::FontId::proportional(19.0));
             cc.egui_ctx.set_style(style);
             Ok(Box::new(Viewer::reference(&cc.egui_ctx)?))
         }),

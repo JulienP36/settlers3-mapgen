@@ -202,7 +202,7 @@ impl Generation {
                 });
                 field(ui, "", |ui| {
                     if ui
-                        .add_sized([34.0, 27.0], egui::Button::image(icon(&sprites.dice)))
+                        .add_sized([36.0, 34.0], egui::Button::image(icon(&sprites.dice)))
                         .on_hover_text(lang.text("Nouveau seed"))
                         .clicked()
                     {
@@ -374,6 +374,12 @@ impl Generation {
             ));
         }
         if export.clicked() {
+            self.request_export(image);
+        }
+    }
+
+    pub fn request_export(&mut self, image: &MapImage) {
+        if export::supports_size(image.map.side()) && self.saving.is_none() {
             let folder = std::env::current_exe()
                 .ok()
                 .and_then(|path| path.parent().map(Path::to_owned))
@@ -486,7 +492,7 @@ impl Generation {
                         }
                     });
                     ui.label(tr(ui, "Destination"));
-                    ui.add(egui::TextEdit::singleline(path).desired_width(460.0));
+                    ui.add(egui::Label::new(path.as_str()).truncate());
                     let format = path_format(Path::new(path));
                     if format == Some(ExportFormat::Edm) {
                         ui.add_enabled_ui(image.generated.as_ref().is_none_or(|data| data.slots.iter().all(|slot| slot.position.is_some())), |ui| {
@@ -521,7 +527,22 @@ impl Generation {
                 }
             });
         if save {
-            let path = PathBuf::from(path.trim());
+            let chosen = match crate::file_dialog::save_map(Path::new(path)) {
+                Ok(Some(chosen)) => chosen,
+                Ok(None) => return,
+                Err(error) => {
+                    self.export_error = Some(error.to_string());
+                    return;
+                }
+            };
+            let expected = path_format(Path::new(path));
+            if path_format(&chosen) != expected {
+                self.export_error =
+                    Some("L’extension doit correspondre au format sélectionné.".into());
+                return;
+            }
+            *path = chosen.to_string_lossy().into_owned();
+            let path = chosen;
             let Some(format) = path_format(&path) else {
                 return;
             };
