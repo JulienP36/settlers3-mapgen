@@ -127,3 +127,13 @@ Ergonomie générale
 - Comparer l'affichage natif et le suivi DPI Windows dans le menu ⚙, notamment à 125 %.
 - Redimensionner la fenêtre et le séparateur, fermer normalement puis relancer.
 - Vérifier que les fichiers d'origine et les fichiers existants restent intacts.
+
+Retours ergonomie (13 décembre)
+- Glisser une carte depuis le texte ou la miniature de la ligne : la vignette
+  et le nom suivent le curseur. Déposer sur A–D et vérifier l'affectation.
+- Cliquer deux fois sur un titre de colonne : le triangle du tri actif
+  change de sens et les données sont réordonnées.
+- Laisser le stockage déplié : il reste dans la colonne de l'historique,
+  avec l'encart sélectionné sur toute la hauteur à droite. Replier et redéplier.
+- Sélectionner un import 768 : l'aperçu détaillé utilise sa grille complète.
+- Vérifier les pics et graduations des graphes ainsi que leur export PNG.

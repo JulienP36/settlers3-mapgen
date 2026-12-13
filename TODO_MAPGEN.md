@@ -194,6 +194,12 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   option DPI Windows, séparateur redimensionnable, dialogues natifs,
   historique (tri, renommage, actions groupées), quatre emplacements permanents,
   permutation et raccourcis, graphiques en colonne et trois densités.
+- [x] Maquettes compactes Session et échelles de graphiques validées par Julien
+  le 13 décembre ; implémentation conforme réalisée et testée sous Linux.
+- [ ] Retour Windows du 13 décembre : vérifier la candidate corrigée (aperçu
+  de glisser-déposer depuis toute la ligne, triangles de tri, stockage compact
+  dans la colonne historique, aperçu sélectionné en résolution complète,
+  échelles de graphiques rapprochées des maxima).
 - [ ] Import SAV : afficher dans les formats disponibles après portage du
   lecteur Rust. Le glisser-déposer actuel couvre EDM et MAP.
 - [ ] Vérifier l'ergonomie à l'usage avant de reprendre les lots Export,

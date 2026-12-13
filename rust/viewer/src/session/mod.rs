@@ -107,6 +107,8 @@ pub struct Session {
     trim: Option<(Limits, Trim)>,
     notice: Option<String>,
     previews: HashMap<Id, TextureHandle>,
+    detail_preview: Option<(Id, Option<TextureHandle>)>,
+    row_drag: Option<Id>,
     comparison_slot: usize,
     shared_camera: bool,
     cameras: [Option<(usize, Camera)>; 4],
@@ -146,6 +148,8 @@ impl Session {
             trim: None,
             notice,
             previews: HashMap::new(),
+            detail_preview: None,
+            row_drag: None,
             comparison_slot: 0,
             shared_camera: true,
             cameras: [None; 4],
@@ -239,15 +243,10 @@ impl Session {
         if let Some(notice) = &self.notice {
             ui.colored_label(ui.visuals().warn_fg_color, notice);
         }
-        self.slots(ui);
-        if self.page == Page::Comparison && self.store.slots().iter().flatten().count() < 2 {
-            self.page = Page::History;
-        }
-        if self.page == Page::Comparison {
-            self.compare(ui);
-        } else {
-            let count = self.store.slots().into_iter().flatten().count();
-            ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.heading(tr(ui, "Comparaison"));
+            if self.page == Page::History {
+                let count = self.store.slots().into_iter().flatten().count();
                 if ui
                     .add_enabled(
                         count >= 2,
@@ -265,37 +264,20 @@ impl Session {
                     let result = self.store.clear_slots();
                     self.report(result);
                 }
-            });
-            // Reserve the bottom block first, so collapsing it gives the history its space.
-            let storage_height = if self.storage_open {
-                (ui.available_height() * 0.30).clamp(165.0, 218.0)
-            } else {
-                42.0
-            };
-            egui::TopBottomPanel::bottom("session storage block")
-                .exact_height(storage_height)
-                .show_inside(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        if ui
-                            .button(if self.storage_open { "−" } else { "+" })
-                            .clicked()
-                        {
-                            self.storage_open = !self.storage_open;
-                            crate::appearance::write_ui_flag("session-storage", self.storage_open);
-                        }
-                        self.usage(ui);
-                    });
-                    if self.storage_open {
-                        egui::ScrollArea::vertical()
-                            .max_height(ui.available_height())
-                            .id_salt("storage block scroll")
-                            .show(ui, |ui| self.storage(ui));
-                    }
-                });
+            }
+        });
+        self.slots(ui);
+        if self.page == Page::Comparison && self.store.slots().iter().flatten().count() < 2 {
+            self.page = Page::History;
+        }
+        if self.page == Page::Comparison {
+            self.compare(ui);
+        } else {
             if let Some(next) = self.history(ui, current) {
                 action = Some(next);
             }
         }
+        self.drag_preview(ui.ctx());
         self.dialogs(ui.ctx());
         action
     }
@@ -324,58 +306,102 @@ impl Session {
         }
     }
 
+    fn slot_badge(ui: &mut egui::Ui, slot: usize) {
+        let colors = [
+            egui::Color32::from_rgb(136, 207, 242),
+            egui::Color32::from_rgb(237, 181, 117),
+            egui::Color32::from_rgb(198, 179, 241),
+            egui::Color32::from_rgb(156, 207, 176),
+        ];
+        let (rect, _) = ui.allocate_exact_size(vec2(24.0, 23.0), Sense::hover());
+        ui.painter().rect_filled(rect, 3.0, colors[slot]);
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            letter(slot).to_string(),
+            egui::FontId::proportional(13.0),
+            egui::Color32::from_rgb(20, 22, 24),
+        );
+    }
+
     fn slots(&mut self, ui: &mut egui::Ui) {
         let slots = self.store.slots();
-        ui.heading(tr(ui, "Comparaison"));
         let width = ((ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0).max(130.0);
         ui.horizontal(|ui| {
             for (i, id) in slots.into_iter().enumerate() {
-                let response = ui.dnd_drop_zone::<Id, _>(
-                    egui::Frame::group(ui.style()).fill(ui.visuals().faint_bg_color),
-                    |ui| {
-                        ui.set_width((width - 16.0).max(100.0));
-                        ui.set_min_height(62.0);
-                        ui.horizontal(|ui| {
-                            ui.strong(letter(i).to_string());
-                            if let Some(id) = id {
-                                let name = self
-                                    .store
-                                    .find(id)
-                                    .map(|entry| entry.name.clone())
-                                    .unwrap_or_default();
-                                ui.dnd_drag_source(ui.id().with(("slot", i)), id, |ui| {
-                                    self.preview(ui, id, 38.0);
-                                    ui.vertical(|ui| {
-                                        ui.set_width((width - 128.0).max(25.0));
-                                        ui.add(
-                                            egui::Label::new(RichText::new(&name).strong())
-                                                .truncate(),
-                                        )
-                                        .on_hover_text(&name);
-                                        if let Some(e) = self.store.find(id) {
-                                            ui.small(format!(
-                                                "{} × {}{}",
-                                                e.side,
-                                                e.side,
-                                                if self.active == Some(id) {
-                                                    " · Affichée"
-                                                } else {
-                                                    ""
-                                                }
-                                            ));
-                                        }
-                                    });
-                                });
-                                if ui.button("×").on_hover_text(tr(ui, "Vider")).clicked() {
-                                    let result = self.store.assign(i, None);
-                                    self.report(result);
-                                }
+                let slot_rect =
+                    egui::Rect::from_min_size(ui.next_widget_position(), vec2(width, 62.0));
+                let payload = egui::DragAndDrop::payload::<Id>(ui.ctx()).map(|id| *id);
+                let target = payload.filter(|drag| {
+                    Some(*drag) != id
+                        && ui
+                            .ctx()
+                            .pointer_latest_pos()
+                            .is_some_and(|p| slot_rect.contains(p))
+                });
+                let frame = egui::Frame::group(ui.style()).fill(if target.is_some() {
+                    ui.visuals().selection.bg_fill
+                } else {
+                    ui.visuals().faint_bg_color
+                });
+                let response = ui.dnd_drop_zone::<Id, _>(frame, |ui| {
+                    ui.set_width((width - 16.0).max(100.0));
+                    ui.set_min_height(46.0);
+                    ui.horizontal(|ui| {
+                        Self::slot_badge(ui, i);
+                        if let Some(drag) = target {
+                            self.preview(ui, drag, 38.0);
+                            let verb = if id.is_some() && slots.contains(&Some(drag)) {
+                                "Permuter"
+                            } else if id.is_some() {
+                                "Remplacer"
                             } else {
-                                ui.weak(tr(ui, "Vide"));
+                                "Affecter à"
+                            };
+                            ui.vertical(|ui| {
+                                ui.set_width((width - 128.0).max(25.0));
+                                ui.strong(format!("{} {}", tr(ui, verb), letter(i)));
+                                if let Some(entry) = self.store.find(drag) {
+                                    ui.add(egui::Label::new(&entry.name).truncate());
+                                }
+                            });
+                        } else if let Some(id) = id {
+                            let name = self
+                                .store
+                                .find(id)
+                                .map(|entry| entry.name.clone())
+                                .unwrap_or_default();
+                            ui.dnd_drag_source(ui.id().with(("slot", i)), id, |ui| {
+                                self.preview(ui, id, 38.0);
+                                ui.vertical(|ui| {
+                                    ui.set_width((width - 128.0).max(25.0));
+                                    ui.add(
+                                        egui::Label::new(RichText::new(&name).strong()).truncate(),
+                                    )
+                                    .on_hover_text(&name);
+                                    if let Some(e) = self.store.find(id) {
+                                        ui.small(format!(
+                                            "{} × {}{}",
+                                            e.side,
+                                            e.side,
+                                            if self.active == Some(id) {
+                                                " · Affichée"
+                                            } else {
+                                                ""
+                                            }
+                                        ));
+                                    }
+                                });
+                            });
+                            if ui.button("×").on_hover_text(tr(ui, "Vider")).clicked() {
+                                let result = self.store.assign(i, None);
+                                self.report(result);
                             }
-                        });
-                    },
-                );
+                        } else {
+                            ui.weak(tr(ui, "Vide"));
+                        }
+                    });
+                });
                 if let Some(id) = response.1 {
                     let result = self.store.assign(i, Some(*id));
                     self.report(result);
@@ -384,30 +410,131 @@ impl Session {
         });
     }
 
-    fn sort_header(&mut self, ui: &mut egui::Ui, label: &str, sort: Sort, width: f32) {
-        let title = format!(
-            "{} {}",
-            tr(ui, label),
-            if self.sort == sort {
-                if self.newest {
-                    "↓"
-                } else {
-                    "↑"
+    fn storage_block(&mut self, ui: &mut egui::Ui) {
+        let height: f32 = if !self.storage_open {
+            48.0
+        } else if ui.available_width() >= 1000.0 {
+            151.0
+        } else {
+            186.0
+        };
+        egui::TopBottomPanel::bottom("session storage block")
+            .exact_height(height.min(ui.available_height().max(48.0) * 0.75))
+            .frame(egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(8)))
+            .show_inside(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .button(if self.storage_open { "−" } else { "+" })
+                        .clicked()
+                    {
+                        self.storage_open = !self.storage_open;
+                        crate::appearance::write_ui_flag("session-storage", self.storage_open);
+                    }
+                    self.usage(ui);
+                });
+                if self.storage_open {
+                    ui.add_space(4.0);
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .max_height(ui.available_height())
+                        .id_salt("storage block scroll")
+                        .show(ui, |ui| self.storage(ui));
                 }
-            } else {
-                "↕"
-            }
-        );
-        if ui
-            .add_sized([width, 26.0], egui::Button::new(title))
-            .clicked()
+            });
+    }
+
+    fn drag_preview(&mut self, ctx: &Context) {
+        let Some(id) = self.row_drag else {
+            return;
+        };
+        if !ctx.input(|i| i.pointer.primary_down())
+            || egui::DragAndDrop::payload::<Id>(ctx).is_none()
         {
-            if self.sort == sort {
+            self.row_drag = None;
+            return;
+        }
+        let Some(pointer) = ctx.pointer_latest_pos() else {
+            return;
+        };
+        let Some(entry) = self.store.find(id) else {
+            return;
+        };
+        let name = entry.name.clone();
+        let side = entry.side;
+        let screen = ctx.screen_rect();
+        let pos = egui::pos2(
+            (pointer.x + 14.0)
+                .min(screen.right() - 380.0)
+                .max(screen.left()),
+            (pointer.y + 14.0)
+                .min(screen.bottom() - 68.0)
+                .max(screen.top()),
+        );
+        egui::Area::new(egui::Id::new("session drag preview"))
+            .order(egui::Order::Tooltip)
+            .interactable(false)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        self.preview(ui, id, 48.0);
+                        ui.vertical(|ui| {
+                            ui.set_max_width(300.0);
+                            ui.add(egui::Label::new(RichText::new(&name).strong()).wrap());
+                            ui.small(format!("{side} × {side}"));
+                        });
+                    });
+                });
+            });
+    }
+
+    fn sort_header(&mut self, ui: &mut egui::Ui, label: &str, sort: Sort, width: f32) {
+        let active = self.sort == sort;
+        let response = ui.add_sized(
+            [width, 26.0],
+            egui::Button::new(format!("{}    ", tr(ui, label))).selected(active),
+        );
+        let center = egui::pos2(response.rect.right() - 9.0, response.rect.center().y);
+        let color = if active {
+            ui.visuals().selection.stroke.color
+        } else {
+            ui.visuals().weak_text_color()
+        };
+        let triangle = |y: f32, down: bool| {
+            let sign = if down { 1.0 } else { -1.0 };
+            ui.painter().add(egui::Shape::convex_polygon(
+                vec![
+                    egui::pos2(center.x - 4.0, y - 2.5 * sign),
+                    egui::pos2(center.x + 4.0, y - 2.5 * sign),
+                    egui::pos2(center.x, y + 3.0 * sign),
+                ],
+                color,
+                egui::Stroke::NONE,
+            ));
+        };
+        if active {
+            triangle(center.y, self.newest);
+        } else {
+            triangle(center.y - 4.0, false);
+            triangle(center.y + 4.0, true);
+        }
+        if response.clicked() {
+            if active {
                 self.newest = !self.newest;
             } else {
                 self.sort = sort;
                 self.newest = true;
             }
+        }
+        if active {
+            response.on_hover_text(tr(
+                ui,
+                if self.newest {
+                    "Tri décroissant"
+                } else {
+                    "Tri croissant"
+                },
+            ));
         }
     }
 
@@ -436,29 +563,6 @@ impl Session {
 
     fn history(&mut self, ui: &mut egui::Ui, current: &MapImage) -> Option<Action> {
         let mut action = None;
-        ui.heading(tr(ui, "Historique des cartes"));
-        ui.horizontal_wrapped(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.query)
-                    .hint_text(tr(ui, "Rechercher un nom, une graine…"))
-                    .desired_width(220.0),
-            );
-            egui::ComboBox::from_id_salt("session origin")
-                .selected_text(tr(ui, self.origin.label()))
-                .show_ui(ui, |ui| {
-                    for filter in [Filter::All, Filter::Generated, Filter::Imported] {
-                        ui.selectable_value(&mut self.origin, filter, tr(ui, filter.label()));
-                    }
-                });
-            ui.checkbox(&mut self.pinned, tr(ui, "Épinglées uniquement"));
-            if ui.button(tr(ui, "Les plus récentes")).clicked() {
-                self.sort = Sort::Recent;
-                self.newest = true;
-            }
-            if self.active.is_none() && ui.button(tr(ui, "Ajouter la carte affichée")).clicked() {
-                action = Some(Action::ArchiveCurrent);
-            }
-        });
         let query = self.query.trim().to_lowercase();
         let mut rows: Vec<_> = self
             .store
@@ -500,253 +604,327 @@ impl Session {
         if !self.selected.is_some_and(|id| rows.contains(&id)) {
             self.selected = None;
         }
-        let sidebar = (ui.available_width() * 0.34).clamp(260.0, 490.0);
-        let width = (ui.available_width() - sidebar - 100.0).max(300.0);
-        let height = (ui.available_height() - 118.0).max(40.0);
+        let sidebar = (ui.available_width() * 0.345).clamp(260.0, 650.0);
+        let width = (ui.available_width() - sidebar - 38.0).max(300.0);
+        let detail_height = (ui.available_height() - 18.0).max(60.0);
         let column = if width >= 820.0 { 1.0 } else { 0.0 };
-        let name_width = (width - 315.0 - 240.0 * column).max(85.0);
+        let name_width = (width - 315.0 - 240.0 * column).clamp(85.0, 520.0);
         let slots = self.store.slots();
         ui.horizontal_top(|ui| {
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.vertical(|ui| {
-                    ui.set_width(width);
-                    ui.horizontal(|ui| {
-                        let mut all = !rows.is_empty()
-                            && rows.iter().all(|id| self.selected_many.contains(id));
-                        if ui.checkbox(&mut all, "").changed() {
-                            if all {
-                                self.selected_many.extend(rows.iter().copied());
-                                self.selected = rows.first().copied();
-                            } else {
-                                self.selected_many.clear();
-                                self.selected = None;
-                            }
-                        }
-                        ui.add_space(40.0);
-                        self.sort_header(ui, "Carte", Sort::Name, name_width);
-                        self.sort_header(ui, "Taille", Sort::Side, 76.0);
-                        if column > 0.0 {
-                            self.sort_header(ui, "Joueurs", Sort::Players, 68.0);
-                            self.sort_header(ui, "Format", Sort::Format, 68.0);
-                            self.sort_header(ui, "Origine", Sort::Origin, 76.0);
-                        }
-                        self.sort_header(ui, "Taille disque", Sort::Bytes, 76.0);
-                        ui.label("A–D");
+            ui.vertical(|ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    ui.heading(tr(ui, "Historique des cartes"));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.weak(format!(
+                            "{} {}",
+                            self.store.entries().len(),
+                            tr(ui, "cartes")
+                        ));
                     });
-                    ui.separator();
-                    egui::ScrollArea::vertical()
-                        .id_salt("session history rows")
-                        .max_height(height)
-                        .auto_shrink([false, false])
-                        .show_rows(ui, 55.0, rows.len(), |ui, range| {
-                            for i in range {
-                                let id = rows[i];
-                                let Some(e) = self.store.find(id) else {
-                                    continue;
-                                };
-                                let (name, side, generated, bytes, pinned, touched) = (
-                                    e.name.clone(),
-                                    e.side,
-                                    e.generated,
-                                    e.bytes,
-                                    e.pinned,
-                                    e.touched,
+                });
+                let previous_filter = (
+                    self.query.clone(),
+                    self.origin,
+                    self.pinned,
+                    self.sort,
+                    self.newest,
+                );
+                ui.horizontal_wrapped(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .hint_text(tr(ui, "Rechercher un nom, une graine…"))
+                            .desired_width(220.0),
+                    );
+                    egui::ComboBox::from_id_salt("session origin")
+                        .selected_text(tr(ui, self.origin.label()))
+                        .show_ui(ui, |ui| {
+                            for filter in [Filter::All, Filter::Generated, Filter::Imported] {
+                                ui.selectable_value(
+                                    &mut self.origin,
+                                    filter,
+                                    tr(ui, filter.label()),
                                 );
-                                let info = if column > 0.0 { self.info(id) } else { (0, "") };
-                                ui.push_id(id, |ui| {
-                                    let selected = self.selected_many.contains(&id);
-                                    let fill = if selected {
-                                        ui.visuals().selection.bg_fill
-                                    } else {
-                                        ui.visuals().faint_bg_color
+                            }
+                        });
+                    ui.checkbox(&mut self.pinned, tr(ui, "Épinglées uniquement"));
+                    if ui
+                        .add(
+                            egui::Button::new(tr(ui, "Les plus récentes"))
+                                .selected(self.sort == Sort::Recent),
+                        )
+                        .clicked()
+                    {
+                        self.sort = Sort::Recent;
+                        self.newest = true;
+                    }
+                    if self.active.is_none()
+                        && ui.button(tr(ui, "Ajouter la carte affichée")).clicked()
+                    {
+                        action = Some(Action::ArchiveCurrent);
+                    }
+                });
+                if previous_filter
+                    != (
+                        self.query.clone(),
+                        self.origin,
+                        self.pinned,
+                        self.sort,
+                        self.newest,
+                    )
+                {
+                    ui.ctx().request_repaint();
+                }
+                self.storage_block(ui);
+                let height = (ui.available_height() - 112.0).max(40.0);
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width((width - 16.0).max(284.0));
+                        ui.horizontal(|ui| {
+                            let mut all = !rows.is_empty()
+                                && rows.iter().all(|id| self.selected_many.contains(id));
+                            if ui.checkbox(&mut all, "").changed() {
+                                if all {
+                                    self.selected_many.extend(rows.iter().copied());
+                                    self.selected = rows.first().copied();
+                                } else {
+                                    self.selected_many.clear();
+                                    self.selected = None;
+                                }
+                            }
+                            ui.add_space(40.0);
+                            self.sort_header(ui, "Carte", Sort::Name, name_width);
+                            self.sort_header(ui, "Taille", Sort::Side, 76.0);
+                            if column > 0.0 {
+                                self.sort_header(ui, "Joueurs", Sort::Players, 68.0);
+                                self.sort_header(ui, "Format", Sort::Format, 68.0);
+                                self.sort_header(ui, "Origine", Sort::Origin, 76.0);
+                            }
+                            self.sort_header(ui, "Taille disque", Sort::Bytes, 76.0);
+                            ui.label("A–D");
+                        });
+                        ui.separator();
+                        egui::ScrollArea::vertical()
+                            .id_salt("session history rows")
+                            .max_height(height)
+                            .auto_shrink([false, false])
+                            .show_rows(ui, 40.0, rows.len(), |ui, range| {
+                                for i in range {
+                                    let id = rows[i];
+                                    let Some(e) = self.store.find(id) else {
+                                        continue;
                                     };
-                                    let row = egui::Frame::new().fill(fill).corner_radius(3).show(
-                                        ui,
-                                        |ui| {
-                                            ui.horizontal(|ui| {
-                                                let mut checked = selected;
-                                                if ui.checkbox(&mut checked, "").changed() {
-                                                    if checked {
-                                                        self.selected_many.insert(id);
-                                                        self.selected = Some(id);
-                                                    } else {
-                                                        self.selected_many.remove(&id);
-                                                        self.selected = self
-                                                            .selected_many
-                                                            .iter()
-                                                            .next()
-                                                            .copied();
+                                    let (name, side, generated, bytes, pinned, touched) = (
+                                        e.name.clone(),
+                                        e.side,
+                                        e.generated,
+                                        e.bytes,
+                                        e.pinned,
+                                        e.touched,
+                                    );
+                                    let info = if column > 0.0 { self.info(id) } else { (0, "") };
+                                    ui.push_id(id, |ui| {
+                                        let selected = self.selected_many.contains(&id);
+                                        let fill = if selected {
+                                            ui.visuals().selection.bg_fill
+                                        } else {
+                                            ui.visuals().faint_bg_color
+                                        };
+                                        let row = egui::Frame::new()
+                                            .fill(fill)
+                                            .stroke(if self.row_drag == Some(id) {
+                                                egui::Stroke::new(
+                                                    1.0,
+                                                    ui.visuals().selection.stroke.color,
+                                                )
+                                            } else {
+                                                egui::Stroke::NONE
+                                            })
+                                            .corner_radius(3)
+                                            .show(ui, |ui| {
+                                                ui.horizontal(|ui| {
+                                                    ui.set_min_width((width - 32.0).max(260.0));
+                                                    let mut checked = selected;
+                                                    if ui.checkbox(&mut checked, "").changed() {
+                                                        if checked {
+                                                            self.selected_many.insert(id);
+                                                            self.selected = Some(id);
+                                                        } else {
+                                                            self.selected_many.remove(&id);
+                                                            self.selected = self
+                                                                .selected_many
+                                                                .iter()
+                                                                .next()
+                                                                .copied();
+                                                        }
                                                     }
-                                                }
-                                                let drag = ui.dnd_drag_source(
-                                                    ui.id().with("history drag"),
-                                                    id,
-                                                    |ui| {
-                                                        self.preview(ui, id, 42.0);
-                                                    },
-                                                );
-                                                drag.response.on_hover_text(tr(
-                                                    ui,
-                                                    "Glisser vers A, B, C ou D",
-                                                ));
-                                                ui.vertical(|ui| {
-                                                    ui.set_width(name_width);
-                                                    ui.add(
-                                                        egui::Label::new(
-                                                            RichText::new(&name).strong(),
+                                                    self.preview(ui, id, 40.0);
+                                                    ui.vertical(|ui| {
+                                                        ui.set_width(name_width);
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(&name).strong(),
+                                                            )
+                                                            .truncate(),
                                                         )
-                                                        .truncate(),
-                                                    )
-                                                    .on_hover_text(&name);
-                                                    ui.label(
-                                                        RichText::new(format!(
-                                                            "{} · {}",
-                                                            tr(
+                                                        .on_hover_text(&name);
+                                                        ui.label(
+                                                            RichText::new(format!(
+                                                                "{} · {}",
+                                                                tr(
+                                                                    ui,
+                                                                    if generated {
+                                                                        "Générée"
+                                                                    } else {
+                                                                        "Importée"
+                                                                    }
+                                                                ),
+                                                                age(ui, touched)
+                                                            ))
+                                                            .small(),
+                                                        );
+                                                    });
+                                                    ui.add_sized(
+                                                        [76.0, 24.0],
+                                                        egui::Label::new(format!(
+                                                            "{side} × {side}"
+                                                        )),
+                                                    );
+                                                    if column > 0.0 {
+                                                        ui.add_sized(
+                                                            [68.0, 24.0],
+                                                            egui::Label::new(info.0.to_string()),
+                                                        );
+                                                        ui.add_sized(
+                                                            [68.0, 24.0],
+                                                            egui::Label::new(info.1.to_uppercase()),
+                                                        );
+                                                        ui.add_sized(
+                                                            [76.0, 24.0],
+                                                            egui::Label::new(tr(
                                                                 ui,
                                                                 if generated {
                                                                     "Générée"
                                                                 } else {
                                                                     "Importée"
-                                                                }
-                                                            ),
-                                                            age(ui, touched)
-                                                        ))
-                                                        .small(),
-                                                    );
-                                                });
-                                                ui.add_sized(
-                                                    [76.0, 24.0],
-                                                    egui::Label::new(format!("{side} × {side}")),
-                                                );
-                                                if column > 0.0 {
-                                                    ui.add_sized(
-                                                        [68.0, 24.0],
-                                                        egui::Label::new(info.0.to_string()),
-                                                    );
-                                                    ui.add_sized(
-                                                        [68.0, 24.0],
-                                                        egui::Label::new(info.1.to_uppercase()),
-                                                    );
+                                                                },
+                                                            )),
+                                                        );
+                                                    }
                                                     ui.add_sized(
                                                         [76.0, 24.0],
-                                                        egui::Label::new(tr(
-                                                            ui,
-                                                            if generated {
-                                                                "Générée"
-                                                            } else {
-                                                                "Importée"
-                                                            },
-                                                        )),
+                                                        egui::Label::new(volume(bytes)),
                                                     );
-                                                }
-                                                ui.add_sized(
-                                                    [76.0, 24.0],
-                                                    egui::Label::new(volume(bytes)),
-                                                );
-                                                if let Some(slot) =
-                                                    slots.iter().position(|s| *s == Some(id))
-                                                {
-                                                    ui.strong(letter(slot).to_string());
-                                                }
-                                                if pinned {
-                                                    ui.label("▣").on_hover_text(tr(ui, "Épinglée"));
-                                                }
+                                                    if let Some(slot) =
+                                                        slots.iter().position(|s| *s == Some(id))
+                                                    {
+                                                        Self::slot_badge(ui, slot);
+                                                    }
+                                                    if pinned {
+                                                        ui.label("▣")
+                                                            .on_hover_text(tr(ui, "Épinglée"));
+                                                    }
+                                                });
                                             });
-                                        },
-                                    );
-                                    let rect = egui::Rect::from_min_max(
-                                        row.response.rect.min + vec2(66.0, 0.0),
-                                        row.response.rect.max,
-                                    );
-                                    let click = ui.interact(
-                                        rect,
-                                        ui.id().with("choose history row"),
-                                        Sense::click_and_drag(),
-                                    );
-                                    if click.drag_started() {
-                                        click.dnd_set_drag_payload(id);
-                                    }
-                                    if click.clicked() {
-                                        let modifiers = ui.input(|i| i.modifiers);
-                                        if modifiers.shift {
-                                            if let Some(anchor) = self
-                                                .selected
-                                                .and_then(|id| rows.iter().position(|r| *r == id))
-                                            {
-                                                self.selected_many.extend(
-                                                    rows[anchor.min(i)..=anchor.max(i)]
-                                                        .iter()
-                                                        .copied(),
-                                                );
+                                        let rect = egui::Rect::from_min_max(
+                                            row.response.rect.min + vec2(29.0, 0.0),
+                                            row.response.rect.max,
+                                        );
+                                        let click = ui.interact(
+                                            rect,
+                                            ui.id().with("choose history row"),
+                                            Sense::click_and_drag(),
+                                        );
+                                        if click.drag_started() {
+                                            click.dnd_set_drag_payload(id);
+                                            self.row_drag = Some(id);
+                                        }
+                                        if click.clicked() {
+                                            let modifiers = ui.input(|i| i.modifiers);
+                                            if modifiers.shift {
+                                                if let Some(anchor) = self.selected.and_then(|id| {
+                                                    rows.iter().position(|r| *r == id)
+                                                }) {
+                                                    self.selected_many.extend(
+                                                        rows[anchor.min(i)..=anchor.max(i)]
+                                                            .iter()
+                                                            .copied(),
+                                                    );
+                                                } else {
+                                                    self.selected_many.insert(id);
+                                                }
+                                            } else if modifiers.command {
+                                                if !self.selected_many.insert(id) {
+                                                    self.selected_many.remove(&id);
+                                                }
                                             } else {
+                                                self.selected_many.clear();
                                                 self.selected_many.insert(id);
                                             }
-                                        } else if modifiers.command {
-                                            if !self.selected_many.insert(id) {
-                                                self.selected_many.remove(&id);
-                                            }
-                                        } else {
-                                            self.selected_many.clear();
-                                            self.selected_many.insert(id);
+                                            self.selected = if self.selected_many.contains(&id) {
+                                                Some(id)
+                                            } else {
+                                                self.selected_many.iter().next().copied()
+                                            };
                                         }
-                                        self.selected = if self.selected_many.contains(&id) {
-                                            Some(id)
-                                        } else {
-                                            self.selected_many.iter().next().copied()
-                                        };
-                                    }
-                                    if click.double_clicked() {
-                                        action = Some(Action::Show(id));
-                                    }
-                                    click.context_menu(|ui| {
-                                        if ui.button(tr(ui, "Afficher sur la carte")).clicked() {
+                                        if click.double_clicked() {
                                             action = Some(Action::Show(id));
-                                            ui.close_menu();
                                         }
-                                        if ui.button(tr(ui, "Renommer…")).clicked() {
-                                            self.rename = Some((id, name.clone()));
-                                            ui.close_menu();
-                                        }
-                                        if ui
-                                            .button(tr(
-                                                ui,
-                                                if pinned { "Désépingler" } else { "Épingler" },
-                                            ))
-                                            .clicked()
-                                        {
-                                            let result = self.store.pin(id);
-                                            self.report(result);
-                                            ui.close_menu();
-                                        }
-                                        self.assignment_buttons(ui, id);
-                                        if ui
-                                            .add_enabled(
-                                                !pinned && !slots.contains(&Some(id)),
-                                                egui::Button::new(tr(
+                                        click.context_menu(|ui| {
+                                            if ui.button(tr(ui, "Afficher sur la carte")).clicked()
+                                            {
+                                                action = Some(Action::Show(id));
+                                                ui.close_menu();
+                                            }
+                                            if ui.button(tr(ui, "Renommer…")).clicked() {
+                                                self.rename = Some((id, name.clone()));
+                                                ui.close_menu();
+                                            }
+                                            if ui
+                                                .button(tr(
                                                     ui,
-                                                    "Retirer de l’historique",
-                                                )),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.remove_many = Some(vec![id]);
-                                            ui.close_menu();
-                                        }
+                                                    if pinned {
+                                                        "Désépingler"
+                                                    } else {
+                                                        "Épingler"
+                                                    },
+                                                ))
+                                                .clicked()
+                                            {
+                                                let result = self.store.pin(id);
+                                                self.report(result);
+                                                ui.close_menu();
+                                            }
+                                            self.assignment_buttons(ui, id);
+                                            if ui
+                                                .add_enabled(
+                                                    !pinned && !slots.contains(&Some(id)),
+                                                    egui::Button::new(tr(
+                                                        ui,
+                                                        "Retirer de l’historique",
+                                                    )),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.remove_many = Some(vec![id]);
+                                                ui.close_menu();
+                                            }
+                                        });
                                     });
-                                });
-                            }
-                            if rows.is_empty() {
-                                ui.weak(tr(ui, "Aucune carte dans cette liste."));
+                                }
+                                if rows.is_empty() {
+                                    ui.weak(tr(ui, "Aucune carte dans cette liste."));
+                                }
+                            });
+                        ui.horizontal(|ui| {
+                            ui.weak(format!("{} / {}", rows.len(), self.store.entries().len()));
+                            if self.selected_many.len() > 1
+                                && ui.button(tr(ui, "Effacer la sélection")).clicked()
+                            {
+                                self.selected_many.clear();
+                                self.selected = None;
                             }
                         });
-                    ui.horizontal(|ui| {
-                        ui.weak(format!("{} / {}", rows.len(), self.store.entries().len()));
-                        if self.selected_many.len() > 1
-                            && ui.button(tr(ui, "Effacer la sélection")).clicked()
-                        {
-                            self.selected_many.clear();
-                            self.selected = None;
-                        }
                     });
                 });
             });
@@ -754,7 +932,7 @@ impl Session {
                 ui.vertical(|ui| {
                     ui.set_width(sidebar);
                     egui::ScrollArea::vertical()
-                        .max_height(height + 40.0)
+                        .max_height(detail_height)
                         .id_salt("session selection")
                         .show(ui, |ui| {
                             if self.selected_many.len() > 1 {
@@ -835,7 +1013,7 @@ impl Session {
         let slots = self.store.slots();
         ui.horizontal(|ui| {
             let width = ((ui.available_width() - 3.0 * ui.spacing().item_spacing.x) / 4.0)
-                .clamp(35.0, 110.0);
+                .clamp(35.0, 160.0);
             for i in 0..4 {
                 if ui
                     .add_sized(
@@ -851,6 +1029,31 @@ impl Session {
         });
     }
 
+    fn detail_preview(&mut self, ui: &mut egui::Ui, id: Id, size: f32) {
+        if self.detail_preview.as_ref().map(|(cached, _)| *cached) != Some(id) {
+            let texture = self
+                .store
+                .load(id)
+                .ok()
+                .and_then(|snapshot| snapshot.map().ok())
+                .map(|map| {
+                    let side = map.side();
+                    let raster = egui::ColorImage::from_rgb([side; 2], &map.global_rgb());
+                    ui.ctx().load_texture(
+                        "session detail map",
+                        raster,
+                        egui::TextureOptions::LINEAR,
+                    )
+                });
+            self.detail_preview = Some((id, texture));
+        }
+        if let Some((_, Some(texture))) = &self.detail_preview {
+            ui.add(egui::Image::new(texture).fit_to_exact_size(vec2(size, size)));
+        } else {
+            self.preview(ui, id, size);
+        }
+    }
+
     fn entry_details(&mut self, ui: &mut egui::Ui, id: Id, _current: &MapImage) -> Option<Action> {
         let e = self.store.find(id)?.clone();
         ui.heading(tr(ui, "Carte sélectionnée"));
@@ -863,8 +1066,13 @@ impl Session {
             players,
             tr(ui, "Joueurs")
         ));
-        ui.horizontal(|ui| {
-            self.preview(ui, id, (ui.available_width() * 0.43).clamp(90.0, 174.0));
+        let remaining = ui.ctx().screen_rect().bottom() - ui.cursor().top();
+        let recipe_space = if e.recipe.is_empty() { 0.0 } else { 95.0 };
+        let preview_size = (ui.available_width() * 0.70)
+            .min((remaining - 218.0 - recipe_space).max(90.0))
+            .clamp(90.0, 440.0);
+        ui.horizontal_top(|ui| {
+            self.detail_preview(ui, id, preview_size);
             ui.vertical(|ui| {
                 if self.active == Some(id) {
                     ui.strong(tr(ui, "Carte affichée"));
@@ -879,6 +1087,16 @@ impl Session {
                 ));
                 ui.label(format.to_uppercase());
                 ui.label(volume(e.bytes));
+                if let Some(slot) = self
+                    .store
+                    .slots()
+                    .iter()
+                    .position(|assigned| *assigned == Some(id))
+                {
+                    ui.add_space(8.0);
+                    ui.label(tr(ui, "Comparaison"));
+                    Self::slot_badge(ui, slot);
+                }
             });
         });
         if ui
@@ -891,18 +1109,25 @@ impl Session {
             return Some(Action::Show(id));
         }
         ui.horizontal(|ui| {
-            if ui.button(tr(ui, "Renommer…")).clicked() {
+            let width = ((ui.available_width() - ui.spacing().item_spacing.x) / 2.0).max(100.0);
+            if ui
+                .add_sized([width, 32.0], egui::Button::new(tr(ui, "Renommer…")))
+                .clicked()
+            {
                 self.rename = Some((id, e.name.clone()));
             }
             if ui
-                .button(tr(
-                    ui,
-                    if e.pinned {
-                        "Désépingler"
-                    } else {
-                        "Épingler"
-                    },
-                ))
+                .add_sized(
+                    [width, 32.0],
+                    egui::Button::new(tr(
+                        ui,
+                        if e.pinned {
+                            "Désépingler"
+                        } else {
+                            "Épingler"
+                        },
+                    )),
+                )
                 .clicked()
             {
                 let result = self.store.pin(id);
@@ -1006,7 +1231,8 @@ impl Session {
         ui.label(format!("{} / {}", volume(used), volume(limits.budget)));
         ui.add(
             egui::ProgressBar::new((used as f64 / limits.budget.max(1) as f64).min(1.0) as f32)
-                .desired_width(200.0),
+                .desired_width(148.0)
+                .desired_height(11.0),
         );
         let pinned = self
             .store
@@ -1015,69 +1241,62 @@ impl Session {
             .filter(|entry| entry.pinned)
             .count();
         ui.weak(format!(
-            "{} {} · {pinned} {}",
+            "{} {} · {pinned} {} · {} {}",
             self.store.entries().len(),
             tr(ui, "cartes"),
-            tr(ui, "épinglées")
+            tr(ui, "épinglées"),
+            self.store.slots().iter().flatten().count(),
+            tr(ui, "comparées")
         ));
     }
 
     fn storage(&mut self, ui: &mut egui::Ui) {
-        ui.columns(3, |cols| {
-            let [left, middle, right] = cols else {
-                return;
-            };
-            left.strong(tr(left, "Conservation"));
-            left.checkbox(
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(
                 &mut self.draft.persistent,
-                tr(left, "Conserver les nouvelles cartes après fermeture"),
+                tr(ui, "Conserver les nouvelles cartes après fermeture"),
+            )
+            .on_hover_text(tr(ui, "Les cartes déjà archivées restent disponibles."));
+            ui.separator();
+            ui.label(tr(ui, "Budget disque"));
+            ui.add(
+                egui::DragValue::new(&mut self.draft.budget)
+                    .speed(0.1)
+                    .range(0.01..=1_000_000.0),
             );
-            left.weak(tr(left, "Les cartes déjà archivées restent disponibles."));
-            left.label(tr(
-                left,
-                "Les cartes épinglées ou affectées à la comparaison sont protégées.",
-            ));
-            middle.strong(tr(middle, "Budget disque"));
-            middle.horizontal(|ui| {
-                ui.add(
-                    egui::DragValue::new(&mut self.draft.budget)
-                        .speed(0.1)
-                        .range(0.01..=1_000_000.0),
-                );
-                let before = self.draft.gib;
-                egui::ComboBox::from_id_salt("session storage unit")
-                    .selected_text(if self.draft.gib { "Gio" } else { "Mio" })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.draft.gib, false, "Mio");
-                        ui.selectable_value(&mut self.draft.gib, true, "Gio");
-                    });
-                if before != self.draft.gib {
-                    if self.draft.gib {
-                        self.draft.budget /= 1024.0;
-                    } else {
-                        self.draft.budget *= 1024.0;
-                    }
+            let before = self.draft.gib;
+            egui::ComboBox::from_id_salt("session storage unit")
+                .selected_text(if self.draft.gib { "Gio" } else { "Mio" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.draft.gib, false, "Mio");
+                    ui.selectable_value(&mut self.draft.gib, true, "Gio");
+                });
+            if before != self.draft.gib {
+                if self.draft.gib {
+                    self.draft.budget /= 1024.0;
+                } else {
+                    self.draft.budget *= 1024.0;
                 }
-            });
-            middle.horizontal_wrapped(|ui| {
-                ui.checkbox(
-                    &mut self.draft.by_count,
-                    tr(ui, "Limiter aussi le nombre de cartes"),
-                );
-                ui.add_enabled(
-                    self.draft.by_count,
-                    egui::DragValue::new(&mut self.draft.count).range(1..=usize::MAX),
-                );
-            });
-            middle.weak(tr(
-                middle,
-                "Les cartes libres les moins récemment consultées sont retirées en premier.",
-            ));
+            }
+            ui.checkbox(
+                &mut self.draft.by_count,
+                tr(ui, "Limiter aussi le nombre de cartes"),
+            );
+            ui.add_enabled(
+                self.draft.by_count,
+                egui::DragValue::new(&mut self.draft.count).range(1..=usize::MAX),
+            );
+        });
+        ui.horizontal_wrapped(|right| {
             if right
                 .add_sized(
-                    [right.available_width(), 34.0],
+                    [128.0, 30.0],
                     egui::Button::new(tr(right, "Appliquer")).selected(true),
                 )
+                .on_hover_text(tr(
+                    right,
+                    "Les cartes libres les moins récemment consultées sont retirées en premier.",
+                ))
                 .clicked()
             {
                 let limits = self.draft.limits();
@@ -1095,10 +1314,10 @@ impl Session {
                 }
             }
             if right
-                .add_sized(
-                    [right.available_width(), 34.0],
-                    egui::Button::new(tr(right, "Vider les cartes non protégées")),
-                )
+                .add(egui::Button::new(tr(
+                    right,
+                    "Vider les cartes non protégées",
+                )))
                 .clicked()
             {
                 let ids: Vec<_> = self
@@ -1112,10 +1331,12 @@ impl Session {
                     self.remove_many = Some(ids);
                 }
             }
-            right.weak(tr(
-                right,
-                "Un format d’archive incompatible est conservé sur le disque.",
-            ));
+            right
+                .weak(tr(right, "Cartes épinglées ou comparées protégées."))
+                .on_hover_text(tr(
+                    right,
+                    "Les cartes épinglées ou affectées à la comparaison sont protégées.",
+                ));
         });
         if self
             .trim

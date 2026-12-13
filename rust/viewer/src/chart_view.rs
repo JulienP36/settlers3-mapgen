@@ -310,18 +310,64 @@ fn value_text(value: f64) -> String {
 }
 
 fn axis(max: f64) -> (f64, u32) {
-    if max == 0.0 {
+    if max <= 0.0 || !max.is_finite() {
         return (1.0, 1);
     }
-    let raw = max * 1.1 / 6.0;
-    let magnitude = 10_f64.powf(raw.log10().floor());
-    let step = [1.0, 2.0, 2.5, 5.0, 10.0]
-        .into_iter()
-        .map(|n| n * magnitude)
-        .find(|&n| n >= raw)
-        .unwrap_or(10.0 * magnitude)
-        .max(if max.fract() == 0.0 { 1.0 } else { 0.0 });
-    (step, (max * 1.1 / step).ceil() as u32)
+    if max.fract() == 0.0 && max <= 8.0 {
+        return (1.0, max as u32);
+    }
+    // A readable tick interval and a ceiling as close as possible to the tallest
+    // stack. The plot already reserves space above the ceiling for labels.
+    let magnitude = 10_f64.powf((max / 6.0).log10().floor());
+    let integer = max.fract() == 0.0;
+    let mut best: Option<(f64, u32)> = None;
+    for factor in [0.5, 1.0, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 20.0] {
+        let step = factor * magnitude;
+        if integer && (step < 1.0 || step.fract() != 0.0) {
+            continue;
+        }
+        let ticks = (max / step).ceil() as u32;
+        if !(3..=8).contains(&ticks) {
+            continue;
+        }
+        let ceiling = step * f64::from(ticks);
+        if ceiling < max {
+            continue;
+        }
+        let preferred = best.is_none_or(|(old_step, old_ticks)| {
+            let old_ceiling = old_step * f64::from(old_ticks);
+            ceiling < old_ceiling
+                || (ceiling == old_ceiling && ticks.abs_diff(6) < old_ticks.abs_diff(6))
+        });
+        if preferred {
+            best = Some((step, ticks));
+        }
+    }
+    best.unwrap_or((max, 1))
+}
+
+#[cfg(test)]
+mod axis_tests {
+    use super::axis;
+    #[test]
+    fn scales_cover_the_peak_without_wasting_plot_height() {
+        for peak in [
+            1.0, 5.0, 9.0, 13.0, 28.0, 100.0, 141825.0, 343369.0, 392892.0, 0.43, 12.5,
+        ] {
+            let (step, ticks) = axis(peak);
+            let ceiling = step * f64::from(ticks);
+            assert!(
+                ceiling >= peak && ceiling <= peak * 1.2,
+                "{peak}: {ceiling}"
+            );
+            assert!(ticks <= 8 && step > 0.0);
+            if peak.fract() == 0.0 {
+                assert_eq!(step.fract(), 0.0);
+            }
+        }
+        assert_eq!(axis(0.0), (1.0, 1));
+        assert_eq!(axis(141825.0), (25000.0, 6));
+    }
 }
 
 fn chart_ink(ui: &egui::Ui) -> Color32 {
