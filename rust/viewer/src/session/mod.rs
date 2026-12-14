@@ -14,7 +14,9 @@ use crate::{
 use comparison::letter;
 pub use comparison::ComparisonSlots;
 pub use snapshot::thumbnail;
-use snapshot::{Snapshot, THUMB_SIDE};
+pub(crate) use snapshot::Snapshot;
+use snapshot::THUMB_SIDE;
+pub(crate) use store::Source;
 use store::{Entry, Id, Limits, Store, Trim, GIB, MIB};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,6 +87,8 @@ pub enum Action {
     Close,
     Show(Id),
     ArchiveCurrent,
+    Export(Vec<Id>),
+    ExportComparison,
 }
 
 pub struct Session {
@@ -183,6 +187,27 @@ impl Session {
         }
     }
 
+    pub(crate) fn export_items(
+        &self,
+        ids: &[Id],
+        ctx: &Context,
+    ) -> Result<Vec<crate::export_center::MapItem>, String> {
+        ids.iter()
+            .map(|&id| {
+                let entry = self.store.find(id).ok_or("Carte introuvable.")?;
+                let source = self.store.source(id).map_err(|e| e.to_string())?;
+                let preview = self.store.preview(id).map_err(|e| e.to_string())?;
+                crate::export_center::MapItem::new(
+                    ctx,
+                    entry.name.clone(),
+                    source,
+                    &preview,
+                    THUMB_SIDE,
+                )
+            })
+            .collect()
+    }
+
     pub fn restore(&mut self, id: Id, ctx: &Context) -> Result<MapImage, String> {
         let name = self
             .store
@@ -231,6 +256,28 @@ impl Session {
                 if ui.button(tr(ui, "Retour à la carte")).clicked() {
                     self.page = Page::History;
                     action = Some(Action::Close);
+                }
+                if self.page == Page::Comparison
+                    && ui.button(tr(ui, "Exporter les analyses…")).clicked()
+                {
+                    action = Some(Action::ExportComparison);
+                }
+                if self.page == Page::History
+                    && ui
+                        .add_enabled(
+                            !self.selected_many.is_empty(),
+                            egui::Button::new(tr(ui, "Exporter la sélection…")),
+                        )
+                        .clicked()
+                {
+                    let ids = self
+                        .store
+                        .entries()
+                        .iter()
+                        .filter(|entry| self.selected_many.contains(&entry.id))
+                        .map(|entry| entry.id)
+                        .collect();
+                    action = Some(Action::Export(ids));
                 }
                 if self.page == Page::Comparison
                     && ui.button(tr(ui, "Retour à l’historique")).clicked()

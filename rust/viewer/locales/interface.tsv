@@ -302,3 +302,51 @@ Remplacer	Replace	Ersetzen	Reemplazar
 Affecter à	Assign to	Zuweisen an	Asignar a
 comparées	compared	verglichen	comparados
 Cartes épinglées ou comparées protégées.	Pinned or compared maps are protected.	Angeheftete oder verglichene Karten sind geschützt.	Los mapas fijados o comparados están protegidos.
+Exporter les cartes sélectionnées	Export selected maps	Ausgewählte Karten exportieren	Exportar mapas seleccionados
+Exporter les statistiques et graphiques	Export statistics and charts	Statistiken und Diagramme exportieren	Exportar estadísticas y gráficos
+Exporter les analyses…	Export analyses…	Analysen exportieren…	Exportar análisis…
+Exporter la sélection…	Export selection…	Auswahl exportieren…	Exportar selección…
+EDM · carte pour l’éditeur	EDM · editor map	EDM · Editorkarte	EDM · mapa del editor
+MAP · carte jouable	MAP · playable map	MAP · spielbare Karte	MAP · mapa jugable
+PNG · carte globale	PNG · global map	PNG · Gesamtkarte	PNG · mapa global
+PNG · vue actuelle	PNG · current view	PNG · aktuelle Ansicht	PNG · vista actual
+Départs disponibles	Available starts	Vorhandene Startpositionen	Posiciones disponibles
+Aucun joueur	No players	Keine Spieler	Sin jugadores
+Départs dans l’EDM	Starts in EDM	Startpositionen in EDM	Posiciones en EDM
+Demander confirmation	Ask for confirmation	Bestätigung anfordern	Pedir confirmación
+Ignorer les fichiers existants	Skip existing files	Vorhandene Dateien überspringen	Omitir archivos existentes
+Choisir un nom libre	Choose an unused name	Freien Namen wählen	Elegir un nombre libre
+Fichiers prévus	Planned files	Geplante Dateien	Archivos previstos
+fichiers prévus	planned files	geplante Dateien	archivos previstos
+fichiers exportés	files exported	exportierte Dateien	archivos exportados
+conflits de nom	name conflicts	Namenskonflikte	conflictos de nombre
+Fichiers existants	Existing files	Vorhandene Dateien	Archivos existentes
+Remplacer les fichiers suivants ?	Replace the following files?	Folgende Dateien ersetzen?	¿Reemplazar los archivos siguientes?
+Formats communs	Common formats	Gemeinsame Formate	Formatos comunes
+Cartes et fichiers	Maps and files	Karten und Dateien	Mapas y archivos
+Format indisponible	Format unavailable	Format nicht verfügbar	Formato no disponible
+Nommage	Naming	Benennung	Nombres
+Utiliser les noms des cartes	Use map names	Kartennamen verwenden	Usar nombres de mapas
+Sous-dossier par carte	Subfolder per map	Unterordner pro Karte	Subcarpeta por mapa
+PNG global	Global PNG	Globale PNG	PNG global
+JSON · données complètes	JSON · full data	JSON · vollständige Daten	JSON · datos completos
+CSV · tableaux complets	CSV · full tables	CSV · vollständige Tabellen	CSV · tablas completas
+Graphiques PNG	PNG charts	PNG-Diagramme	Gráficos PNG
+Tout sélectionner	Select all	Alles auswählen	Seleccionar todo
+Tout désélectionner	Deselect all	Auswahl aufheben	Deseleccionar todo
+Terrain et ressources	Terrain and resources	Gelände und Ressourcen	Terreno y recursos
+Voisinage des joueurs	Player surroundings	Spielerumgebung	Entorno de los jugadores
+Composantes spatiales	Spatial components	Räumliche Komponenten	Componentes espaciales
+Graphique de comparaison A–D	A–D comparison chart	A–D-Vergleichsdiagramm	Gráfico de comparación A–D
+Dossier	Folder	Ordner	Carpeta
+Parcourir…	Browse…	Durchsuchen…	Examinar…
+Nom de base	Base name	Basisname	Nombre base
+Formats	Formats	Formate	Formatos
+La vue globale est actuellement affichée.	The global view is currently displayed.	Die Gesamtansicht wird angezeigt.	Se muestra la vista global.
+Mémoriser les formats et le dernier dossier	Remember formats and last folder	Formate und letzten Ordner speichern	Recordar formatos y última carpeta
+Aperçu · carte globale	Preview · global map	Vorschau · Gesamtkarte	Vista previa · mapa global
+Aperçu PNG	PNG preview	PNG-Vorschau	Vista previa PNG
+Existe déjà	Already exists	Bereits vorhanden	Ya existe
+Prêt	Ready	Bereit	Listo
+Si un fichier existe déjà	If a file already exists	Wenn eine Datei bereits existiert	Si ya existe un archivo
+Exporter	Export	Exportieren	Exportar

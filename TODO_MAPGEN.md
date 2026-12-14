@@ -196,14 +196,24 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   permutation et raccourcis, graphiques en colonne et trois densités.
 - [x] Maquettes compactes Session et échelles de graphiques validées par Julien
   le 13 décembre ; implémentation conforme réalisée et testée sous Linux.
-- [ ] Retour Windows du 13 décembre : vérifier la candidate corrigée (aperçu
-  de glisser-déposer depuis toute la ligne, triangles de tri, stockage compact
-  dans la colonne historique, aperçu sélectionné en résolution complète,
-  échelles de graphiques rapprochées des maxima).
+- [x] Candidate ergonomique R2 validée globalement par Julien le 14 décembre
+  (retour Windows positif ; éventuels ajustements mineurs à l’usage).
+- [ ] Session : quand Julien fournira le sprite punaise 16 × 16 transparent,
+  remplacer le carré d’épinglage par ce sprite, dans une colonne dédiée
+  triable et les actions d’épinglage. Faible priorité.
+- [x] Centre d’export : les trois maquettes du 14 décembre validées par Julien,
+  implémentées (carte, analyses, sélection Session). Formats cumulables,
+  récapitulatif, conflits, préférences, PNG, rapports et comparaison.
+- [ ] Essai Windows du centre d’export, puis Configurations et Lots.
+- [ ] Parité des champs avancés du rapport R4 : compléter les statistiques
+  encore absentes du noyau Rust (détails des composantes, voisinage et
+  métadonnées spécifiques). Les rapports Rust exportent les métriques
+  disponibles avec leur propre schéma versionné.
 - [ ] Import SAV : afficher dans les formats disponibles après portage du
   lecteur Rust. Le glisser-déposer actuel couvre EDM et MAP.
-- [ ] Vérifier l'ergonomie à l'usage avant de reprendre les lots Export,
-  Configurations et Génération par lots.
+- [x] Accord Julien pour reprendre la roadmap après la validation globale
+  de l’ergonomie R2. Ordre immédiat : Export, puis Configurations et Lots ;
+  détails de recette individuels encore ouverts lorsqu’ils ne sont pas attestés.
 
 - [x] Étape 0 : fixer le périmètre, la reprise GitHub, les références R4 et
   la provenance du futur jeu de sprites.

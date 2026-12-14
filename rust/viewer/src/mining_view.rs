@@ -2,11 +2,9 @@ use crate::appearance::tr;
 use std::{
     cell::{OnceCell, RefCell},
     collections::VecDeque,
-    fs,
-    path::PathBuf,
 };
 
-use eframe::egui::{self, Color32, Context, Rect, TextureHandle};
+use eframe::egui::{self, Color32, Context, TextureHandle};
 use mapgen_edm::{
     analysis::{hex_distance, ore_family, snowy, ComponentSelection, LocalResource, MapStats},
     Map,
@@ -139,17 +137,8 @@ impl HighlightCache {
     }
 }
 
-struct Capture {
-    rect: Rect,
-    pixels_per_point: f32,
-    map_name: String,
-    chart_slug: String,
-}
-
 pub struct ChartView {
     link: bool,
-    capture: Option<Capture>,
-    saved: Option<Result<PathBuf, String>>,
     pub collapsed: [bool; 17],
     pub density: usize,
     pub export_pending: Option<usize>,
@@ -167,8 +156,6 @@ impl Default for ChartView {
         }
         Self {
             link: true,
-            capture: None,
-            saved: None,
             collapsed,
             density: crate::appearance::read_ui_text("chart-density")
                 .and_then(|s| s.parse::<usize>().ok())
@@ -184,78 +171,16 @@ impl Default for ChartView {
 }
 
 impl ChartView {
-    pub fn poll(&mut self, ctx: &Context) {
-        if self.capture.is_none() {
-            return;
-        }
-        let image = ctx.input(|i| {
-            i.events.iter().find_map(|e| match e {
-                egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                _ => None,
-            })
-        });
-        if let Some((image, capture)) = image.zip(self.capture.as_ref()) {
-            self.saved = match save_png(&image, capture) {
-                Ok(Some(path)) => Some(Ok(path)),
-                Ok(None) => None,
-                Err(error) => Some(Err(error.to_string())),
-            };
-            self.capture = None;
-            self.export_pending = None;
-        }
-    }
-
     pub fn cancel_export(&mut self) {
-        self.capture = None;
         self.export_pending = None;
     }
-
-    pub fn is_capturing(&self) -> bool {
-        self.capture.is_some()
-    }
-
     pub fn link_control(&mut self, ui: &mut egui::Ui) {
         ui.checkbox(&mut self.link, tr(ui, "Lier à la vue"));
     }
 
     pub fn export_control(&self, ui: &mut egui::Ui, available: bool) -> bool {
-        ui.add_enabled(
-            available && self.capture.is_none(),
-            egui::Button::new(tr(ui, "Exporter…")),
-        )
-        .clicked()
-    }
-
-    pub fn capture(&mut self, ui: &egui::Ui, figure: Rect, name: &str, title: &str) -> bool {
-        if self.capture.is_some() {
-            return false;
-        }
-        if !ui.clip_rect().contains_rect(figure) || !ui.ctx().screen_rect().contains_rect(figure) {
-            return false;
-        }
-        self.capture = Some(Capture {
-            rect: figure,
-            pixels_per_point: ui.ctx().pixels_per_point(),
-            map_name: name.to_owned(),
-            chart_slug: chart_slug(title),
-        });
-        ui.ctx()
-            .send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
-        true
-    }
-
-    pub fn status(&self, ui: &mut egui::Ui) {
-        if let Some(result) = &self.saved {
-            match result {
-                Ok(path) => {
-                    ui.label(tr(ui, "Figure exportée"))
-                        .on_hover_text(path.display().to_string());
-                }
-                Err(error) => {
-                    ui.colored_label(ui.visuals().error_fg_color, error);
-                }
-            }
-        }
+        ui.add_enabled(available, egui::Button::new(tr(ui, "Exporter…")))
+            .clicked()
     }
 
     pub fn linked(&self, focus: Option<MapHighlight>) -> Option<MapHighlight> {
@@ -277,77 +202,4 @@ pub fn format_number(value: usize) -> String {
         result.push(ch);
     }
     result
-}
-
-fn chart_slug(title: &str) -> String {
-    title
-        .chars()
-        .map(|ch| {
-            if ch.is_alphanumeric() {
-                ch.to_lowercase().next().unwrap_or(ch)
-            } else {
-                '-'
-            }
-        })
-        .collect()
-}
-
-fn save_png(
-    image: &egui::ColorImage,
-    capture: &Capture,
-) -> Result<Option<PathBuf>, Box<dyn std::error::Error>> {
-    let ppp = capture.pixels_per_point;
-    let x = (capture.rect.min.x * ppp).floor().max(0.0) as usize;
-    let y = (capture.rect.min.y * ppp).floor().max(0.0) as usize;
-    let right = ((capture.rect.max.x * ppp).ceil() as usize).min(image.size[0]);
-    let bottom = ((capture.rect.max.y * ppp).ceil() as usize).min(image.size[1]);
-    if x >= right || y >= bottom {
-        return Err("La figure est hors de la fenêtre.".into());
-    }
-    let pixels = (y..bottom)
-        .flat_map(|row| {
-            image.pixels[row * image.size[0] + x..row * image.size[0] + right]
-                .iter()
-                .flat_map(|color| color.to_array())
-        })
-        .collect::<Vec<_>>();
-    let folder = std::env::current_exe()?.with_file_name("output");
-    fs::create_dir_all(&folder)?;
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_millis();
-    let stem = std::path::Path::new(&capture.map_name)
-        .file_stem()
-        .and_then(|name| name.to_str())
-        .unwrap_or("Carte");
-    let suggested = folder.join(format!("{stem}-{}-{timestamp}.png", capture.chart_slug));
-    let Some(path) = crate::file_dialog::save_png(&suggested)? else {
-        return Ok(None);
-    };
-    let path = if path.extension().is_none() {
-        path.with_extension("png")
-    } else {
-        path
-    };
-    if !path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("png"))
-    {
-        return Err("L’extension doit être PNG.".into());
-    }
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
-    let mut encoder = png::Encoder::new(file, (right - x) as u32, (bottom - y) as u32);
-    encoder.set_color(png::ColorType::Rgba);
-    let result = encoder
-        .write_header()
-        .and_then(|mut writer| writer.write_image_data(&pixels));
-    if let Err(error) = result {
-        let _ = fs::remove_file(&path);
-        return Err(error.into());
-    }
-    Ok(Some(path))
 }

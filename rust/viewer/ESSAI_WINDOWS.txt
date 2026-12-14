@@ -123,7 +123,7 @@ Session
 
 Ergonomie générale
 - Ouvrir un EDM/MAP via Ctrl+O ou le bouton Ouvrir, ou le déposer dans la fenêtre.
-- Ctrl+S ou Exporter : choisir le format/les joueurs puis enregistrer avec le dialogue Windows.
+- Ctrl+S ou Exporter : sélectionner les formats et les joueurs, puis le dossier avec le dialogue Windows.
 - Comparer l'affichage natif et le suivi DPI Windows dans le menu ⚙, notamment à 125 %.
 - Redimensionner la fenêtre et le séparateur, fermer normalement puis relancer.
 - Vérifier que les fichiers d'origine et les fichiers existants restent intacts.
@@ -137,3 +137,21 @@ Retours ergonomie (13 décembre)
   avec l'encart sélectionné sur toute la hauteur à droite. Replier et redéplier.
 - Sélectionner un import 768 : l'aperçu détaillé utilise sa grille complète.
 - Vérifier les pics et graduations des graphes ainsi que leur export PNG.
+
+
+Centre d’export (14 décembre)
+- Ctrl+S ou Exporter ouvre le centre de la carte : EDM, MAP, PNG global
+  et PNG de la vue active. Choisir plusieurs formats et parcourir le dossier.
+  Essayer l’EDM sans joueurs et l’EDM de test sur une génération incomplète.
+  Réouvrir les fichiers EDM/MAP : le writer existant est réutilisé.
+- Relancer l’export dans le même dossier : confirmation, annulation,
+  remplacement, renommage automatique et omission. Vérifier les originaux.
+- Dans Statistiques ou Graphiques, Exporter les analyses : sélectionner
+  JSON/CSV et plusieurs figures, puis toutes les 16 figures. Le résultat
+  reprend les métriques Rust ; le schéma JSON est propre au portage.
+- Affecter 2 à 4 cartes à la comparaison, exporter depuis Session >
+  Comparaison. Le PNG doit contenir toutes les colonnes et les légendes.
+- Dans l’historique, cocher plusieurs lignes puis Exporter la sélection.
+  Ajuster les formats par carte et essayer un sous-dossier par carte.
+- Vérifier l’option Mémoriser et le dossier après fermeture et relance,
+  les thèmes clair/sombre et la lisibilité à 1250 × 820.

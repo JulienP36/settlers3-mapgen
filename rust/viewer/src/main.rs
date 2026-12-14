@@ -7,6 +7,8 @@ mod chart_data;
 mod chart_view;
 mod custom;
 mod departure_view;
+mod export_center;
+mod export_report;
 mod file_dialog;
 mod generation;
 mod heatmap;
@@ -219,14 +221,30 @@ impl MapImage {
 
     fn territory_texture(&self, ctx: &Context) -> TextureHandle {
         let side = self.map.side();
-        let mut claims: Vec<_> = self
-            .map
+        let pixels =
+            Self::territory_pixels(&self.map, self.players().map(|(slot, pos, _)| (slot, pos)));
+        ctx.load_texture(
+            "Territoires",
+            egui::ColorImage {
+                size: [side, side],
+                pixels,
+            },
+            TextureOptions::NEAREST,
+        )
+    }
+
+    fn territory_pixels(
+        map: &Map,
+        starts: impl IntoIterator<Item = (usize, (u32, u32))>,
+    ) -> Vec<Color32> {
+        let side = map.side();
+        let mut claims: Vec<_> = map
             .area()
             .chunks_exact(6)
             .map(|cell| cell[3] as usize)
             .collect();
         if !claims.iter().any(|&claim| claim < PLAYER_COLORS.len()) {
-            for (slot, (x, y), _) in self.players() {
+            for (slot, (x, y)) in starts {
                 if x as usize >= side || y as usize >= side || slot >= PLAYER_COLORS.len() {
                     continue;
                 }
@@ -237,7 +255,7 @@ impl MapImage {
                 }
             }
         }
-        let pixels = claims
+        claims
             .into_iter()
             .map(|claim| {
                 PLAYER_COLORS
@@ -246,15 +264,7 @@ impl MapImage {
                         Color32::from_rgb(r, g, b)
                     })
             })
-            .collect();
-        ctx.load_texture(
-            "Territoires",
-            egui::ColorImage {
-                size: [side, side],
-                pixels,
-            },
-            TextureOptions::NEAREST,
-        )
+            .collect()
     }
 
     fn players(&self) -> impl Iterator<Item = (usize, (u32, u32), Option<u8>)> + '_ {
@@ -456,6 +466,7 @@ struct Viewer {
     mining: ChartView,
     session: session::Session,
     session_open: bool,
+    export_center: Option<export_center::ExportCenter>,
     mine_focus: Option<MapHighlight>,
     selected_start: Option<usize>,
 
@@ -494,6 +505,7 @@ impl Viewer {
             mining: ChartView::default(),
             session: session::Session::new(),
             session_open: false,
+            export_center: None,
             mine_focus: None,
             selected_start: None,
 
@@ -512,7 +524,7 @@ impl Viewer {
     fn replace(&mut self, result: Result<MapImage, String>) {
         match result {
             Ok(image) => {
-                self.generation.close_export();
+                self.export_center = None;
                 self.mining.cancel_export();
                 if image.map.side() != self.image.map.side() {
                     if let Some(camera) = &mut self.camera {
@@ -593,8 +605,21 @@ impl Viewer {
                     if ui.button(lang.text("Session")).clicked() {
                         self.session_open = !self.session_open;
                     }
-                    self.generation
-                        .export_button(ui, &self.image, &self.sprites);
+                    let export = ui
+                        .add(egui::Button::image_and_text(
+                            icon(&self.sprites.export),
+                            tr(ui, "Exporter…"),
+                        ))
+                        .on_hover_text("Ctrl + S");
+                    if export.clicked() {
+                        self.open_export(ctx, false, None);
+                    }
+                    export.context_menu(|ui| {
+                        if ui.button(tr(ui, "Exporter les analyses…")).clicked() {
+                            self.open_export(ctx, true, None);
+                            ui.close_menu();
+                        }
+                    });
                     let open = ui
                         .add(egui::Button::image_and_text(
                             icon(&self.sprites.open),
@@ -628,6 +653,32 @@ impl Viewer {
             }
             ui.add_space(4.0);
         });
+    }
+
+    fn export_view(&self) -> export_center::MapView {
+        export_center::MapView {
+            projection: self.projection,
+            layer: self.layer,
+            filter: self.departure_filter,
+            heatmap: self.heatmap_filter,
+            starts: self.show_starts,
+        }
+    }
+
+    fn open_export(&mut self, ctx: &Context, analyses: bool, selected: Option<usize>) {
+        let view = self.export_view();
+        let result = if analyses {
+            export_center::ExportCenter::analyses(ctx, &self.image, view, selected)
+        } else {
+            export_center::ExportCenter::maps(ctx, &self.image, view)
+        };
+        match result {
+            Ok(center) => {
+                self.export_center = Some(center);
+                ctx.request_repaint();
+            }
+            Err(e) => self.error = Some(e),
+        }
     }
 
     fn choose_file(&mut self, ctx: &Context) {
@@ -683,6 +734,11 @@ impl Viewer {
             }
             Workspace::Analysis => {
                 self.image.request_analysis(ui.ctx());
+                if self.panel != Panel::Diagnostics
+                    && ui.button(tr(ui, "Exporter les analyses…")).clicked()
+                {
+                    self.open_export(ui.ctx(), true, None);
+                }
                 if self.panel == Panel::Diagnostics {
                     self.placed_start_panel(ui);
                     ui.separator();
@@ -1158,13 +1214,21 @@ impl eframe::App for Viewer {
                 ))
             })
             .or_else(|| self.window_geometry.take());
+        if let Some(center) = &mut self.export_center {
+            self.image.request_analysis(ctx);
+            self.session.poll(ctx, true, true);
+            if center.show(ctx, &self.image, &self.session.comparison) {
+                self.export_center = None;
+            }
+            return;
+        }
         self.handle_drop(ctx);
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.choose_file(ctx);
             self.session_open = false;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
-            self.generation.request_export(&self.image);
+            self.open_export(ctx, false, None);
             self.session_open = false;
         }
         if let Some(result) = self.generation.poll() {
@@ -1181,7 +1245,7 @@ impl eframe::App for Viewer {
         if self.islands.poll(ctx) {
             self.island_camera = None;
         }
-        self.mining.poll(ctx);
+
         let chart_comparison = self.workspace == Workspace::Analysis && self.panel == Panel::Charts;
         self.session.poll(ctx, self.session_open, chart_comparison);
         if self.session_open {
@@ -1192,6 +1256,19 @@ impl eframe::App for Viewer {
                 Some(session::Action::Close) => self.session_open = false,
                 Some(session::Action::ArchiveCurrent) => {
                     self.session.archive(&self.image, String::new())
+                }
+                Some(session::Action::Export(ids)) => match self.session.export_items(&ids, ctx) {
+                    Ok(items) => {
+                        self.export_center = Some(export_center::ExportCenter::group(
+                            items,
+                            self.export_view(),
+                        ));
+                        ctx.request_repaint();
+                    }
+                    Err(e) => self.error = Some(e),
+                },
+                Some(session::Action::ExportComparison) => {
+                    self.open_export(ctx, true, Some(chart_data::COMPARISON))
                 }
                 Some(session::Action::Show(id)) => {
                     let result = self.session.restore(id, ctx);
@@ -1228,7 +1305,9 @@ impl eframe::App for Viewer {
             .default_width(width)
             .show(ctx, |ui| self.side_panel(ui));
         self.split_width = panel.response.rect.width();
-        self.generation.export_dialog(ctx, &self.image);
+        if let Some(index) = self.mining.export_pending.take() {
+            self.open_export(ctx, true, Some(index));
+        }
         self.generation.players_dialog(ctx);
         egui::CentralPanel::default().show(ctx, |ui| {
             self.canvas(ui);

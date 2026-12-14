@@ -54,9 +54,20 @@ impl Layer {
 
     pub fn texture(self, map: &mapgen_edm::Map, ctx: &egui::Context) -> egui::TextureHandle {
         let side = map.side();
+        let pixels = self.pixels(map);
+        ctx.load_texture(
+            self.label(),
+            egui::ColorImage {
+                size: [side, side],
+                pixels,
+            },
+            egui::TextureOptions::NEAREST,
+        )
+    }
+
+    pub(crate) fn pixels(self, map: &mapgen_edm::Map) -> Vec<Color32> {
         let base = matches!(self, Self::Paths | Self::Crops).then(|| map.global_rgb());
-        let pixels = map
-            .area()
+        map.area()
             .chunks_exact(6)
             .enumerate()
             .map(|(index, cell)| {
@@ -95,15 +106,7 @@ impl Layer {
                     }
                 }
             })
-            .collect();
-        ctx.load_texture(
-            self.label(),
-            egui::ColorImage {
-                size: [side, side],
-                pixels,
-            },
-            egui::TextureOptions::NEAREST,
-        )
+            .collect()
     }
 }
 

@@ -17,7 +17,7 @@ pub fn show(
     stats: &MapStats,
     selected: &mut usize,
     controls: &mut ChartView,
-    map_name: &str,
+    _map_name: &str,
     comparison: &ComparisonSlots,
 ) -> Option<MapHighlight> {
     let maps = comparison.maps();
@@ -59,7 +59,6 @@ pub fn show(
             crate::appearance::write_ui_text("chart-density", &controls.density.to_string());
         }
     });
-    controls.status(ui);
     let jump = previous != *selected;
     if jump {
         controls.navigation_target = Some(*selected);
@@ -185,76 +184,10 @@ pub fn show(
         *selected = index;
     }
 
-    // Export the whole figure in an isolated render, including a collapsed card.
-    // The screenshot is requested only after the preview is fully inside the viewport.
-    if let Some(index) = controls.export_pending {
-        if index != COMPARISON || comparable {
-            let figure = if index == COMPARISON {
-                data::comparison(maps.iter().map(|(_, _, s)| *s))
-            } else {
-                data::figure(index, stats)
-            };
-            let name = if index == COMPARISON {
-                maps.iter()
-                    .map(|(slot, _, _)| slot.to_string())
-                    .collect::<Vec<_>>()
-                    .join("-")
-            } else {
-                map_name.to_owned()
-            };
-            let title = title_of(index);
-            let mut cancel = false;
-            let screen = ui.ctx().screen_rect();
-
-            egui::Window::new(tr(ui, "Exporter…"))
-                .id(egui::Id::new("chart export preview"))
-                .collapsible(false)
-                .resizable(false)
-                .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
-                .show(ui.ctx(), |ui| {
-                    ui.set_width((screen.width() - 90.0).min(820.0));
-                    let frame = egui::Frame::new()
-                        .fill(chart_surface(ui))
-                        .inner_margin(egui::Margin::same(12))
-                        .show(ui, |ui| {
-                            ui.heading(tr(ui, title));
-                            render_body(
-                                ui,
-                                &figure,
-                                index,
-                                (screen.height() - 280.0).clamp(90.0, 330.0),
-                                &maps,
-                            );
-                        });
-                    ui.horizontal(|ui| {
-                        cancel = ui
-                            .add_enabled(
-                                !controls.is_capturing(),
-                                egui::Button::new(tr(ui, "Annuler")),
-                            )
-                            .clicked();
-                        if ui
-                            .add_enabled(
-                                !controls.is_capturing(),
-                                egui::Button::new(tr(ui, "Enregistrer")),
-                            )
-                            .clicked()
-                        {
-                            controls.capture(ui, frame.response.rect, &name, title);
-                        }
-                    });
-                });
-            if cancel {
-                controls.export_pending = None;
-            }
-        } else {
-            controls.export_pending = None;
-        }
-    }
     controls.linked(focus)
 }
 
-fn chart_surface(ui: &egui::Ui) -> Color32 {
+pub(crate) fn chart_surface(ui: &egui::Ui) -> Color32 {
     if ui.visuals().dark_mode {
         Color32::from_rgb(32, 36, 40)
     } else {
@@ -262,7 +195,7 @@ fn chart_surface(ui: &egui::Ui) -> Color32 {
     }
 }
 
-fn render_body(
+pub(crate) fn render_body(
     ui: &mut egui::Ui,
     figure: &Figure,
     index: usize,

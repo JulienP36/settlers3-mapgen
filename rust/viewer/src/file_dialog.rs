@@ -11,18 +11,6 @@ pub fn open_map() -> io::Result<Option<PathBuf>> {
     choose(false, None, "Cartes EDM et MAP", "*.edm;*.map")
 }
 
-pub fn save_map(path: &Path) -> io::Result<Option<PathBuf>> {
-    let (label, filter) = match path.extension().and_then(|ext| ext.to_str()) {
-        Some("edm") => ("Carte EDM", "*.edm"),
-        _ => ("Carte MAP", "*.map"),
-    };
-    choose(true, Some(path), label, filter)
-}
-
-pub fn save_png(path: &Path) -> io::Result<Option<PathBuf>> {
-    choose(true, Some(path), "Image PNG", "*.png")
-}
-
 fn choose(
     save: bool,
     target: Option<&Path>,
@@ -207,4 +195,104 @@ fn platform_choose(
             .trim_end_matches(['\r', '\n'])
             .to_owned(),
     )))
+}
+
+/// Native directory selector for exports.
+#[cfg(not(windows))]
+pub fn choose_directory(initial: &Path) -> io::Result<Option<PathBuf>> {
+    let mut start = initial.as_os_str().to_os_string();
+    start.push("/");
+    let result = std::process::Command::new("zenity")
+        .args(["--file-selection", "--directory", "--filename"])
+        .arg(start)
+        .output()?;
+    if !result.status.success() {
+        return if result.status.code() == Some(1) {
+            Ok(None)
+        } else {
+            Err(io::Error::other(
+                String::from_utf8_lossy(&result.stderr).into_owned(),
+            ))
+        };
+    }
+    Ok(Some(PathBuf::from(
+        String::from_utf8_lossy(&result.stdout)
+            .trim_end_matches(['\r', '\n'])
+            .to_owned(),
+    )))
+}
+
+#[cfg(windows)]
+pub fn choose_directory(initial: &Path) -> io::Result<Option<PathBuf>> {
+    use std::{
+        ffi::{c_void, OsString},
+        os::windows::ffi::{OsStrExt, OsStringExt},
+        ptr,
+    };
+    #[repr(C)]
+    struct BrowseInfo {
+        owner: *mut c_void,
+        root: *const c_void,
+        display: *mut u16,
+        title: *const u16,
+        flags: u32,
+        callback: Option<unsafe extern "system" fn(*mut c_void, u32, isize, isize) -> i32>,
+        data: isize,
+        image: i32,
+    }
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHBrowseForFolderW(info: *mut BrowseInfo) -> *mut c_void;
+        fn SHGetPathFromIDListW(id: *const c_void, path: *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoInitializeEx(reserved: *mut c_void, flags: u32) -> i32;
+        fn CoUninitialize();
+        fn CoTaskMemFree(mem: *mut c_void);
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetActiveWindow() -> *mut c_void;
+        fn SendMessageW(h: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+    }
+    unsafe extern "system" fn callback(h: *mut c_void, msg: u32, _: isize, data: isize) -> i32 {
+        if msg == 1 && data != 0 {
+            SendMessageW(h, 1127, 1, data);
+        }
+        0
+    }
+    let init = unsafe { CoInitializeEx(ptr::null_mut(), 2) };
+    if init < 0 {
+        return Err(io::Error::other(format!("Dialogue COM : {init:#x}")));
+    }
+    let initial: Vec<u16> = initial.as_os_str().encode_wide().chain([0]).collect();
+    let title: Vec<u16> = "Dossier d’export\0".encode_utf16().collect();
+    let mut display = [0u16; 260];
+    let mut info = BrowseInfo {
+        owner: unsafe { GetActiveWindow() },
+        root: ptr::null(),
+        display: display.as_mut_ptr(),
+        title: title.as_ptr(),
+        flags: 0x41,
+        callback: Some(callback),
+        data: initial.as_ptr() as isize,
+        image: 0,
+    };
+    let id = unsafe { SHBrowseForFolderW(&mut info) };
+    let result = if id.is_null() {
+        Ok(None)
+    } else {
+        let mut path = [0u16; 260];
+        let ok = unsafe { SHGetPathFromIDListW(id, path.as_mut_ptr()) };
+        unsafe { CoTaskMemFree(id) };
+        if ok == 0 {
+            Err(io::Error::other("Dossier invalide."))
+        } else {
+            let end = path.iter().position(|&v| v == 0).unwrap_or(path.len());
+            Ok(Some(PathBuf::from(OsString::from_wide(&path[..end]))))
+        }
+    };
+    unsafe { CoUninitialize() };
+    result
 }

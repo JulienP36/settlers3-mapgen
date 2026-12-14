@@ -1,3 +1,58 @@
+## Portage Rust — Centre d’export — 14 décembre 2026
+
+Exports multiples EDM/MAP et PNG de carte, JSON/CSV des statistiques Rust,
+sélection des graphiques PNG et comparaison, export groupé depuis Session.
+Sélecteur de dossier natif, noms prévus, conflits confirmés et préférences.
+Les écrivains EDM/MAP existants sont réutilisés ; rapport versionné Rust.
+Essai utilisateur Windows attendu.
+
+## Portage Rust — Ergonomie R2 — 14 décembre 2026
+
+Candidate validée globalement sous Windows par Julien. Session compacte,
+glisser-déposer avec aperçu, indicateurs de tri, aperçu large de la carte
+sélectionnée, badges de comparaison A–D et échelles de graphiques ajustées.
+Le centre d’export complet est le prochain lot à cadrer.
+
+## 2.1 DEV_1_R4 — 30 novembre 2026
+
+Les coups de molette et le curseur de zoom actualisent la carte pendant
+le geste. Le rafraîchissement réutilise l’aperçu déjà composé et le point
+d’ancrage courant.
+
+## 2.1 DEV_1_R3 — 25 novembre 2026
+
+La vue Départs valides réutilise le diagnostic de l’inspecteur pour le
+rendu et calcule la validité native sans évaluer la qualité des départs.
+Les tables indexées accélèrent la colorisation de la carte et des
+miniatures. Le bouton de thème utilise le nouveau sprite lune de Julien.
+
+## 2.1 DEV_1_R2 — 18 novembre 2026
+
+Revue transversale et entretien interne sans nouvelle fonctionnalité.
+Réutilisation ordonnée des candidats minéraux, comptage vectorisé des
+composantes et des canaux de statistiques, calcul ciblé des surbrillances.
+Libération du callback de progression et valeurs numériques de préférences
+invalides remplacées par leurs défauts. Clés/imports redondants nettoyés.
+Bilan, mesures et limites : docs/CODE_REVIEW_2_1_DEV1_R2.md.
+
+## 2.1 DEV_1_R1 — 10 novembre 2026
+
+Première révision locale de la 2.1. Continental peut ajuster les seuils
+montagne/neige à son amplitude manuelle. L’option est désactivée par défaut
+et sa désactivation restaure les seuils saisis. Amélioré répartit correctement
+le reliquat des quotas minéraux lorsque les arrondis ordinaires ne permettent
+pas une répartition valide.
+
+## 2.0 STABLE — 1er novembre 2026
+
+Nouveau socle de génération natif/Classique, modes Amélioré/Personnalisé,
+archétypes Continental/Îles individuelles/Îles par équipe, éditeurs de relief
+et masques, configurations complètes, équipes/départs, lots/cache/A-B,
+sprites du propriétaire et premier portable Windows sans installation.
+Import EDM/MAP/SAV et export EDM/MAP ; plafond 768, mises à jour manuelles.
+Détails et limites : docs/RELEASE_2_0.md. DEV11 et recette Windows acceptés ;
+publication finale autorisée. Aucun nouvel algorithme entre DEV11 et STABLE.
+
 ## 2.0 DEV_11 — 1er novembre 2026 (checkpoint complet)
 
 Clôture globale et publication autorisées par Julien. Équipes/secteurs/quotas,

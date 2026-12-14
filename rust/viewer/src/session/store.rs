@@ -341,6 +341,7 @@ impl Store {
     }
 }
 
+#[derive(Clone)]
 pub enum Source {
     Memory(Arc<Snapshot>),
     Disk(PathBuf, u64),

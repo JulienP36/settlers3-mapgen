@@ -85,6 +85,10 @@ impl Preview {
     }
 }
 
+pub(crate) fn pixels(map: &Map, filter: Filter) -> Result<Vec<Color32>, String> {
+    Ok(Preview::build(map, filter)?.image.pixels)
+}
+
 struct Ready {
     mask: DepartureMask,
     texture: TextureHandle,

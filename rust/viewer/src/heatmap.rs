@@ -93,7 +93,7 @@ fn label(index: usize) -> &'static str {
     }
 }
 
-fn render(map: &Map, filter: usize) -> Vec<Color32> {
+pub(crate) fn render(map: &Map, filter: usize) -> Vec<Color32> {
     let side = map.side();
     let values: Vec<_> = map
         .area()
