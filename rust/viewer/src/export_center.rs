@@ -2,12 +2,13 @@
 use crate::{
     analysis_view::Layer,
     appearance::{self, tr},
+    aux_window::AuxWindow,
     camera::Projection,
     chart_data::{self, COMPARISON, TITLES},
     chart_view,
     departure_view::Filter,
     export_report::Report,
-    session::{ComparisonSlots, Snapshot, Source},
+    session::{Snapshot, Source},
     Analysis, MapImage, PLAYER_COLORS,
 };
 use eframe::egui::{self, vec2, Color32, Context, Rect, TextureHandle, Ui};
@@ -130,7 +131,7 @@ impl MapItem {
         );
         Ok(Self {
             name,
-            source,
+            source: Source::Memory(snapshot),
             side: map.side(),
             placed,
             players,
@@ -203,12 +204,18 @@ struct Running {
     total: usize,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+pub(crate) enum Mode {
     Maps,
     Group,
     Analyses,
 }
+type ComparisonData = Vec<(char, String, Arc<MapStats>)>;
+type AnalysisData = (Arc<MapStats>, ComparisonData);
 pub(crate) struct ExportCenter {
+    pub window: AuxWindow,
+    pub closed: bool,
+    pending_analysis: Option<mpsc::Receiver<Result<AnalysisData, String>>>,
+    analysis: Option<AnalysisData>,
     mode: Mode,
     items: Vec<MapItem>,
     view: MapView,
@@ -245,13 +252,51 @@ impl ExportCenter {
         image: &MapImage,
         view: MapView,
         selected: Option<usize>,
+        comparison: Vec<(char, String, Arc<Snapshot>)>,
     ) -> Result<Self, String> {
-        Ok(Self::new(
+        let mut center = Self::new(
             Mode::Analyses,
             vec![MapItem::current(ctx, image, view)?],
             view,
             selected,
-        ))
+        );
+        let map = Arc::clone(&image.map);
+        let starts = image
+            .players()
+            .map(|(slot, pos, _)| (slot, pos))
+            .collect::<Vec<_>>();
+        let ready = match &image.stats {
+            Analysis::Ready(stats) => Some(Arc::clone(stats)),
+            _ => None,
+        };
+        let (tx, rx) = mpsc::channel();
+        let repaint = ctx.clone();
+        let viewport = center.window.id();
+        std::thread::Builder::new()
+            .name("export analysis".into())
+            .spawn(move || {
+                let result = (|| {
+                    let stats = ready.unwrap_or_else(|| Arc::new(MapStats::from_map(&map, starts)));
+                    let maps = comparison
+                        .into_iter()
+                        .map(|(slot, name, snapshot)| {
+                            let map = snapshot.map()?;
+                            Ok((
+                                slot,
+                                name,
+                                Arc::new(MapStats::from_map(&map, snapshot.starts(&map))),
+                            ))
+                        })
+                        .collect::<Result<Vec<_>, String>>()?;
+                    Ok((stats, maps))
+                })();
+                let _ = tx.send(result);
+                repaint.request_repaint_of(viewport);
+                repaint.request_repaint();
+            })
+            .map_err(|e| e.to_string())?;
+        center.pending_analysis = Some(rx);
+        Ok(center)
     }
     fn new(mode: Mode, mut items: Vec<MapItem>, view: MapView, selected: Option<usize>) -> Self {
         let folder = appearance::read_ui_text("export-folder").unwrap_or_else(|| {
@@ -308,7 +353,18 @@ impl ExportCenter {
         {
             players = ExportPlayers::Placed;
         }
+        let window = match mode {
+            Mode::Maps => AuxWindow::new("geometry-export-map", [900., 600.], [760., 500.]),
+            Mode::Analyses => {
+                AuxWindow::new("geometry-export-analyses", [1100., 700.], [800., 560.])
+            }
+            Mode::Group => AuxWindow::new("geometry-export-group", [1100., 700.], [800., 500.]),
+        };
         Self {
+            window,
+            closed: false,
+            pending_analysis: None,
+            analysis: None,
             mode,
             items,
             view,
@@ -329,7 +385,7 @@ impl ExportCenter {
             error: None,
         }
     }
-    fn title(&self) -> &'static str {
+    pub(crate) fn title(&self) -> &'static str {
         match self.mode {
             Mode::Maps => "Exporter la carte",
             Mode::Group => "Exporter les cartes sélectionnées",
@@ -451,15 +507,37 @@ impl ExportCenter {
         }
         outputs
     }
-    pub(crate) fn show(
-        &mut self,
-        ctx: &Context,
-        image: &MapImage,
-        comparison: &ComparisonSlots,
-    ) -> bool {
-        let maps = comparison.maps();
-        let comparable =
-            maps.len() >= 2 && !comparison.loading() && comparison.failures().next().is_none();
+    pub(crate) fn show(&mut self, ctx: &Context) -> bool {
+        if let Some(rx) = &self.pending_analysis {
+            match rx.try_recv() {
+                Ok(Ok(data)) => {
+                    self.analysis = Some(data);
+                    self.pending_analysis = None;
+                }
+                Ok(Err(e)) => {
+                    self.error = Some(e);
+                    self.pending_analysis = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.error = Some("Analyse interrompue.".into());
+                    self.pending_analysis = None;
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
+        let data = self.analysis.clone();
+        let stats = data.as_ref().map(|(stats, _)| Arc::clone(stats));
+        let maps = data
+            .as_ref()
+            .map(|(_, maps)| {
+                maps.iter()
+                    .map(|(slot, name, stats)| (*slot, name.as_str(), stats.as_ref()))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        let comparable = maps.len() >= 2;
         if comparable {
             self.comparison_name = format!(
                 "Comparaison-{}",
@@ -469,12 +547,12 @@ impl ExportCenter {
                     .join("-")
             );
         }
-        let stats = match &image.stats {
-            Analysis::Ready(stats) => Some(stats.clone()),
-            _ => None,
-        };
+        let close_requested = ctx.input(|i| i.viewport().close_requested());
+        if close_requested && self.running.is_some() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         self.poll(ctx);
-        let mut close = false;
+        let mut close = close_requested && self.running.is_none();
         if self.running.is_some() {
             egui::CentralPanel::default()
                 .show(ctx, |ui| self.render_running(ui, stats.as_deref(), &maps));
@@ -494,7 +572,7 @@ impl ExportCenter {
                     ui.weak(&self.items[0].name);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    close = ui.button(tr(ui, "Fermer")).clicked();
+                    close |= ui.button(tr(ui, "Fermer")).clicked();
                 });
             });
         });
@@ -1024,6 +1102,7 @@ impl ExportCenter {
         let players = self.players;
         let (tx, rx) = mpsc::channel();
         let repaint = ctx.clone();
+        let viewport = self.window.id();
         std::thread::spawn(move || {
             let mut previous = None;
             let mut loaded: Option<Result<(Arc<Snapshot>, Arc<Map>), String>> = None;
@@ -1060,10 +1139,10 @@ impl ExportCenter {
                 {
                     return;
                 }
-                repaint.request_repaint();
+                repaint.request_repaint_of(viewport);
             }
             drop(tx);
-            repaint.request_repaint();
+            repaint.request_repaint_of(viewport);
         });
         self.running = Some(Running {
             worker: Some(rx),
@@ -1146,7 +1225,7 @@ impl ExportCenter {
                 return;
             };
             let width = ui.available_width().min(1080.);
-            let h = (ui.available_height() - 155.).clamp(120., 390.);
+            let h = (ui.available_height() - 225.).clamp(95., 390.);
             let frame = ui.allocate_ui_with_layout(
                 vec2(width, 0.),
                 egui::Layout::top_down(egui::Align::Min),

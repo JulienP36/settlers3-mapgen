@@ -1,3 +1,10 @@
+## Portage Rust — Fenêtres auxiliaires — 14 décembre 2026
+
+Session et les trois centres d’export disposent de fenêtres natives indépendantes,
+redimensionnables et maximisables, avec dimensions et positions mémorisées.
+La carte principale reste accessible. Chaque export conserve les données de
+la carte ou de la sélection présentes à son ouverture.
+
 ## Portage Rust — Centre d’export — 14 décembre 2026
 
 Exports multiples EDM/MAP et PNG de carte, JSON/CSV des statistiques Rust,

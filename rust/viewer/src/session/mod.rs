@@ -208,6 +208,22 @@ impl Session {
             .collect()
     }
 
+    pub(crate) fn export_comparison_sources(
+        &self,
+    ) -> Result<Vec<(char, String, std::sync::Arc<Snapshot>)>, String> {
+        let slots = self.store.slots();
+        slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, id)| id.map(|id| (i, id)))
+            .map(|(i, id)| {
+                let entry = self.store.find(id).ok_or("Carte introuvable.")?;
+                let snapshot = self.store.load(id).map_err(|e| e.to_string())?;
+                Ok((letter(i), entry.name.clone(), snapshot))
+            })
+            .collect()
+    }
+
     pub fn restore(&mut self, id: Id, ctx: &Context) -> Result<MapImage, String> {
         let name = self
             .store
@@ -253,7 +269,7 @@ impl Session {
                 ui.heading(tr(ui, "Comparaison"));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(tr(ui, "Retour à la carte")).clicked() {
+                if ui.button(tr(ui, "Fermer")).clicked() {
                     self.page = Page::History;
                     action = Some(Action::Close);
                 }

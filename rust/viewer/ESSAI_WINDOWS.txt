@@ -155,3 +155,13 @@ Centre d’export (14 décembre)
   Ajuster les formats par carte et essayer un sous-dossier par carte.
 - Vérifier l’option Mémoriser et le dossier après fermeture et relance,
   les thèmes clair/sombre et la lisibilité à 1250 × 820.
+
+Fenêtres auxiliaires (14 décembre)
+- Ouvrir Session et les trois centres d’export dans des fenêtres indépendantes.
+  Déplacer, redimensionner, maximiser puis restaurer chaque fenêtre.
+- Fermer et rouvrir : contrôler les dimensions et positions normales.
+- Générer ou ouvrir une autre carte pendant un export préparé ; vérifier
+  que l’export conserve la carte, la vue et la comparaison initiales.
+- Depuis Session, afficher une carte et poursuivre le travail dans Session.
+- Pendant un export en cours, vérifier la protection contre la fermeture
+  prématurée et l’accessibilité de la fenêtre principale.

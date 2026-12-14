@@ -204,7 +204,11 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
 - [x] Centre d’export : les trois maquettes du 14 décembre validées par Julien,
   implémentées (carte, analyses, sélection Session). Formats cumulables,
   récapitulatif, conflits, préférences, PNG, rapports et comparaison.
-- [ ] Essai Windows du centre d’export, puis Configurations et Lots.
+- [x] Centre d’export validé fonctionnellement par Julien sous Windows le 14 décembre.
+- [ ] Fenêtres natives indépendantes pour Session et les trois centres d’export :
+  dimensions et positions mémorisées, redimensionnement libre, carte principale
+  accessible. Accord explicite de Julien et implémentation réalisée ; essai
+  Windows de cette disposition à suivre, puis Configurations et Lots.
 - [ ] Parité des champs avancés du rapport R4 : compléter les statistiques
   encore absentes du noyau Rust (détails des composantes, voisinage et
   métadonnées spécifiques). Les rapports Rust exportent les métriques

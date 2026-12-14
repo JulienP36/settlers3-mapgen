@@ -2,6 +2,7 @@
 
 mod analysis_view;
 mod appearance;
+mod aux_window;
 mod camera;
 mod chart_data;
 mod chart_view;
@@ -466,7 +467,8 @@ struct Viewer {
     mining: ChartView,
     session: session::Session,
     session_open: bool,
-    export_center: Option<export_center::ExportCenter>,
+    session_window: aux_window::AuxWindow,
+    export_centers: [Option<std::sync::Arc<std::sync::Mutex<export_center::ExportCenter>>>; 3],
     mine_focus: Option<MapHighlight>,
     selected_start: Option<usize>,
 
@@ -505,7 +507,12 @@ impl Viewer {
             mining: ChartView::default(),
             session: session::Session::new(),
             session_open: false,
-            export_center: None,
+            session_window: aux_window::AuxWindow::new(
+                "geometry-session",
+                [1200., 750.],
+                [820., 560.],
+            ),
+            export_centers: std::array::from_fn(|_| None),
             mine_focus: None,
             selected_start: None,
 
@@ -524,7 +531,6 @@ impl Viewer {
     fn replace(&mut self, result: Result<MapImage, String>) {
         match result {
             Ok(image) => {
-                self.export_center = None;
                 self.mining.cancel_export();
                 if image.map.side() != self.image.map.side() {
                     if let Some(camera) = &mut self.camera {
@@ -558,9 +564,6 @@ impl Viewer {
         });
         if let Some(path) = path {
             self.open_file(ctx, &path);
-            if self.error.is_none() {
-                self.session_open = false;
-            }
         }
     }
 
@@ -603,7 +606,16 @@ impl Viewer {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.appearance.controls(ui, &self.sprites);
                     if ui.button(lang.text("Session")).clicked() {
-                        self.session_open = !self.session_open;
+                        if self.session_open {
+                            self.session_window.focus(ctx);
+                        } else {
+                            self.session_open = true;
+                            self.session_window = aux_window::AuxWindow::new(
+                                "geometry-session",
+                                [1200., 750.],
+                                [820., 560.],
+                            );
+                        }
                     }
                     let export = ui
                         .add(egui::Button::image_and_text(
@@ -666,18 +678,124 @@ impl Viewer {
     }
 
     fn open_export(&mut self, ctx: &Context, analyses: bool, selected: Option<usize>) {
+        let index = if analyses { 1 } else { 0 };
+        if let Some(center) = &self.export_centers[index] {
+            center.lock().unwrap().window.focus(ctx);
+            return;
+        }
         let view = self.export_view();
         let result = if analyses {
-            export_center::ExportCenter::analyses(ctx, &self.image, view, selected)
+            self.session
+                .export_comparison_sources()
+                .and_then(|comparison| {
+                    export_center::ExportCenter::analyses(
+                        ctx,
+                        &self.image,
+                        view,
+                        selected,
+                        comparison,
+                    )
+                })
         } else {
             export_center::ExportCenter::maps(ctx, &self.image, view)
         };
         match result {
             Ok(center) => {
-                self.export_center = Some(center);
+                self.export_centers[index] = Some(std::sync::Arc::new(std::sync::Mutex::new(center)));
                 ctx.request_repaint();
             }
             Err(e) => self.error = Some(e),
+        }
+    }
+
+    fn show_auxiliary_windows(&mut self, ctx: &Context) {
+        if self.session_open {
+            let title = format!(
+                "Settlers III MapGen — {}",
+                Language::current(ctx).text("Session")
+            );
+            let id = self.session_window.id();
+            let builder = self.session_window.builder(&title);
+            let action = ctx.show_viewport_immediate(id, builder, |child, _class| {
+                self.session_window.record(child);
+                if child.input(|i| i.viewport().close_requested()) {
+                    return Some(session::Action::Close);
+                }
+                egui::CentralPanel::default()
+                    .show(child, |ui| self.session.show(ui, &self.image))
+                    .inner
+            });
+            match action {
+                Some(session::Action::Close) => {
+                    self.session_window.save();
+                    self.session_open = false;
+                    ctx.request_repaint();
+                }
+                Some(session::Action::ArchiveCurrent) => {
+                    self.session.archive(&self.image, String::new())
+                }
+                Some(session::Action::Export(ids)) => {
+                    if let Some(center) = &self.export_centers[2] {
+                        center.lock().unwrap().window.focus(ctx);
+                    } else {
+                        match self.session.export_items(&ids, ctx) {
+                            Ok(items) => {
+                                self.export_centers[2] = Some(std::sync::Arc::new(std::sync::Mutex::new(
+                                    export_center::ExportCenter::group(items, self.export_view()),
+                                )));
+                                ctx.request_repaint();
+                            }
+                            Err(e) => self.error = Some(e),
+                        }
+                    }
+                }
+                Some(session::Action::ExportComparison) => {
+                    self.open_export(ctx, true, Some(chart_data::COMPARISON))
+                }
+                Some(session::Action::Show(id)) => {
+                    let result = self.session.restore(id, ctx);
+                    if result.is_ok() {
+                        ctx.send_viewport_cmd_to(
+                            egui::ViewportId::ROOT,
+                            egui::ViewportCommand::Focus,
+                        );
+                    }
+                    self.replace(result);
+                    ctx.request_repaint();
+                }
+                None => (),
+            }
+        }
+        for slot in &mut self.export_centers {
+            let Some(center) = slot.as_ref() else {
+                continue;
+            };
+            let state = center.lock().unwrap();
+            if state.closed {
+                drop(state);
+                *slot = None;
+                continue;
+            }
+            let title = format!(
+                "Settlers III MapGen — {}",
+                Language::current(ctx).text(state.title())
+            );
+            let id = state.window.id();
+            let builder = state.window.builder(&title);
+            drop(state);
+            let center = center.clone();
+            ctx.show_viewport_deferred(id, builder, move |child, _class| {
+                let mut state = center.lock().unwrap();
+                if state.closed {
+                    return;
+                }
+                state.window.record(child);
+                if state.show(child) {
+                    state.window.save();
+                    state.closed = true;
+                    child.request_repaint_of(egui::ViewportId::ROOT);
+                }
+            });
         }
     }
 
@@ -1214,22 +1332,12 @@ impl eframe::App for Viewer {
                 ))
             })
             .or_else(|| self.window_geometry.take());
-        if let Some(center) = &mut self.export_center {
-            self.image.request_analysis(ctx);
-            self.session.poll(ctx, true, true);
-            if center.show(ctx, &self.image, &self.session.comparison) {
-                self.export_center = None;
-            }
-            return;
-        }
         self.handle_drop(ctx);
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.choose_file(ctx);
-            self.session_open = false;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
             self.open_export(ctx, false, None);
-            self.session_open = false;
         }
         if let Some(result) = self.generation.poll() {
             match result {
@@ -1248,49 +1356,6 @@ impl eframe::App for Viewer {
 
         let chart_comparison = self.workspace == Workspace::Analysis && self.panel == Panel::Charts;
         self.session.poll(ctx, self.session_open, chart_comparison);
-        if self.session_open {
-            let action = egui::CentralPanel::default()
-                .show(ctx, |ui| self.session.show(ui, &self.image))
-                .inner;
-            match action {
-                Some(session::Action::Close) => self.session_open = false,
-                Some(session::Action::ArchiveCurrent) => {
-                    self.session.archive(&self.image, String::new())
-                }
-                Some(session::Action::Export(ids)) => match self.session.export_items(&ids, ctx) {
-                    Ok(items) => {
-                        self.export_center = Some(export_center::ExportCenter::group(
-                            items,
-                            self.export_view(),
-                        ));
-                        ctx.request_repaint();
-                    }
-                    Err(e) => self.error = Some(e),
-                },
-                Some(session::Action::ExportComparison) => {
-                    self.open_export(ctx, true, Some(chart_data::COMPARISON))
-                }
-                Some(session::Action::Show(id)) => {
-                    let result = self.session.restore(id, ctx);
-                    if result.is_ok() {
-                        self.session_open = false;
-                    }
-                    self.replace(result);
-                }
-                None => (),
-            }
-            if let Some(error) = self.error.clone() {
-                egui::Window::new(Language::current(ctx).text("Erreur"))
-                    .id(egui::Id::new("session open error"))
-                    .show(ctx, |ui| {
-                        ui.label(error);
-                        if ui.button(tr(ui, "Fermer")).clicked() {
-                            self.error = None;
-                        }
-                    });
-            }
-            return;
-        }
         self.toolbar(ctx);
         self.mine_focus = None;
         let screen = ctx.screen_rect().width();
@@ -1328,9 +1393,14 @@ impl eframe::App for Viewer {
                 );
             }
         });
+        self.show_auxiliary_windows(ctx);
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.session_window.save();
+        for center in self.export_centers.iter().flatten() {
+            center.lock().unwrap().window.save();
+        }
         appearance::write_ui_text("splitter", &self.split_width.to_string());
         appearance::write_ui_text("chart-scroll", &self.mining.scroll_offset.to_string());
         if let Some(geometry) = &self.window_geometry {
