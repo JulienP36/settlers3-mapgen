@@ -11,6 +11,19 @@ pub fn open_map() -> io::Result<Option<PathBuf>> {
     choose(false, None, "Cartes EDM et MAP", "*.edm;*.map")
 }
 
+pub fn open_collection() -> io::Result<Option<PathBuf>> {
+    choose(false, None, "JSON", "*.json")
+}
+
+pub fn save_collection() -> io::Result<Option<PathBuf>> {
+    choose(
+        true,
+        Some(Path::new("MapGen_configurations.json")),
+        "JSON",
+        "*.json",
+    )
+}
+
 fn choose(
     save: bool,
     target: Option<&Path>,

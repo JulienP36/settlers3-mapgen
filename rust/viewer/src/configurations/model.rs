@@ -1,0 +1,553 @@
+//! Collection persistence and the standard generation settings supported by Rust.
+use mapgen_edm::relief::{DepartureMode, EngineMode, Geography, IslandKind, MirrorMode, SIZES_AND_PLAYERS};
+use serde_json::{json, Value};
+use std::{
+    collections::HashSet,
+    fs::{self, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        OnceLock,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const FORMAT: &str = "settlers3-mapgen-rust-configurations";
+const R4_FORMAT: &str = "settlers3-mapgen-configurations";
+const MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct Settings {
+    pub engine: EngineMode,
+    pub geography: Geography,
+    pub side: usize,
+    pub count: usize,
+    pub seed: Option<u32>,
+    pub departure: DepartureMode,
+    pub mirror: MirrorMode,
+    pub nations: [u8; 20],
+    pub teams: [i8; 20],
+    pub random_team_count: u8,
+}
+impl Settings {
+    pub fn document(&self) -> Value {
+        let mut value = json!({
+            "mode": engine_key(self.engine), "archetype": geography_key(self.geography),
+            "size": self.side, "players": self.count, "mirror": self.mirror as u8,
+            "starts": departure_key(self.departure), "nations": self.nations,
+            "teams": self.teams, "random_team_count": self.random_team_count
+        });
+        if let Some(seed) = self.seed {
+            value["seed"] = json!(seed);
+        }
+        value
+    }
+}
+fn engine_key(engine: EngineMode) -> &'static str {
+    match engine {
+        EngineMode::Classic => "legacy",
+        EngineMode::Upgraded => "upgraded",
+    }
+}
+fn geography_key(geography: Geography) -> &'static str {
+    match geography {
+        Geography::Classic => "classic",
+        Geography::Continental => "continental",
+        Geography::Islands(IslandKind::IndividualSimplex) => "large_islands",
+        Geography::Islands(IslandKind::Teams) => "team_islands",
+        Geography::Islands(IslandKind::Individual) => "wavy_islands",
+    }
+}
+fn departure_key(departure: DepartureMode) -> &'static str {
+    match departure {
+        DepartureMode::Automatic => "auto",
+        DepartureMode::Classic => "classic",
+        DepartureMode::Spacing => "balanced",
+        DepartureMode::Fair => "fair",
+        DepartureMode::Teams => "teams",
+        DepartureMode::Islands => "islands",
+    }
+}
+
+pub fn mode_label(key: &str) -> &str {
+    match key {
+        "legacy" => "Classique",
+        "upgraded" => "Amélioré",
+        "custom" => "Personnalisé",
+        _ => key,
+    }
+}
+pub fn geography_label(key: &str) -> &str {
+    match key {
+        "classic" => "Classique",
+        "continental" => "Continental",
+        "large_islands" => "Îles individuelles",
+        "team_islands" => "Îles par équipe",
+        "wavy_islands" => "Îles individuelles — relief ondulé",
+        "small_islands" => "Petites îles",
+        _ => key,
+    }
+}
+pub fn departure_label(key: &str) -> &str {
+    match key {
+        "auto" => "Automatique",
+        "classic" => "Classique",
+        "balanced" => "Éloignement",
+        "fair" => "Équilibré",
+        "teams" => "Par équipes",
+        "islands" => "Îles",
+        _ => key,
+    }
+}
+pub fn mirror_label(value: u64) -> &'static str {
+    ["Aucun", "Axe long", "Axe court", "Les deux"]
+        .get(value as usize)
+        .copied()
+        .unwrap_or("—")
+}
+
+#[derive(Clone)]
+pub(crate) struct Entry {
+    pub id: String,
+    pub name: String,
+    pub payload: Value,
+    // Cached compatibility: do not compare large imported masks on every frame.
+    pub settings: Option<Settings>,
+    pub geography: String,
+}
+impl Entry {
+    pub fn new(id: String, name: String, payload: Value) -> Result<Self, String> {
+        let name = valid_name(&name)?;
+        let (settings, geography) = inspect(&payload)?;
+        Ok(Self {
+            id,
+            name,
+            payload,
+            settings,
+            geography,
+        })
+    }
+    pub fn document(&self) -> Value {
+        json!({"id":self.id, "name":self.name, "configuration":self.payload})
+    }
+    pub fn new_native(name: String, settings: Settings) -> Result<Self, String> {
+        Self::new(new_id(), name, settings.document())
+    }
+    pub fn is_r4(&self) -> bool {
+        self.payload.get("custom").is_some()
+    }
+}
+fn integer(value: &Value, low: i64, high: i64) -> Result<i64, String> {
+    value
+        .as_i64()
+        .filter(|n| (low..=high).contains(n))
+        .ok_or_else(|| "Configuration : entier hors limites.".into())
+}
+fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| format!("Configuration : champ {key} invalide."))
+}
+fn slots<T: Copy>(value: &Value, default: T, parse: impl Fn(&Value) -> Result<T, String>) -> Result<[T; 20], String> {
+    let values = value
+        .as_array()
+        .filter(|a| a.len() == 20)
+        .ok_or("Configuration : vingt joueurs requis.")?;
+    let mut result = [default; 20];
+    for (slot, item) in result.iter_mut().zip(values) {
+        *slot = parse(item)?;
+    }
+    Ok(result)
+}
+fn inspect(v: &Value) -> Result<(Option<Settings>, String), String> {
+    let mode = string(v, "mode")?;
+    let archetype = string(v, "archetype")?;
+    let r4 = v.get("custom").is_some();
+    let required = [
+        "mode",
+        "archetype",
+        "size",
+        "players",
+        "mirror",
+        "starts",
+        "nations",
+        "teams",
+        "random_team_count",
+    ];
+    let object = v.as_object().ok_or("Configuration invalide.")?;
+    if required.iter().any(|k| !object.contains_key(*k))
+        || object
+            .keys()
+            .any(|k| !required.contains(&k.as_str()) && k != "seed" && k != "custom")
+    {
+        return Err("Champs de configuration inconnus ou manquants.".into());
+    }
+    if !matches!(mode, "legacy" | "upgraded" | "custom") || (!r4 && mode == "custom") {
+        return Err("Mode de génération inconnu.".into());
+    }
+    let size = integer(&v["size"], 256, 768)? as usize;
+    let limit = SIZES_AND_PLAYERS
+        .iter()
+        .find(|(s, _)| *s == size)
+        .map(|(_, n)| *n)
+        .ok_or("Taille inconnue.")?;
+    let count = integer(&v["players"], 2, limit as i64)? as usize;
+    let mirror = MirrorMode::try_from(integer(&v["mirror"], 0, 3)? as u8).unwrap();
+    let random_team_count = integer(&v["random_team_count"], 2, 20)? as u8;
+    let nations = slots(&v["nations"], 255, |n| {
+        let n = integer(n, 0, 255)? as u8;
+        if matches!(n, 0..=3 | 255) {
+            Ok(n)
+        } else {
+            Err("Civilisation inconnue.".into())
+        }
+    })?;
+    let teams = slots(&v["teams"], 0, |n| Ok(integer(n, -1, 20)? as i8))?;
+    let departure = match string(v, "starts")? {
+        "auto" => DepartureMode::Automatic,
+        "classic" => DepartureMode::Classic,
+        "balanced" => DepartureMode::Spacing,
+        "fair" => DepartureMode::Fair,
+        "teams" => DepartureMode::Teams,
+        "islands" => DepartureMode::Islands,
+        _ => return Err("Algorithme de départ inconnu.".into()),
+    };
+    let seed = v
+        .get("seed")
+        .and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok());
+    if let Some(raw) = v.get("seed") {
+        // R4 accepts signed and arbitrarily large integers. Keep them intact,
+        // but allow loading only when representable by the current Rust UI.
+        if !raw.is_number() || raw.to_string().contains(['.', 'e', 'E']) {
+            return Err("Seed entier requis.".into());
+        }
+        if !r4 && seed.is_none() {
+            return Err("Seed Rust hors limites.".into());
+        }
+    }
+    let mut geography = archetype;
+    let mut compatible = mode != "custom" && (v.get("seed").is_none() || seed.is_some());
+    if r4 {
+        if !matches!(
+            archetype,
+            "continental" | "large_islands" | "team_islands" | "small_islands"
+        ) {
+            return Err("Archétype R4 inconnu.".into());
+        }
+        let custom = &v["custom"];
+        let base = string(custom, "base_mode")?;
+        if integer(&custom["schema_version"], 2, 2).is_err()
+            || !matches!(base, "legacy" | "upgraded")
+            || string(custom, "base_archetype")? != archetype
+            || (mode != "custom" && base != mode)
+            || !custom["profile"].is_object()
+            || !custom["sections"].is_object()
+            || !custom["archetype_profile"].is_object()
+            || !custom["start_packages"]
+                .as_array()
+                .is_some_and(|a| a.iter().all(Value::is_string))
+        {
+            return Err("Profil Custom R4 invalide ou incohérent.".into());
+        }
+        // A standard Rust preset can replace only the exact R4 preset it ports.
+        // Preserve all JSON for edited profiles and never silently approximate.
+        static BASELINES: OnceLock<Value> = OnceLock::new();
+        let baselines = BASELINES.get_or_init(|| {
+            serde_json::from_str(include_str!("../../data/r4_configurations.json")).expect("R4 presets")
+        });
+        if let Some(baseline) = baselines.as_array().unwrap().iter().find(|p| &p["custom"] == custom) {
+            geography = baseline["geography"].as_str().unwrap();
+        } else {
+            compatible = false;
+        }
+        if archetype == "continental" && !compatible {
+            geography = "continental";
+        }
+    }
+    let geo = match geography {
+        "classic" => Geography::Classic,
+        "continental" => Geography::Continental,
+        "large_islands" => Geography::Islands(IslandKind::IndividualSimplex),
+        "team_islands" => Geography::Islands(IslandKind::Teams),
+        "wavy_islands" if !r4 => Geography::Islands(IslandKind::Individual),
+        "small_islands" if r4 => {
+            compatible = false;
+            Geography::Continental
+        }
+        _ => return Err("Archétype inconnu.".into()),
+    };
+    if matches!(geo, Geography::Islands(_)) {
+        compatible &= mirror == MirrorMode::None
+            && (matches!(
+                departure,
+                DepartureMode::Automatic | DepartureMode::Islands | DepartureMode::Spacing
+            ) || (geo == Geography::Islands(IslandKind::Teams) && departure == DepartureMode::Teams));
+    } else {
+        compatible &= departure != DepartureMode::Islands;
+    }
+    let settings = compatible.then_some(Settings {
+        engine: if mode == "legacy" {
+            EngineMode::Classic
+        } else {
+            EngineMode::Upgraded
+        },
+        geography: geo,
+        side: size,
+        count,
+        seed,
+        departure,
+        mirror,
+        nations,
+        teams,
+        random_team_count,
+    });
+    Ok((settings, geography.to_owned()))
+}
+
+pub fn valid_name(name: &str) -> Result<String, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 100 || name.chars().any(char::is_control) {
+        Err("Nom requis (1–100 caractères).".into())
+    } else {
+        Ok(trimmed.to_owned())
+    }
+}
+fn name_key(name: &str) -> String {
+    static EXCEPTIONS: OnceLock<std::collections::HashMap<char, &str>> = OnceLock::new();
+    let exceptions = EXCEPTIONS.get_or_init(|| {
+        include_str!("../../data/configuration_casefold.tsv")
+            .lines()
+            .map(|line| {
+                let (code, folded) = line.split_once('\t').expect("casefold table");
+                (char::from_u32(u32::from_str_radix(code, 16).unwrap()).unwrap(), folded)
+            })
+            .collect()
+    });
+    let mut key = String::new();
+    for c in name.chars() {
+        if let Some(folded) = exceptions.get(&c) {
+            key.push_str(folded);
+        } else {
+            key.extend(c.to_lowercase());
+        }
+    }
+    key
+}
+pub fn name_exists(entries: &[Entry], name: &str, except: Option<&str>) -> bool {
+    entries
+        .iter()
+        .any(|e| Some(e.id.as_str()) != except && name_key(&e.name) == name_key(name))
+}
+pub fn new_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    format!(
+        "{:032x}-{:08x}-{:016x}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos(),
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )
+}
+pub fn merge(existing: &[Entry], incoming: Vec<Entry>) -> Vec<Entry> {
+    let mut names: HashSet<_> = existing.iter().map(|e| name_key(&e.name)).collect();
+    incoming
+        .into_iter()
+        .map(|mut entry| {
+            let base = entry.name.clone();
+            let mut number = 2;
+            while names.contains(&name_key(&entry.name)) {
+                let suffix = format!(" ({number})");
+                entry.name = base.chars().take(100 - suffix.len()).collect::<String>() + &suffix;
+                number += 1;
+            }
+            names.insert(name_key(&entry.name));
+            entry.id = new_id();
+            entry
+        })
+        .collect()
+}
+pub fn read(path: &Path) -> Result<Vec<Entry>, String> {
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?.take(MAX_BYTES + 1);
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("Collection supérieure à 64 Mio.".into());
+    }
+    let root: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+    let format = string(&root, "format")?;
+    if !matches!(format, FORMAT | R4_FORMAT) || root["version"].as_u64() != Some(1) {
+        return Err("Format de collection inconnu.".into());
+    }
+    let rows = root["configurations"]
+        .as_array()
+        .ok_or("Liste de configurations manquante.")?;
+    let mut ids = HashSet::new();
+    let mut names = HashSet::new();
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in rows {
+        if row.as_object().map(|o| o.len()) != Some(3) {
+            return Err("Entrée de collection invalide.".into());
+        }
+        let id = string(row, "id")?;
+        if id.is_empty() || id.chars().count() > 100 || !ids.insert(id) {
+            return Err("Identifiant invalide ou en double.".into());
+        }
+        let entry = Entry::new(
+            id.to_owned(),
+            string(row, "name")?.to_owned(),
+            row["configuration"].clone(),
+        )?;
+        if format == R4_FORMAT && !entry.is_r4() {
+            return Err("Profil R4 manquant.".into());
+        }
+        if !names.insert(name_key(&entry.name)) {
+            return Err("Nom en double.".into());
+        }
+        entries.push(entry);
+    }
+    Ok(entries)
+}
+pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
+    let value =
+        json!({"format":FORMAT,"version":1,"configurations":entries.iter().map(Entry::document).collect::<Vec<_>>()});
+    let bytes = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err("Collection supérieure à 64 Mio.".into());
+    }
+    let parent = path.parent().ok_or("Dossier indisponible.")?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let temp = parent.join(format!(".configurations-{}.tmp", new_id()));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new().create_new(true).write(true).open(&temp)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result.map_err(|e| e.to_string())
+}
+pub fn local_path() -> Option<PathBuf> {
+    crate::appearance::Appearance::path()
+        .map(|p| p.with_file_name("rust-configurations.json"))
+        .or_else(|| {
+            let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })?;
+            Some(
+                PathBuf::from(home)
+                    .join("Settlers3MapGen")
+                    .join("rust-configurations.json"),
+            )
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn native() -> Settings {
+        Settings {
+            engine: EngineMode::Upgraded,
+            geography: Geography::Islands(IslandKind::Teams),
+            side: 768,
+            count: 12,
+            seed: None,
+            departure: DepartureMode::Teams,
+            mirror: MirrorMode::None,
+            nations: std::array::from_fn(|i| [0, 1, 2, 3, 255][i % 5]),
+            teams: std::array::from_fn(|i| [-1, 0, 1, 2, 20][i % 5]),
+            random_team_count: 4,
+        }
+    }
+    #[test]
+    fn native_roundtrip_keeps_all_slots_and_seed_policy() {
+        let generation = native();
+        let mut fixed = generation.clone();
+        fixed.seed = Some(42);
+        let path = std::env::temp_dir().join(format!("mapgen-config-{}.json", new_id()));
+        let entries = vec![
+            Entry::new_native("Îles".into(), generation.clone()).unwrap(),
+            Entry::new_native("Fixe".into(), fixed.clone()).unwrap(),
+        ];
+        write(&path, &entries).unwrap();
+        let loaded = read(&path).unwrap();
+        assert!(loaded[0].settings.as_ref() == Some(&generation));
+        assert!(loaded[1].settings.as_ref() == Some(&fixed));
+        assert_eq!(loaded[0].id, entries[0].id);
+        assert_eq!(loaded[0].payload, entries[0].payload);
+        // Replace existing collection atomically.
+        write(&path, &loaded[..1]).unwrap();
+        assert_eq!(read(&path).unwrap().len(), 1);
+        fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn r4_defaults_load_and_custom_mask_survives_roundtrip() {
+        let baselines: Value = serde_json::from_str(include_str!("../../data/r4_configurations.json")).unwrap();
+        for baseline in baselines.as_array().unwrap() {
+            let custom = baseline["custom"].clone();
+            let mut payload = native().document();
+            payload["custom"] = custom.clone();
+            payload["mode"] = custom["base_mode"].clone();
+            payload["archetype"] = custom["base_archetype"].clone();
+            payload["starts"] = json!("auto");
+            let e = Entry::new(new_id(), "R4".into(), payload).unwrap();
+            assert!(e.settings.is_some(), "{}", baseline["geography"]);
+            assert_eq!(e.geography, baseline["geography"].as_str().unwrap());
+        }
+        let custom = baselines
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["geography"] == "team_islands" && b["custom"]["base_mode"] == "upgraded")
+            .unwrap()["custom"]
+            .clone();
+        let mut payload = native().document();
+        payload["mode"] = json!("custom");
+        payload["custom"] = custom;
+        let mask: Vec<_> = (0..4096).map(|n| n % 256).collect();
+        payload["custom"]["archetype_profile"]["morphology"]["mask_layers"][0]["provider_settings"] =
+            json!({"grid_side":64,"grid":mask});
+        let entry = Entry::new(new_id(), "Masque".into(), payload.clone()).unwrap();
+        assert!(entry.settings.is_none());
+        let path = std::env::temp_dir().join(format!("mapgen-config-{}.json", new_id()));
+        write(&path, &[entry]).unwrap();
+        assert_eq!(read(&path).unwrap()[0].payload, payload);
+        fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn collisions_and_invalid_entries_are_handled() {
+        let a = Entry::new_native("Straße".into(), native()).unwrap();
+        let b = Entry::new_native("STRASSE".into(), native()).unwrap();
+        let id = b.id.clone();
+        let merged = merge(&[a], vec![b]);
+        assert_eq!(merged[0].name, "STRASSE (2)");
+        assert_ne!(merged[0].id, id);
+        let mut invalid = native().document();
+        invalid["nations"][19] = json!(4);
+        assert!(Entry::new(new_id(), "Invalid".into(), invalid).is_err());
+        let mut wrong = native().document();
+        wrong["mirror"] = json!(1);
+        assert!(Entry::new(new_id(), "Unavailable".into(), wrong)
+            .unwrap()
+            .settings
+            .is_none());
+    }
+    #[test]
+    fn loading_seedless_preserves_seed_and_all_player_choices() {
+        let mut generation = crate::generation::Generation::default();
+        let original_seed = generation.configuration(true).seed;
+        let settings = native();
+        generation.apply_configuration(&settings);
+        assert!(generation.configuration(false) == settings);
+        assert_eq!(generation.configuration(true).seed, original_seed);
+        let mut fixed = settings;
+        fixed.seed = Some(9876);
+        generation.apply_configuration(&fixed);
+        assert!(generation.configuration(true) == fixed);
+    }
+}

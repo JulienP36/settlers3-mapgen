@@ -74,6 +74,43 @@ impl Default for Generation {
 }
 
 impl Generation {
+    pub(crate) fn configuration(&self, include_seed: bool) -> crate::configurations::Settings {
+        crate::configurations::Settings {
+            engine: self.engine,
+            geography: self.geography,
+            side: self.side,
+            count: self.count,
+            seed: include_seed.then_some(self.seed),
+            departure: self.departure,
+            mirror: self.mirror,
+            nations: self.players.map(|player| player.nation),
+            teams: self.players.map(|player| player.team),
+            random_team_count: self.random_team_count,
+        }
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(crate) fn apply_configuration(&mut self, settings: &crate::configurations::Settings) {
+        self.engine = settings.engine;
+        self.geography = settings.geography;
+        self.side = settings.side;
+        self.count = settings.count;
+        if let Some(seed) = settings.seed {
+            self.seed = seed;
+        }
+        self.departure = settings.departure;
+        self.mirror = settings.mirror;
+        self.players = std::array::from_fn(|i| PlayerOptions {
+            nation: settings.nations[i],
+            team: settings.teams[i],
+        });
+        self.random_team_count = settings.random_team_count;
+        self.generation_error = None;
+    }
+
     pub fn controls(&mut self, ui: &mut egui::Ui, sprites: &Sprites) {
         let lang = Language::current(ui.ctx());
         ui.add_enabled_ui(self.pending.is_none(), |ui| {

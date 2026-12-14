@@ -58,3 +58,39 @@ Noms uniques dans chaque collection, 1–100 caractères ; identifiants stables
 pour renommer/remplacer, renouvelés pour les entrées importées. Import/export
 limités à 64 Mio par collection, versions inconnues refusées explicitement.
 Implémentation : `application/configurations/`, sans changement du moteur.
+
+
+## Portage Rust — 15 décembre 2026
+
+L’onglet Rust reprend la collection, les actions et l’état actif/modifié.
+Le chargement applique les paramètres effectifs de la génération standard,
+y compris les vingt emplacements, sans toucher à la carte affichée.
+Un seed libre conserve le seed courant. Les contrôles Custom et relief
+actuellement affichés à titre d’essai ne paramètrent pas encore le moteur.
+
+Stockage dans `rust-configurations.json` dans le dossier de préférences Rust.
+Le fichier Python `configurations.json` reste indépendant et peut être
+importé via le dialogue natif. Le nouveau format de collection est
+`settlers3-mapgen-rust-configurations`, version 1 : mêmes champs généraux
+que R4, avec archétypes Rust `classic`, `continental`, `large_islands`,
+`team_islands` et `wavy_islands`. Une entrée portant `custom` contient le
+snapshot R4 original, inchangé au niveau des données JSON, même si le
+profil reste indisponible. La collection Rust peut inclure les deux types
+d’entrées. La version Python ne lit pas ce nouveau format de collection.
+
+Les préréglages R4 reconnus sont comparés à
+`rust/viewer/data/r4_configurations.json` (généré par
+`build_custom_config` R4 pour les modes Legacy/Upgraded et les quatre
+archétypes portés, ainsi que les sections sémantiques matérialisées par
+l’interface). Classique et Continental partagent la clé R4
+`continental`, la composition distingue les deux. Toute modification
+du contenu Custom ou toute combinaison non disponible est conservée
+et signalée comme à porter. Pas d’application partielle ; les profils
+complexes, masques, valeurs de seed hors u32 et options non portées
+restent exportables. Le contrôle des profils R4 non portés est structurel ;
+leur qualification sémantique complète interviendra lors du portage.
+Les noms en conflit sont suffixés selon les règles de casse R4, avec
+table des exceptions Unicode dérivée de `str.casefold()` de Python.
+
+L’écriture de la collection passe par un fichier temporaire synchronisé
+et un renommage. Une collection locale illisible bloque les mutations.

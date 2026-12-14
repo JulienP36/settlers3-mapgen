@@ -6,6 +6,7 @@ mod aux_window;
 mod camera;
 mod chart_data;
 mod chart_view;
+mod configurations;
 mod custom;
 mod departure_view;
 mod export_center;
@@ -446,12 +447,14 @@ enum Workspace {
     Generation,
     Analysis,
     Archetype,
+    Configurations,
 }
 
 struct Viewer {
     image: MapImage,
     custom: Custom,
     generation: Generation,
+    configurations: configurations::Configurations,
     camera: Option<Camera>,
     relief_camera: Option<Camera>,
     relief: ReliefView,
@@ -492,6 +495,7 @@ impl Viewer {
             )?,
             custom: Custom::default(),
             generation: Generation::default(),
+            configurations: configurations::Configurations::load(),
             camera: None,
             relief_camera: None,
             relief: ReliefView::default(),
@@ -701,7 +705,8 @@ impl Viewer {
         };
         match result {
             Ok(center) => {
-                self.export_centers[index] = Some(std::sync::Arc::new(std::sync::Mutex::new(center)));
+                self.export_centers[index] =
+                    Some(std::sync::Arc::new(std::sync::Mutex::new(center)));
                 ctx.request_repaint();
             }
             Err(e) => self.error = Some(e),
@@ -740,9 +745,12 @@ impl Viewer {
                     } else {
                         match self.session.export_items(&ids, ctx) {
                             Ok(items) => {
-                                self.export_centers[2] = Some(std::sync::Arc::new(std::sync::Mutex::new(
-                                    export_center::ExportCenter::group(items, self.export_view()),
-                                )));
+                                self.export_centers[2] = Some(std::sync::Arc::new(
+                                    std::sync::Mutex::new(export_center::ExportCenter::group(
+                                        items,
+                                        self.export_view(),
+                                    )),
+                                ));
                                 ctx.request_repaint();
                             }
                             Err(e) => self.error = Some(e),
@@ -841,11 +849,19 @@ impl Viewer {
                 }
             }
             self.select_workspace(selected_workspace);
-            ui.add_enabled(false, egui::Button::new(lang.text("Configurations")))
-                .on_disabled_hover_text(lang.text("Prévu dans une prochaine étape du portage."));
+            if ui
+                .selectable_label(
+                    self.workspace == Workspace::Configurations,
+                    lang.text("Configurations"),
+                )
+                .clicked()
+            {
+                self.select_workspace(Workspace::Configurations);
+            }
         });
         ui.separator();
         match self.workspace {
+            Workspace::Configurations => self.configurations.show(ui, &mut self.generation),
             Workspace::Generation => {
                 self.generation.result_summary(ui, &self.image);
                 self.custom.show(ui);

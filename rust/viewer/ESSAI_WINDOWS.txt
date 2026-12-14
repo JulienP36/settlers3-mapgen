@@ -165,3 +165,16 @@ Fenêtres auxiliaires (14 décembre)
 - Depuis Session, afficher une carte et poursuivre le travail dans Session.
 - Pendant un export en cours, vérifier la protection contre la fermeture
   prématurée et l’accessibilité de la fenêtre principale.
+
+Configurations (15 décembre)
+- Créer une configuration nommée, seed libre, puis modifier taille, seed,
+  joueurs et équipes. Charger : les réglages reviennent sauf le seed,
+  la carte affichée ne change pas jusqu'à Générer.
+- Enregistrer une variante seed fixe ; vérifier la restauration du seed.
+- Renommer, remplacer et supprimer via les formulaires de l'onglet.
+- Fermer et relancer : la collection et ses noms persistent.
+- Importer une ancienne collection R4 JSON comprenant des configurations
+  standard et personnalisées. Vérifier aperçu, suffixes en conflit,
+  possibilité de charger les profils reconnus et conservation des autres.
+- Exporter, réimporter et vérifier que les réglages et masques sont préservés.
+- Vérifier thèmes et langues, panneau redimensionné.

@@ -93,7 +93,7 @@ pub struct Appearance {
 }
 
 impl Appearance {
-    fn path() -> Option<PathBuf> {
+    pub(crate) fn path() -> Option<PathBuf> {
         let root = if cfg!(windows) {
             std::env::var_os("APPDATA").map(PathBuf::from)
         } else {

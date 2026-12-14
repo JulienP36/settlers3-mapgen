@@ -350,3 +350,63 @@ Existe déjà	Already exists	Bereits vorhanden	Ya existe
 Prêt	Ready	Bereit	Listo
 Si un fichier existe déjà	If a file already exists	Wenn eine Datei bereits existiert	Si ya existe un archivo
 Exporter	Export	Exportieren	Exportar
+Configurations de génération	Generation configurations	Generierungskonfigurationen	Configuraciones de generación
+Enregistrer l’actuelle	Save current	Aktuelle speichern	Guardar actual
+Active :	Active:	Aktiv:	Activa:
+Modifiée	Modified	Geändert	Modificada
+Enregistrée	Saved	Gespeichert	Guardada
+Mode modifié	Mode modified	Modus geändert	Modo modificado
+Archétype modifié	Archetype modified	Archetyp geändert	Arquetipo modificado
+Départs modifiés	Starts modified	Starts geändert	Inicios modificados
+Miroir modifié	Mirror modified	Spiegelung geändert	Simetría modificada
+Civilisations ou équipes modifiées	Civilizations or teams modified	Völker oder Teams geändert	Civilizaciones o equipos modificados
+Seed modifié	Seed modified	Seed geändert	Semilla modificada
+Aucun seed mémorisé	No saved seed	Kein gespeicherter Seed	Sin semilla guardada
+Aucune configuration active	No active configuration	Keine aktive Konfiguration	Ninguna configuración activa
+Collection locale illisible. Le fichier reste intact.	Local collection unreadable. File preserved.	Lokale Sammlung nicht lesbar. Datei bleibt erhalten.	Colección local ilegible. Archivo conservado.
+Remplacer par les réglages actuels	Replace with current settings	Mit aktuellen Einstellungen ersetzen	Reemplazar con ajustes actuales
+Enregistrer les réglages actuels	Save current settings	Aktuelle Einstellungen speichern	Guardar ajustes actuales
+Nom de la configuration	Configuration name	Konfigurationsname	Nombre de la configuración
+Inclure le seed	Include seed	Seed einschließen	Incluir semilla
+Décoché : la graine en cours sera conservée au chargement.	Unchecked: keep current seed on load.	Nicht aktiviert: aktuellen Seed beim Laden beibehalten.	Desmarcado: conservar la semilla actual al cargar.
+Contenu enregistré	Saved settings	Gespeicherte Einstellungen	Ajustes guardados
+Civilisations et équipes des vingt emplacements.	Civilizations and teams for all twenty slots.	Völker und Teams aller zwanzig Plätze.	Civilizaciones y equipos de las veinte posiciones.
+Les réglages Custom et de relief d’essai seront intégrés après leur portage.	Custom and relief test settings will be included after porting.	Custom- und Relief-Testeinstellungen folgen nach der Portierung.	Los ajustes de prueba personalizados y de relieve se incluirán tras la migración.
+Le remplacement substitue les réglages Rust au profil R4 sauvegardé.	Replacing substitutes Rust settings for the saved R4 profile.	Ersetzen tauscht das gespeicherte R4-Profil gegen Rust-Einstellungen.	El reemplazo sustituye el perfil R4 guardado por ajustes Rust.
+Renommer la configuration	Rename configuration	Konfiguration umbenennen	Renombrar configuración
+Renommer	Rename	Umbenennen	Renombrar
+Supprimer la configuration	Delete configuration	Konfiguration löschen	Eliminar configuración
+Supprimer	Delete	Löschen	Eliminar
+Importer une collection	Import a collection	Sammlung importieren	Importar colección
+configurations	configurations	Konfigurationen	configuraciones
+chargeables	loadable	ladbar	cargables
+conservées pour compatibilité	retained for compatibility	für Kompatibilität erhalten	conservadas por compatibilidad
+Nom ajusté : configuration du même nom déjà présente	Renamed: a configuration with this name already exists	Umbenannt: Name bereits vorhanden	Nombre ajustado: ya existe una configuración con ese nombre
+Paramètres encore indisponibles dans le portage Rust	Settings not yet available in the Rust port	Einstellungen in der Rust-Portierung noch nicht verfügbar	Ajustes aún no disponibles en la versión Rust
+Les réglages importés sont conservés intégralement.	Imported settings are fully preserved.	Importierte Einstellungen bleiben vollständig erhalten.	Se conservan íntegramente los ajustes importados.
+Importer	Import	Importieren	Importar
+Collection locale	Local collection	Lokale Sammlung	Colección local
+Rechercher une configuration…	Search configurations…	Konfiguration suchen…	Buscar configuración…
+Aucune configuration enregistrée.	No saved configurations.	Keine gespeicherten Konfigurationen.	No hay configuraciones guardadas.
+Active	Active	Aktiv	Activa
+À porter	Port pending	Portierung offen	Migración pendiente
+Charger	Load	Laden	Cargar
+Remplacer…	Replace…	Ersetzen…	Reemplazar…
+Supprimer…	Delete…	Löschen…	Eliminar…
+Configuration chargée.	Configuration loaded.	Konfiguration geladen.	Configuración cargada.
+Importer une collection…	Import a collection…	Sammlung importieren…	Importar colección…
+Exporter la collection…	Export collection…	Sammlung exportieren…	Exportar colección…
+Collection exportée.	Collection exported.	Sammlung exportiert.	Colección exportada.
+Conserver le seed actuel	Keep current seed	Aktuellen Seed beibehalten	Conservar semilla actual
+joueurs en équipe aléatoire	players in random teams	Spieler in Zufallsteams	jugadores en equipos aleatorios
+Le profil d’origine reste intégralement exportable.	The original profile remains fully exportable.	Das Originalprofil bleibt vollständig exportierbar.	El perfil original sigue siendo totalmente exportable.
+Charger applique les réglages. Générer reste une action distincte.	Load applies settings. Generate is a separate action.	Laden übernimmt Einstellungen. Generieren ist separat.	Cargar aplica los ajustes. Generar es una acción independiente.
+Personnalisé	Custom	Benutzerdefiniert	Personalizado
+Petites îles	Small islands	Kleine Inseln	Islas pequeñas
+Nom requis (1–100 caractères).	Name required (1–100 characters).	Name erforderlich (1–100 Zeichen).	Nombre obligatorio (1–100 caracteres).
+Ce nom existe déjà.	This name already exists.	Dieser Name existiert bereits.	Este nombre ya existe.
+Collection supérieure à 64 Mio.	Collection exceeds 64 MiB.	Sammlung größer als 64 MiB.	Colección superior a 64 MiB.
+Format de collection inconnu.	Unknown collection format.	Unbekanntes Sammlungsformat.	Formato de colección desconocido.
+Collection locale illisible.	Local collection unreadable.	Lokale Sammlung nicht lesbar.	Colección local ilegible.
+Configuration introuvable.	Configuration not found.	Konfiguration nicht gefunden.	Configuración no encontrada.
+Combinaison de génération indisponible.	Generation combination unavailable.	Generierungskombination nicht verfügbar.	Combinación de generación no disponible.

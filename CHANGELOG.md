@@ -1,3 +1,12 @@
+## Portage Rust — Configurations — 15 décembre 2026
+
+Collection locale JSON persistante, onglet avec recherche, état actif/modifié,
+chargement séparé de Générer, seed facultatif, vingt choix de civilisations et
+équipes, enregistrement/remplacement/renommage/suppression et aperçu de fusion.
+Import R4 sans perte des données ; seuls les préréglages reconnus et compatibles
+avec le moteur Rust actuel sont chargeables. Les profils personnalisés sont
+conservés pour la suite du portage. Fichier Rust distinct du fichier Python.
+
 ## Portage Rust — Fenêtres auxiliaires — 14 décembre 2026
 
 Session et les trois centres d’export disposent de fenêtres natives indépendantes,

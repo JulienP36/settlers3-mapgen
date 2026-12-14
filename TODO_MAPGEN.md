@@ -205,10 +205,17 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   implémentées (carte, analyses, sélection Session). Formats cumulables,
   récapitulatif, conflits, préférences, PNG, rapports et comparaison.
 - [x] Centre d’export validé fonctionnellement par Julien sous Windows le 14 décembre.
-- [ ] Fenêtres natives indépendantes pour Session et les trois centres d’export :
+- [x] Fenêtres natives indépendantes pour Session et les trois centres d’export :
   dimensions et positions mémorisées, redimensionnement libre, carte principale
-  accessible. Accord explicite de Julien et implémentation réalisée ; essai
-  Windows de cette disposition à suivre, puis Configurations et Lots.
+  accessible. Retour global positif de Julien et feu vert pour Configurations.
+- [x] Maquettes Configurations (collection, enregistrement, import) approuvées
+  par Julien le 15 décembre ; implémentation Rust réalisée.
+- [ ] Essai Windows : sauvegarde, chargement sans génération, remplacement,
+  renommage, suppression, import/export et seed facultatif. Les profils R4
+  modifiés sont conservés, mais chargeables après portage des paramètres.
+- [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,
+  archétypes, masques et formules dès leur portage ; relire les profils R4
+  préservés. Prochain lot immédiat : Génération par lots.
 - [ ] Parité des champs avancés du rapport R4 : compléter les statistiques
   encore absentes du noyau Rust (détails des composantes, voisinage et
   métadonnées spécifiques). Les rapports Rust exportent les métriques
