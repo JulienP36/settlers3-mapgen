@@ -178,3 +178,16 @@ Configurations (15 décembre)
   possibilité de charger les profils reconnus et conservation des autres.
 - Exporter, réimporter et vérifier que les réglages et masques sont préservés.
 - Vérifier thèmes et langues, panneau redimensionné.
+
+Génération par lots (15 décembre)
+- Ouvrir le lot avec une base standard et quatre joueurs. Comparer deux
+  lignes identiques, une Continental et une Îles individuelles.
+- Appliquer un seed commun, modifier un seed par ligne, générer : vérifier
+  les miniatures, états, réutilisation du cache, et annuler une file en cours.
+- Basculer les deux sprites de projection : les aperçus changent ensemble,
+  indépendamment de la carte principale.
+- Affecter des résultats à A–D, ouvrir Session et vérifier les emplacements.
+  Afficher un résultat et contrôler la carte principale.
+- Modifier les réglages principaux pendant que le lot est ouvert : la base
+  des civilisations et équipes reste celle de l’ouverture.
+- Redimensionner et rouvrir la fenêtre ; vérifier thèmes et langues.

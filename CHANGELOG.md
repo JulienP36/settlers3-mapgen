@@ -1,3 +1,13 @@
+## Portage Rust — Génération par lots — 15 décembre 2026
+
+Fenêtre indépendante à géométrie mémorisée pour une à quatre variantes.
+Base de génération figée, seeds commun et individuels, file séquentielle,
+réutilisation du cache de Session et annulation des tâches en attente.
+Aperçus réels, projection commune locale avec les deux sprites de Companion,
+affichage de la carte et affectations A–D synchronisées avec Session.
+Les modes et archétypes standards sont disponibles ; les profils personnalisés
+effectifs restent à raccorder à leur portage.
+
 ## Portage Rust — Configurations — 15 décembre 2026
 
 Collection locale JSON persistante, onglet avec recherche, état actif/modifié,
@@ -6,6 +16,7 @@ chargement séparé de Générer, seed facultatif, vingt choix de civilisations 
 Import R4 sans perte des données ; seuls les préréglages reconnus et compatibles
 avec le moteur Rust actuel sont chargeables. Les profils personnalisés sont
 conservés pour la suite du portage. Fichier Rust distinct du fichier Python.
+Retour Windows global positif de Julien, avec capture de profils R4 importés.
 
 ## Portage Rust — Fenêtres auxiliaires — 14 décembre 2026
 

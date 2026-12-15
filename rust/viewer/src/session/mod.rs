@@ -16,8 +16,9 @@ pub use comparison::ComparisonSlots;
 pub use snapshot::thumbnail;
 pub(crate) use snapshot::Snapshot;
 use snapshot::THUMB_SIDE;
+pub(crate) use store::Id;
 pub(crate) use store::Source;
-use store::{Entry, Id, Limits, Store, Trim, GIB, MIB};
+use store::{Entry, Limits, Store, Trim, GIB, MIB};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -123,7 +124,15 @@ pub struct Session {
 
 impl Session {
     pub fn new() -> Self {
-        let store = Store::open();
+        Self::with_store(Store::open())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn memory_test() -> Self {
+        Self::with_store(Store::default())
+    }
+
+    fn with_store(store: Store) -> Self {
         let notice = store.status.clone();
 
         let draft = Draft::from(store.limits());
@@ -185,6 +194,54 @@ impl Session {
                 }
             }
         }
+    }
+
+    /// Archive a completed batch result without changing the visible map.
+    pub(crate) fn archive_batch(
+        &mut self,
+        name: String,
+        recipe: String,
+        side: usize,
+        snapshot: Snapshot,
+        preview: Vec<u8>,
+    ) -> Result<Id, String> {
+        let result = self
+            .store
+            .insert(Entry::new(name, recipe, side, snapshot, preview));
+        self.notice = self.store.status.clone();
+        if self.active.is_some_and(|id| self.store.find(id).is_none()) {
+            self.active = None;
+        }
+        result.map_err(|e| e.to_string())
+    }
+
+    pub(crate) fn batch_cached_id(&self, side: usize, recipe: &str) -> Option<Id> {
+        self.store
+            .entries()
+            .iter()
+            .rev()
+            .find(|e| e.generated && e.side == side && e.recipe == recipe)
+            .map(|e| e.id)
+    }
+
+    pub(crate) fn batch_cached_image(&self, id: Id, ctx: &Context) -> Result<MapImage, String> {
+        let entry = self.store.find(id).ok_or("Carte introuvable.")?;
+        self.store
+            .load(id)
+            .map_err(|e| e.to_string())?
+            .restore(ctx, entry.name.clone())
+    }
+
+    pub(crate) fn contains(&self, id: Id) -> bool {
+        self.store.find(id).is_some()
+    }
+
+    pub(crate) fn batch_slots(&self) -> [Option<Id>; 4] {
+        self.store.slots()
+    }
+
+    pub(crate) fn batch_assign(&mut self, slot: usize, id: Id) -> Result<(), String> {
+        self.store.assign(slot, Some(id)).map_err(|e| e.to_string())
     }
 
     pub(crate) fn export_items(

@@ -17,7 +17,7 @@ use crate::{
     MapImage,
 };
 
-const GEOGRAPHIES: [(Geography, &str); 5] = [
+pub(crate) const GEOGRAPHIES: [(Geography, &str); 5] = [
     (Geography::Classic, "Classique"),
     (Geography::Continental, "Continental"),
     (
@@ -111,7 +111,8 @@ impl Generation {
         self.generation_error = None;
     }
 
-    pub fn controls(&mut self, ui: &mut egui::Ui, sprites: &Sprites) {
+    pub fn controls(&mut self, ui: &mut egui::Ui, sprites: &Sprites) -> bool {
+        let mut open_batch = false;
         let lang = Language::current(ui.ctx());
         ui.add_enabled_ui(self.pending.is_none(), |ui| {
             ui.horizontal_wrapped(|ui| {
@@ -136,23 +137,7 @@ impl Generation {
                     }
                 });
                 field(ui, lang.text("Départs"), |ui| {
-                    let available: Vec<_> = DEPARTURES
-                        .iter()
-                        .copied()
-                        .filter(|(id, _)| {
-                            if !matches!(self.geography, Geography::Islands(_)) {
-                                *id != DepartureMode::Islands
-                            } else {
-                                matches!(
-                                    id,
-                                    DepartureMode::Automatic
-                                        | DepartureMode::Islands
-                                        | DepartureMode::Spacing
-                                ) || (self.geography == Geography::Islands(IslandKind::Teams)
-                                    && *id == DepartureMode::Teams)
-                            }
-                        })
-                        .collect();
+                    let available = available_departures(self.geography);
                     choice(
                         ui,
                         "departure",
@@ -186,10 +171,7 @@ impl Generation {
                     }
                 });
                 field(ui, "", |ui| {
-                    ui.add_enabled(false, egui::Button::new(lang.text("Générer un lot…")))
-                        .on_disabled_hover_text(
-                            lang.text("Prévu dans une prochaine étape du portage."),
-                        );
+                    open_batch = ui.button(lang.text("Générer un lot…")).clicked();
                 });
             });
             ui.horizontal_wrapped(|ui| {
@@ -253,6 +235,7 @@ impl Generation {
                 });
             });
         });
+        open_batch
     }
 
     pub fn players_dialog(&mut self, ctx: &Context) {
@@ -395,56 +378,8 @@ impl Generation {
     }
 
     fn start(&mut self, ctx: &Context) {
-        let request = MapRequest {
-            engine: self.engine,
-            side: self.side,
-            seed: self.seed,
-            geography: self.geography,
-            departure: self.departure,
-            mirror: self.mirror,
-            players: self.players[..self.count].to_vec(),
-            random_team_count: self.random_team_count,
-        };
-        let geography = match self.geography {
-            Geography::Classic => "Classique",
-            Geography::Continental => "Continental",
-            Geography::Islands(IslandKind::IndividualSimplex) => "Iles-individuelles",
-            Geography::Islands(IslandKind::Teams) => "Iles-par-equipe",
-            Geography::Islands(IslandKind::Individual) => "Iles-ondulées",
-        };
-        let prefix = if self.engine == EngineMode::Upgraded {
-            "Amélioré-"
-        } else {
-            ""
-        };
-        let name = format!(
-            "{prefix}{geography}-{}-{}-{}J",
-            self.side, self.seed, self.count
-        );
-        let engine = if self.engine == EngineMode::Classic {
-            "Classique"
-        } else {
-            "Amélioré"
-        };
-        let departure = DEPARTURES
-            .iter()
-            .find(|(mode, _)| *mode == self.departure)
-            .map(|(_, label)| *label)
-            .unwrap_or("");
-        let mirror = match self.mirror {
-            MirrorMode::None => "Aucun",
-            MirrorMode::Long => "Axe long",
-            MirrorMode::Short => "Axe court",
-            MirrorMode::Both => "Les deux",
-        };
-        let players = request
-            .players
-            .iter()
-            .map(|p| format!("{}/{}", p.nation, p.team))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let recipe = format!("{engine} · {geography} · Seed {} · {} joueurs · {departure} · {mirror} · {} équipes aléatoires\nCivilisations/équipes demandées · {players}",
-            request.seed, request.players.len(), request.random_team_count);
+        let request = request_from_settings(&self.configuration(true));
+        let (name, recipe) = describe(&request);
         let ctx = ctx.clone();
         let (sender, receiver) = mpsc::channel();
         self.generation_error = None;
@@ -470,7 +405,89 @@ impl Generation {
     }
 }
 
-fn field(ui: &mut egui::Ui, label: &str, content: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn available_departures(geography: Geography) -> Vec<(DepartureMode, &'static str)> {
+    DEPARTURES
+        .iter()
+        .copied()
+        .filter(|(id, _)| {
+            if !matches!(geography, Geography::Islands(_)) {
+                *id != DepartureMode::Islands
+            } else {
+                matches!(
+                    id,
+                    DepartureMode::Automatic | DepartureMode::Islands | DepartureMode::Spacing
+                ) || (geography == Geography::Islands(IslandKind::Teams)
+                    && *id == DepartureMode::Teams)
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn request_from_settings(settings: &crate::configurations::Settings) -> MapRequest {
+    MapRequest {
+        engine: settings.engine,
+        side: settings.side,
+        seed: settings.seed.expect("generation requires a seed"),
+        geography: settings.geography,
+        departure: settings.departure,
+        mirror: settings.mirror,
+        players: (0..settings.count)
+            .map(|i| PlayerOptions {
+                nation: settings.nations[i],
+                team: settings.teams[i],
+            })
+            .collect(),
+        random_team_count: settings.random_team_count,
+    }
+}
+
+pub(crate) fn describe(request: &MapRequest) -> (String, String) {
+    let geography = match request.geography {
+        Geography::Classic => "Classique",
+        Geography::Continental => "Continental",
+        Geography::Islands(IslandKind::IndividualSimplex) => "Iles-individuelles",
+        Geography::Islands(IslandKind::Teams) => "Iles-par-equipe",
+        Geography::Islands(IslandKind::Individual) => "Iles-ondulées",
+    };
+    let prefix = if request.engine == EngineMode::Upgraded {
+        "Amélioré-"
+    } else {
+        ""
+    };
+    let name = format!(
+        "{prefix}{geography}-{}-{}-{}J",
+        request.side,
+        request.seed,
+        request.players.len()
+    );
+    let engine = if request.engine == EngineMode::Classic {
+        "Classique"
+    } else {
+        "Amélioré"
+    };
+    let departure = DEPARTURES
+        .iter()
+        .find(|(mode, _)| *mode == request.departure)
+        .map(|(_, label)| *label)
+        .unwrap_or("");
+    let mirror = match request.mirror {
+        MirrorMode::None => "Aucun",
+        MirrorMode::Long => "Axe long",
+        MirrorMode::Short => "Axe court",
+        MirrorMode::Both => "Les deux",
+    };
+    let players = request
+        .players
+        .iter()
+        .map(|p| format!("{}/{}", p.nation, p.team))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let recipe = format!("{engine} · {geography} · Seed {} · {} joueurs · {departure} · {mirror} · {} équipes aléatoires\nCivilisations/équipes demandées · {players}",
+            request.seed, request.players.len(), request.random_team_count);
+    (name, recipe)
+}
+
+pub(crate) fn field(ui: &mut egui::Ui, label: &str, content: impl FnOnce(&mut egui::Ui)) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.spacing_mut().interact_size.y = 27.0;
@@ -485,7 +502,7 @@ fn field(ui: &mut egui::Ui, label: &str, content: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
-fn choice<T: Copy + PartialEq>(
+pub(crate) fn choice<T: Copy + PartialEq>(
     ui: &mut egui::Ui,
     id: &str,
     width: f32,

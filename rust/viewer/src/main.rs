@@ -3,6 +3,7 @@
 mod analysis_view;
 mod appearance;
 mod aux_window;
+mod batch;
 mod camera;
 mod chart_data;
 mod chart_view;
@@ -454,6 +455,7 @@ struct Viewer {
     image: MapImage,
     custom: Custom,
     generation: Generation,
+    batch: Option<batch::Batch>,
     configurations: configurations::Configurations,
     camera: Option<Camera>,
     relief_camera: Option<Camera>,
@@ -495,6 +497,7 @@ impl Viewer {
             )?,
             custom: Custom::default(),
             generation: Generation::default(),
+            batch: None,
             configurations: configurations::Configurations::load(),
             camera: None,
             relief_camera: None,
@@ -610,16 +613,7 @@ impl Viewer {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.appearance.controls(ui, &self.sprites);
                     if ui.button(lang.text("Session")).clicked() {
-                        if self.session_open {
-                            self.session_window.focus(ctx);
-                        } else {
-                            self.session_open = true;
-                            self.session_window = aux_window::AuxWindow::new(
-                                "geometry-session",
-                                [1200., 750.],
-                                [820., 560.],
-                            );
-                        }
+                        self.open_session(ctx);
                     }
                     let export = ui
                         .add(egui::Button::image_and_text(
@@ -662,7 +656,18 @@ impl Viewer {
                 });
             });
             ui.separator();
-            self.generation.controls(ui, &self.sprites);
+            if self.generation.controls(ui, &self.sprites) {
+                if let Some(batch) = &self.batch {
+                    batch.window.focus(ctx);
+                } else {
+                    self.batch = Some(batch::Batch::new(
+                        self.generation.configuration(true),
+                        self.projection,
+                        self.show_starts,
+                    ));
+                }
+                ctx.request_repaint();
+            }
             self.generation.status(ui);
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
@@ -711,6 +716,17 @@ impl Viewer {
             }
             Err(e) => self.error = Some(e),
         }
+    }
+
+    fn open_session(&mut self, ctx: &Context) {
+        if self.session_open {
+            self.session_window.focus(ctx);
+        } else {
+            self.session_open = true;
+            self.session_window =
+                aux_window::AuxWindow::new("geometry-session", [1200., 750.], [820., 560.]);
+        }
+        ctx.request_repaint();
     }
 
     fn show_auxiliary_windows(&mut self, ctx: &Context) {
@@ -772,6 +788,44 @@ impl Viewer {
                     ctx.request_repaint();
                 }
                 None => (),
+            }
+        }
+        if let Some(batch) = &mut self.batch {
+            let title = format!(
+                "Settlers III MapGen — {}",
+                Language::current(ctx).text("Génération par lots")
+            );
+            let action = ctx.show_viewport_immediate(
+                batch.window.id(),
+                batch.window.builder(&title),
+                |child, _class| {
+                    batch.window.record(child);
+                    batch.show(child, &self.session, &self.sprites)
+                },
+            );
+            match action {
+                Some(batch::Action::Close) => {
+                    batch.window.save();
+                    self.batch = None;
+                }
+                Some(batch::Action::OpenSession) => self.open_session(ctx),
+                Some(batch::Action::Show(row)) => {
+                    let result = batch.display(row, &mut self.session, ctx);
+                    if result.is_ok() {
+                        ctx.send_viewport_cmd_to(
+                            egui::ViewportId::ROOT,
+                            egui::ViewportCommand::Focus,
+                        );
+                    }
+                    self.replace(result);
+                }
+                Some(batch::Action::Assign(row, slot)) => {
+                    batch.assign(row, slot, &mut self.session)
+                }
+                None => (),
+            }
+            if action.is_some() {
+                ctx.request_repaint();
             }
         }
         for slot in &mut self.export_centers {
@@ -1370,6 +1424,9 @@ impl eframe::App for Viewer {
             self.island_camera = None;
         }
 
+        if let Some(batch) = &mut self.batch {
+            batch.poll(ctx, &mut self.session);
+        }
         let chart_comparison = self.workspace == Workspace::Analysis && self.panel == Panel::Charts;
         self.session.poll(ctx, self.session_open, chart_comparison);
         self.toolbar(ctx);
@@ -1414,6 +1471,9 @@ impl eframe::App for Viewer {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.session_window.save();
+        if let Some(batch) = &self.batch {
+            batch.window.save();
+        }
         for center in self.export_centers.iter().flatten() {
             center.lock().unwrap().window.save();
         }

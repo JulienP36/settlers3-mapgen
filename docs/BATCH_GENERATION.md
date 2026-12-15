@@ -65,3 +65,18 @@ Tests des quatre contextes, des allers-retours standard/Personnalisé, des masqu
 embarqués, de la file et du cache. Essai Tk réel sous Linux/Xvfb, changement de
 langue et invariance de la fenêtre principale. Les essais Windows restent
 séparés ; capture Batch R12 finale à fournir après validation visuelle.
+
+## Portage Rust — 15 décembre 2026
+
+La même base de réglages standards est copiée à l’ouverture, avec les
+vingt choix de joueurs. La fenêtre indépendante reste accessible pendant
+l’utilisation de la carte principale ; ses dimensions sont mémorisées.
+Chaque ligne garde sa requête au lancement et les résultats sont archivés
+dans Session sans remplacer la carte principale. Afficher ouvre la carte,
+et les boutons A–D affectent directement les emplacements de comparaison.
+Les résultats restent disponibles dans la fenêtre même après leur éviction
+du cache. Les deux sprites de projection de Companion sélectionnent carré
+ou parallélogramme pour tous les aperçus. Le choix initial suit la carte
+principale ; il devient ensuite local au lot. Les choix Personnalisé
+du générateur et de l’archétype seront raccordés quand leurs paramètres
+effectifs seront portés. Les règles R4 ci-dessus restent la référence.

@@ -210,12 +210,21 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   accessible. Retour global positif de Julien et feu vert pour Configurations.
 - [x] Maquettes Configurations (collection, enregistrement, import) approuvées
   par Julien le 15 décembre ; implémentation Rust réalisée.
-- [ ] Essai Windows : sauvegarde, chargement sans génération, remplacement,
-  renommage, suppression, import/export et seed facultatif. Les profils R4
-  modifiés sont conservés, mais chargeables après portage des paramètres.
+- [x] Configurations : retour Windows global positif de Julien, avec capture
+  de trois profils R4 importés (deux personnalisés signalés à porter).
+- [ ] Reste à qualifier individuellement sous Windows les parcours qui ne
+  sont pas attestés par ce retour global.
+- [x] Maquettes Génération par lots acceptées globalement : quatre lignes,
+  aperçu, états, seed commun et comparaison A–D.
+- [x] Projection des aperçus Lots approuvée : sprites Companion 16 × 16 seuls,
+  choix commun initialisé depuis la carte principale, puis indépendant.
+- [x] Lots Rust implémentés : 1–4 requêtes standards, base figée, cache,
+  annulation de la file, aperçus et affectations A–D synchronisées.
+- [ ] Valider les lots sur Windows et raccorder les deux choix Personnalisé
+  indépendants dès le portage effectif de leurs paramètres.
 - [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,
   archétypes, masques et formules dès leur portage ; relire les profils R4
-  préservés. Prochain lot immédiat : Génération par lots.
+  préservés.
 - [ ] Parité des champs avancés du rapport R4 : compléter les statistiques
   encore absentes du noyau Rust (détails des composantes, voisinage et
   métadonnées spécifiques). Les rapports Rust exportent les métriques
