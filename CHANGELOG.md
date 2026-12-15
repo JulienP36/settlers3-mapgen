@@ -5,6 +5,8 @@ survol différé transparent, aperçu épinglé en fenêtre native, changement d
 carte sans recréer la fenêtre, déplacement et redimensionnement à la molette.
 Taille préférée persistante. Réglages indépendants des marqueurs et cercles ;
 contour calculé depuis les offsets canoniques du territoire initial.
+Candidate Windows `1a8929f` jugée satisfaisante par Julien le 15 décembre
+(validation globale ; pas de recette individuelle attestée).
 
 ## Portage Rust — Génération par lots — 15 décembre 2026
 
