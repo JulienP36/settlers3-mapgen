@@ -16,6 +16,7 @@ mod file_dialog;
 mod generation;
 mod heatmap;
 mod island_view;
+mod map_preview;
 mod mining_view;
 mod relief_view;
 mod session;
@@ -749,6 +750,7 @@ impl Viewer {
             match action {
                 Some(session::Action::Close) => {
                     self.session_window.save();
+                    self.session.close_preview();
                     self.session_open = false;
                     ctx.request_repaint();
                 }
@@ -827,6 +829,12 @@ impl Viewer {
             if action.is_some() {
                 ctx.request_repaint();
             }
+        }
+        if self.session_open {
+            self.session.show_pinned_preview(ctx);
+        }
+        if let Some(batch) = &mut self.batch {
+            batch.show_pinned_preview(ctx);
         }
         for slot in &mut self.export_centers {
             let Some(center) = slot.as_ref() else {

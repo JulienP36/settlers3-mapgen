@@ -112,7 +112,8 @@ pub struct Session {
     trim: Option<(Limits, Trim)>,
     notice: Option<String>,
     previews: HashMap<Id, TextureHandle>,
-    detail_preview: Option<(Id, Option<TextureHandle>)>,
+    detail_preview: Option<(Id, Option<crate::map_preview::PreviewMap>)>,
+    map_preview: crate::map_preview::MapPreview,
     row_drag: Option<Id>,
     comparison_slot: usize,
     shared_camera: bool,
@@ -162,6 +163,9 @@ impl Session {
             notice,
             previews: HashMap::new(),
             detail_preview: None,
+            map_preview: crate::map_preview::MapPreview::new(
+                crate::map_preview::PreviewOptions::new(Projection::Square, true),
+            ),
             row_drag: None,
             comparison_slot: 0,
             shared_camera: true,
@@ -316,6 +320,7 @@ impl Session {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, current: &MapImage) -> Option<Action> {
+        self.map_preview.begin(ui.ctx());
         let mut action = None;
         ui.spacing_mut().interact_size.y = 32.0;
         ui.horizontal(|ui| {
@@ -399,6 +404,7 @@ impl Session {
         }
         self.drag_preview(ui.ctx());
         self.dialogs(ui.ctx());
+        self.map_preview.finish(ui.ctx());
         action
     }
 
@@ -1149,26 +1155,40 @@ impl Session {
         });
     }
 
-    fn detail_preview(&mut self, ui: &mut egui::Ui, id: Id, size: f32) {
+    pub fn close_preview(&mut self) {
+        self.map_preview.close();
+    }
+    pub fn show_pinned_preview(&mut self, ctx: &Context) {
+        self.map_preview.show_pinned(ctx);
+    }
+
+    fn detail_preview(&mut self, ui: &mut egui::Ui, id: Id, size: f32, title: &str) {
         if self.detail_preview.as_ref().map(|(cached, _)| *cached) != Some(id) {
-            let texture = self
-                .store
-                .load(id)
-                .ok()
-                .and_then(|snapshot| snapshot.map().ok())
-                .map(|map| {
-                    let side = map.side();
-                    let raster = egui::ColorImage::from_rgb([side; 2], &map.global_rgb());
-                    ui.ctx().load_texture(
+            let preview = self.store.load(id).ok().and_then(|snapshot| {
+                let map = snapshot.map().ok()?;
+                let side = map.side();
+                let raster = egui::ColorImage::from_rgb([side; 2], &map.global_rgb());
+                Some(crate::map_preview::PreviewMap {
+                    id,
+                    title: title.to_owned(),
+                    side,
+                    texture: ui.ctx().load_texture(
                         "session detail map",
                         raster,
                         egui::TextureOptions::LINEAR,
-                    )
-                });
-            self.detail_preview = Some((id, texture));
+                    ),
+                    starts: snapshot.starts(&map),
+                })
+            });
+            self.detail_preview = Some((id, preview));
         }
-        if let Some((_, Some(texture))) = &self.detail_preview {
-            ui.add(egui::Image::new(texture).fit_to_exact_size(vec2(size, size)));
+        if let Some((_, Some(map))) = &self.detail_preview {
+            let mut map = map.clone();
+            map.title = title.to_owned();
+            let (rect, response) = ui.allocate_exact_size(vec2(size, size), egui::Sense::click());
+            ui.painter()
+                .rect_filled(rect, 2., ui.visuals().extreme_bg_color);
+            self.map_preview.thumbnail(ui, rect, response, map);
         } else {
             self.preview(ui, id, size);
         }
@@ -1186,13 +1206,14 @@ impl Session {
             players,
             tr(ui, "Joueurs")
         ));
+        ui.horizontal_wrapped(|ui| self.map_preview.options.controls(ui));
         let remaining = ui.ctx().screen_rect().bottom() - ui.cursor().top();
         let recipe_space = if e.recipe.is_empty() { 0.0 } else { 95.0 };
         let preview_size = (ui.available_width() * 0.70)
             .min((remaining - 218.0 - recipe_space).max(90.0))
             .clamp(90.0, 440.0);
         ui.horizontal_top(|ui| {
-            self.detail_preview(ui, id, preview_size);
+            self.detail_preview(ui, id, preview_size, &e.name);
             ui.vertical(|ui| {
                 if self.active == Some(id) {
                     ui.strong(tr(ui, "Carte affichée"));

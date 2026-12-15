@@ -1,3 +1,11 @@
+## Portage Rust — Aperçus interactifs — 15 décembre 2026
+
+Miniatures Lots et encart Carte sélectionnée de Session : loupe à cinq états,
+survol différé transparent, aperçu épinglé en fenêtre native, changement de
+carte sans recréer la fenêtre, déplacement et redimensionnement à la molette.
+Taille préférée persistante. Réglages indépendants des marqueurs et cercles ;
+contour calculé depuis les offsets canoniques du territoire initial.
+
 ## Portage Rust — Génération par lots — 15 décembre 2026
 
 Fenêtre indépendante à géométrie mémorisée pour une à quatre variantes.

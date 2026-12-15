@@ -80,3 +80,16 @@ ou parallélogramme pour tous les aperçus. Le choix initial suit la carte
 principale ; il devient ensuite local au lot. Les choix Personnalisé
 du générateur et de l’archétype seront raccordés quand leurs paramètres
 effectifs seront portés. Les règles R4 ci-dessus restent la référence.
+
+### Aperçus interactifs (15 décembre)
+
+Composant commun à la miniature de lots et à la carte sélectionnée de Session.
+Le survol différé de 700 ms affiche un aperçu transparent dans l'espace
+disponible du panneau hôte. Le clic épingle une fenêtre native indépendante ;
+la taille préférée en hauteur est mémorisée. Clic sur une autre miniature :
+changement de carte dans la même fenêtre et conservation de la géométrie.
+Glisser depuis l'image ou le titre, redimensionner à la molette, fermer par
+second clic, bouton de fermeture ou Échap. Le mode épinglé permet de dépasser
+le cadre du panneau hôte. Les marqueurs (masqués, très petits, petits, normaux)
+et les cercles de départ se règlent indépendamment ; ces derniers reproduisent
+le contour des 210 cellules de frontière du masque canonique R4.

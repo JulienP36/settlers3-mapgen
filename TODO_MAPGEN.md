@@ -220,7 +220,12 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   choix commun initialisé depuis la carte principale, puis indépendant.
 - [x] Lots Rust implémentés : 1–4 requêtes standards, base figée, cache,
   annulation de la file, aperçus et affectations A–D synchronisées.
-- [ ] Valider les lots sur Windows et raccorder les deux choix Personnalisé
+- [x] Julien approuve les maquettes de parité des aperçus Lots/Session.
+- [x] Aperçus interactifs Rust : loupe à cinq états, survol différé, fenêtre
+  épinglée, déplacement, molette, fermeture, taille mémorisée, marqueurs
+  réglables et contour canonique des départs.
+- [ ] Valider ces interactions sous Windows.
+- [ ] Raccorder les deux choix Personnalisé
   indépendants dès le portage effectif de leurs paramètres.
 - [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,
   archétypes, masques et formules dès leur portage ; relire les profils R4

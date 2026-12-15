@@ -191,3 +191,17 @@ Génération par lots (15 décembre)
 - Modifier les réglages principaux pendant que le lot est ouvert : la base
   des civilisations et équipes reste celle de l’ouverture.
 - Redimensionner et rouvrir la fenêtre ; vérifier thèmes et langues.
+
+Aperçus interactifs (15 décembre)
+- Générer deux cartes distinctes dans les lots, survoler une miniature :
+  loupe bleue puis violette et aperçu transparent, disparition en quittant.
+- Cliquer : loupe verte et aperçu épinglé dans sa fenêtre indépendante.
+  Cliquer une autre miniature : carte et titre changent, fenêtre conservée.
+- Déplacer par glisser sur la carte ou le titre, agrandir/réduire à la molette,
+  contrôler le zoom et la conservation de la taille à la prochaine ouverture.
+- Fermer par second clic, Échap ou bouton de fermeture. Vérifier la fermeture
+  lors d'une nouvelle génération ou de la fermeture de la fenêtre hôte.
+- Modifier la projection, les tailles des marqueurs et Cercles, y compris
+  marqueurs masqués + cercles visibles ; contrôler le thème clair/sombre.
+- Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
+  Carte sélectionnée. Même comportement, y compris sur un import.

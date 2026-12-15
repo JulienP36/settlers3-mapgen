@@ -13,12 +13,12 @@ use mapgen_edm::relief::{
 use crate::{
     appearance::{icon, tr, Language, Sprites},
     aux_window::AuxWindow,
-    camera::{Camera, Projection},
+    camera::Projection,
     configurations::Settings,
-    draw_raster,
     generation::{
         available_departures, choice, describe, field, request_from_settings, GEOGRAPHIES,
     },
+    map_preview::{MapPreview, PreviewMap, PreviewOptions},
     relief_view::NATIONS,
     session::{Id, Session, Snapshot},
     MapImage,
@@ -114,8 +114,7 @@ pub(crate) struct Batch {
     rows: [Row; CAPACITY],
     count: usize,
     common_seed: u32,
-    projection: Projection,
-    show_starts: bool,
+    map_preview: MapPreview,
     details: bool,
     pending: Option<Pending>,
 }
@@ -131,8 +130,7 @@ impl Batch {
             common_seed: base.seed.expect("batch requires a seed"),
             base,
             count: CAPACITY,
-            projection,
-            show_starts,
+            map_preview: MapPreview::new(PreviewOptions::new(projection, show_starts)),
             details: false,
             pending: None,
         }
@@ -146,6 +144,7 @@ impl Batch {
     }
 
     fn start(&mut self, ctx: &Context) {
+        self.map_preview.close();
         for row in &mut self.rows[..self.count] {
             row.status = Status::Queued;
         }
@@ -293,6 +292,7 @@ impl Batch {
         if ctx.input(|i| i.viewport().close_requested()) {
             return self.close(ctx);
         }
+        self.map_preview.begin(ctx);
         let running = self.running();
         let mut action = None;
         egui::TopBottomPanel::top("batch settings").show(ctx, |ui| {
@@ -342,16 +342,20 @@ impl Batch {
                         ] {
                             if ui
                                 .add(
-                                    egui::Button::image(icon(texture))
-                                        .selected(self.projection == projection),
+                                    egui::Button::image(icon(texture)).selected(
+                                        self.map_preview.options.projection == projection,
+                                    ),
                                 )
                                 .on_hover_text(tr(ui, label))
                                 .clicked()
                             {
-                                self.projection = projection;
+                                self.map_preview.options.projection = projection;
                             }
                         }
                     });
+                });
+                field(ui, tr(ui, "Départs"), |ui| {
+                    ui.horizontal(|ui| self.map_preview.options.controls(ui));
                 });
             });
             ui.separator();
@@ -512,7 +516,7 @@ impl Batch {
                                     );
                                     let (rect, response) = ui.allocate_exact_size(
                                         vec2(136., 106.),
-                                        egui::Sense::hover(),
+                                        egui::Sense::click(),
                                     );
                                     ui.painter().rect_filled(
                                         rect,
@@ -520,29 +524,23 @@ impl Batch {
                                         ui.visuals().extreme_bg_color,
                                     );
                                     if let Status::Complete(result) = &row.status {
-                                        draw_preview(
+                                        self.map_preview.thumbnail(
                                             ui,
                                             rect,
-                                            result,
-                                            self.projection,
-                                            self.show_starts,
-                                            false,
+                                            response,
+                                            PreviewMap {
+                                                id: index as u128,
+                                                title: format!(
+                                                    "{} {} · {}",
+                                                    tr(ui, "Carte"),
+                                                    index + 1,
+                                                    result.name
+                                                ),
+                                                side: result.side,
+                                                texture: result.texture.clone(),
+                                                starts: result.starts.clone(),
+                                            },
                                         );
-                                        response.on_hover_ui(|ui| {
-                                            ui.strong(&result.name);
-                                            let (large, _) = ui.allocate_exact_size(
-                                                vec2(300., 220.),
-                                                egui::Sense::hover(),
-                                            );
-                                            draw_preview(
-                                                ui,
-                                                large,
-                                                result,
-                                                self.projection,
-                                                self.show_starts,
-                                                true,
-                                            );
-                                        });
                                     } else {
                                         ui.painter().text(
                                             rect.center(),
@@ -559,7 +557,12 @@ impl Batch {
                     }
                 });
         });
+        self.map_preview.finish(ctx);
         action
+    }
+
+    pub fn show_pinned_preview(&mut self, ctx: &Context) {
+        self.map_preview.show_pinned(ctx);
     }
 }
 
@@ -660,52 +663,6 @@ fn row_controls(ui: &mut Ui, settings: &mut Settings, sprites: &Sprites) {
             });
         });
     });
-}
-
-fn draw_preview(
-    ui: &Ui,
-    rect: egui::Rect,
-    result: &ResultMap,
-    projection: Projection,
-    show_starts: bool,
-    large: bool,
-) {
-    let painter = ui.painter().with_clip_rect(rect);
-    painter.rect_filled(rect, 2., ui.visuals().extreme_bg_color);
-    // Fit with 4 points of margin, using the same affine projection as the main map.
-    let camera = Camera::fit(rect.expand(12.), result.side, projection);
-    draw_raster(
-        &painter,
-        rect,
-        &camera,
-        projection,
-        result.side,
-        &result.texture,
-    );
-    if show_starts {
-        if large {
-            crate::draw_starts(
-                &painter,
-                rect,
-                &camera,
-                projection,
-                result.side,
-                result.starts.iter().copied(),
-                &[],
-            );
-        } else {
-            for &(slot, (x, y)) in &result.starts {
-                let (r, g, b) = crate::PLAYER_COLORS[slot % crate::PLAYER_COLORS.len()];
-                let p = camera.screen(egui::pos2(x as f32 + 0.5, y as f32 + 0.5), rect, projection);
-                painter.circle(
-                    p,
-                    2.8,
-                    egui::Color32::from_rgb(r, g, b),
-                    egui::Stroke::new(0.8, egui::Color32::BLACK),
-                );
-            }
-        }
-    }
 }
 
 fn status_label(ui: &mut Ui, row: &Row, width: f32) {
@@ -811,7 +768,7 @@ mod tests {
         let image = batch.display(3, &mut session, &ctx).unwrap();
         assert_eq!(image.map.side(), 256);
         assert_eq!(session.active, Some(ids[0]));
-        batch.projection = Projection::Square;
+        batch.map_preview.options.projection = Projection::Square;
         assert_eq!(session.batch_slots()[2], Some(ids[0]));
         // A second batch can reuse the archived request, including the same seed.
         let mut second = setup();
