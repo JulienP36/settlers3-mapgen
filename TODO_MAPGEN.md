@@ -224,7 +224,9 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
 - [x] Aperçus interactifs Rust : loupe à cinq états, survol différé, fenêtre
   épinglée, déplacement, molette, fermeture, taille mémorisée, marqueurs
   réglables et contour canonique des départs.
-- [ ] Valider ces interactions sous Windows.
+- [x] Candidate Aperçus (`1a8929f`, build Windows livrée) jugée satisfaisante
+  par Julien le 15 décembre ; validation globale, sans recette individuelle
+  attestée de chaque interaction.
 - [ ] Raccorder les deux choix Personnalisé
   indépendants dès le portage effectif de leurs paramètres.
 - [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,
