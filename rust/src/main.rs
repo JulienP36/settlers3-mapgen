@@ -164,6 +164,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         let result = MapRequest {
             engine,
+            custom_resources: None,
             side,
             seed,
             geography,

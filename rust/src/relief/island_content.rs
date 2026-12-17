@@ -39,6 +39,14 @@ impl IslandContent {
 impl IslandTerrain {
     /// Completes the built-in Legacy profile using its single mini-swamp package.
     pub fn finish_content(&self, nations: &[u8]) -> Result<IslandContent, StartError> {
+        self.finish_content_with_resources(nations, |_, _| None)
+    }
+
+    pub(super) fn finish_content_with_resources(
+        &self,
+        nations: &[u8],
+        resources: impl FnOnce(&[u8], &[bool]) -> Option<Vec<u8>>,
+    ) -> Result<IslandContent, StartError> {
         let positions = &self.starts.players.positions;
         if nations.len() != positions.len() || nations.iter().any(|&id| !matches!(id, 0..=3 | 255))
         {
@@ -73,7 +81,9 @@ impl IslandTerrain {
             &terrain,
             &terrain_reserved,
         );
-        let resources = island_resources::place(side, surface.ids(), &bonus_reservation, self.seed);
+        let resources = resources(surface.ids(), &bonus_reservation).unwrap_or_else(|| {
+            island_resources::place(side, surface.ids(), &bonus_reservation, self.seed)
+        });
         let content = content::place_island_objects(
             side,
             surface.ids(),

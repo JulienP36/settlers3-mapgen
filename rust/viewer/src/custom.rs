@@ -1,241 +1,607 @@
-use std::ops::RangeInclusive;
+use crate::{
+    appearance::{icon, read_ui_flag, tr, write_ui_flag, Language, Sprites},
+    generation::choice,
+};
+use eframe::egui::{self, Align, Button, Frame, RichText, Ui};
+use mapgen_edm::relief::{
+    CustomResources, DepositVariation, EngineMode, FishProfile, MineralAlgorithm, MineralProfile,
+};
 
-use eframe::egui::{self, Ui};
-
+const SECTIONS: [&str; 8] = [
+    "Minerais",
+    "Poissons",
+    "Rivières",
+    "Terrains",
+    "Arbres",
+    "Pierres de construction",
+    "Décorations",
+    "Bonus de départ",
+];
 const MINERALS: [&str; 5] = ["Charbon", "Fer", "Or", "Gemmes", "Soufre"];
+const LAYOUT_KEY: &str = "generator-sidebar";
+const MIN_TWO_COLUMNS: f32 = 600.0;
+const MIN_SIDEBAR: f32 = 490.0;
 
-pub struct Custom {
-    mineral_method: usize,
-    occupancy: f32,
-    variation: usize,
-    shares: [f32; 5],
-    quantities: [i32; 5],
-    fish_fill: f32,
-    fish_quantity: i32,
-    near_shore: bool,
-    band: i32,
-    tree_quota: f32,
-    palm_quota: f32,
-    saplings: bool,
-    global_pool: bool,
-    sapling_share: f32,
-    sapling_quota: f32,
-    placement: usize,
-    forests: bool,
-    forest_share: f32,
-    forest_size: f32,
-    forest_variation: f32,
+pub(crate) struct Custom {
+    pub base: EngineMode,
+    pub profile: CustomResources,
 }
 
 impl Default for Custom {
     fn default() -> Self {
-        // Profil Amélioré, valeurs des sections Custom de la R4.
-        Self {
-            mineral_method: 1,
-            occupancy: 90.0,
-            variation: 1,
-            shares: [52.5, 22.5, 15.0, 5.0, 5.0],
-            quantities: [10; 5],
-            fish_fill: 50.0,
-            fish_quantity: 10,
-            near_shore: true,
-            band: 12,
-            tree_quota: 100.0,
-            palm_quota: 100.0,
-            saplings: true,
-            global_pool: false,
-            sapling_share: 0.0,
-            sapling_quota: 39.0,
-            placement: 1,
-            forests: true,
-            forest_share: 30.0,
-            forest_size: 21.6,
-            forest_variation: 0.0,
-        }
+        Self::from_base(EngineMode::Upgraded)
     }
 }
 
 impl Custom {
-    pub fn show(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.heading("Custom");
-            if ui.button("Réinitialiser").clicked() {
-                *self = Self::default();
+    pub fn from_base(base: EngineMode) -> Self {
+        Self {
+            base,
+            profile: CustomResources::preset(base),
+        }
+    }
+
+    fn show_base(&mut self, ui: &mut Ui, editable: bool) {
+        let lang = Language::current(ui.ctx());
+        ui.label(tr(ui, "Profil de base"));
+        let engines = [
+            (EngineMode::Classic, "Classique"),
+            (EngineMode::Upgraded, "Amélioré"),
+        ];
+        if !editable {
+            ui.label(
+                lang.text(
+                    engines
+                        .iter()
+                        .find(|(engine, _)| *engine == self.base)
+                        .unwrap()
+                        .1,
+                ),
+            );
+            return;
+        }
+        let mut selected = self.base;
+        if choice(ui, "custom_base", 104., &mut selected, &engines, lang) {
+            let old = CustomResources::preset(self.base);
+            let new = CustomResources::preset(selected);
+            if self.profile.minerals == old.minerals {
+                self.profile.minerals = new.minerals;
+            }
+            if self.profile.fish == old.fish {
+                self.profile.fish = new.fish;
+            }
+            self.base = selected;
+        }
+    }
+}
+
+pub(crate) struct CustomPanel {
+    sidebar: bool,
+    open: [bool; SECTIONS.len()],
+    selected: usize,
+    jump_to: Option<usize>,
+}
+
+impl CustomPanel {
+    pub fn load() -> Self {
+        Self {
+            sidebar: read_ui_flag(LAYOUT_KEY, false),
+            open: [true, true, false, false, false, false, false, false],
+            selected: 0,
+            jump_to: None,
+        }
+    }
+
+    fn go_to(&mut self, index: usize) {
+        self.open[index] = true;
+        self.selected = index;
+        self.jump_to = Some(index);
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, sprites: &Sprites, custom: &mut Custom, editable: bool) {
+        ui.horizontal_wrapped(|ui| {
+            ui.add(icon(&sprites.generator));
+            ui.heading(tr(
+                ui,
+                if editable {
+                    "Profil personnalisé"
+                } else {
+                    "Générateur"
+                },
+            ));
+            let old = self.sidebar;
+            ui.selectable_value(&mut self.sidebar, false, tr(ui, "Grille"));
+            ui.selectable_value(&mut self.sidebar, true, tr(ui, "Liste latérale"));
+            if old != self.sidebar {
+                self.jump_to = Some(self.selected);
+                write_ui_flag(LAYOUT_KEY, self.sidebar);
             }
         });
-        ui.label("Réglages d’essai · sans effet sur la carte chargée");
+        let mut preset = CustomResources::preset(custom.base);
+        ui.horizontal_wrapped(|ui| {
+            custom.show_base(ui, editable);
+            preset = CustomResources::preset(custom.base);
+            if editable
+                && custom.profile != preset
+                && ui
+                    .add(Button::image_and_text(
+                        icon(&sprites.reset),
+                        tr(ui, "Tout réinitialiser"),
+                    ))
+                    .clicked()
+            {
+                custom.profile = preset.clone();
+            }
+        });
+        ui.weak(tr(
+            ui,
+            if editable {
+                "Les réglages s’appliquent à la prochaine génération."
+            } else {
+                "Choisir Personnalisé dans Mode pour modifier ces valeurs."
+            },
+        ));
+        let modified = [
+            editable && custom.profile.minerals != preset.minerals,
+            editable && custom.profile.fish != preset.fish,
+            false,
+            false,
+            false,
+            false,
+            false,
+            false,
+        ];
         ui.separator();
+        let sidebar_visible =
+            self.sidebar && ui.available_width() >= MIN_SIDEBAR && ui.available_height() >= 350.0;
+        if sidebar_visible {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(178.0);
+                    self.sidebar(ui, sprites, &modified);
+                });
+                ui.separator();
+                ui.vertical(|ui| self.sections(ui, sprites, custom, &preset, editable, &modified));
+            });
+        } else {
+            if self.sidebar || ui.available_height() < 280.0 || ui.available_width() < 325.0 {
+                self.compact_nav(ui, sprites, &modified);
+            } else {
+                self.tiles(ui, sprites, &custom.profile, &modified);
+            }
+            ui.add_space(5.0);
+            self.sections(ui, sprites, custom, &preset, editable, &modified);
+        }
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui, sprites: &Sprites, modified: &[bool; 8]) {
+        for (index, label) in SECTIONS.iter().enumerate() {
+            if let Some(group) = match index {
+                0 => Some("Ressources"),
+                2 => Some("Milieux"),
+                4 => Some("Contenu"),
+                7 => Some("Départs"),
+                _ => None,
+            } {
+                ui.add_space(4.0);
+                ui.weak(tr(ui, group));
+            }
+            let name = nav_name(ui, label, modified[index]);
+            let button = Button::image_and_text(icon(&sprites.generator_sections[index]), name)
+                .selected(index == self.selected)
+                .wrap();
+            if ui.add_sized([ui.available_width(), 26.0], button).clicked() {
+                self.go_to(index);
+            }
+        }
+    }
+
+    fn compact_nav(&mut self, ui: &mut Ui, sprites: &Sprites, modified: &[bool; 8]) {
+        ui.horizontal_wrapped(|ui| {
+            ui.add(icon(&sprites.generator_sections[self.selected]));
+            ui.menu_button(tr(ui, SECTIONS[self.selected]), |ui| {
+                for (index, label) in SECTIONS.iter().enumerate() {
+                    let name = nav_name(ui, label, modified[index]);
+                    if ui
+                        .add(Button::image_and_text(
+                            icon(&sprites.generator_sections[index]),
+                            name,
+                        ))
+                        .clicked()
+                    {
+                        self.go_to(index);
+                        ui.close_menu();
+                    }
+                }
+            });
+        });
+    }
+
+    fn tiles(
+        &mut self,
+        ui: &mut Ui,
+        sprites: &Sprites,
+        profile: &CustomResources,
+        modified: &[bool; 8],
+    ) {
+        let count = if ui.available_width() >= 670.0 { 4 } else { 2 };
+        let width = (ui.available_width() - ui.spacing().item_spacing.x * (count - 1) as f32)
+            / count as f32;
+        for start in (0..SECTIONS.len()).step_by(count) {
+            ui.horizontal(|ui| {
+                for index in start..start + count {
+                    let name = nav_name(ui, SECTIONS[index], modified[index]);
+                    let summary = match index {
+                        0 => format!("{:.1} %", profile.minerals.occupancy_percent),
+                        1 => format!("{:.1} %", profile.fish.fill_percent),
+                        _ => String::new(),
+                    };
+                    let title = if summary.is_empty() {
+                        name
+                    } else {
+                        format!("{name}\n{summary}")
+                    };
+                    let button =
+                        Button::image_and_text(icon(&sprites.generator_sections[index]), title)
+                            .selected(self.open[index])
+                            .wrap();
+                    if ui.add_sized([width, 42.0], button).clicked() {
+                        self.go_to(index);
+                    }
+                }
+            });
+        }
+    }
+
+    fn sections(
+        &mut self,
+        ui: &mut Ui,
+        sprites: &Sprites,
+        custom: &mut Custom,
+        preset: &CustomResources,
+        editable: bool,
+        modified: &[bool; 8],
+    ) {
         egui::ScrollArea::vertical()
-            .id_salt("custom scroll")
+            .id_salt("generator settings")
+            .animated(false)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 7.0;
-                section(ui, "Minerais", |ui| self.minerals(ui));
-                section(ui, "Poissons", |ui| self.fish(ui));
-                section(ui, "Arbres", |ui| self.trees(ui));
-            });
-    }
-
-    fn minerals(&mut self, ui: &mut Ui) {
-        grid(ui, "mineral setup", |ui| {
-            choice(
-                ui,
-                "Placement des gisements",
-                &mut self.mineral_method,
-                &["Classique", "Amélioré", "Pixels aléatoires"],
-            );
-            percent(ui, "Occupation des montagnes", &mut self.occupancy, 100.0);
-            choice(
-                ui,
-                "Taille des gisements",
-                &mut self.variation,
-                &["Peu variable", "Normale", "Très variable"],
-            );
-        });
-        ui.add_space(4.0);
-        egui::Grid::new("five minerals")
-            .striped(true)
-            .min_col_width(74.0)
-            .show(ui, |ui| {
-                ui.strong("Minerai");
-                ui.strong("Part");
-                ui.strong("Qté moyenne");
-                ui.end_row();
-                for ((name, share), quantity) in MINERALS
-                    .into_iter()
-                    .zip(&mut self.shares)
-                    .zip(&mut self.quantities)
-                {
-                    ui.label(name);
-                    number(ui, share, 0.0..=100.0, " %", 0.5, 1);
-                    number(ui, quantity, 1..=15, "", 1.0, 0);
-                    ui.end_row();
+                let two_columns = !self.sidebar && ui.available_width() >= MIN_TWO_COLUMNS;
+                let mut index = 0;
+                while index < SECTIONS.len() {
+                    let pair =
+                        two_columns && self.open[index] && self.open.get(index + 1) == Some(&true);
+                    if pair {
+                        ui.columns(2, |cols| {
+                            for (column, subsection) in cols.iter_mut().zip(index..index + 2) {
+                                self.section(
+                                    column,
+                                    sprites,
+                                    custom,
+                                    preset,
+                                    editable,
+                                    modified[subsection],
+                                    subsection,
+                                );
+                            }
+                        });
+                        index += 2;
+                    } else {
+                        self.section(
+                            ui,
+                            sprites,
+                            custom,
+                            preset,
+                            editable,
+                            modified[index],
+                            index,
+                        );
+                        index += 1;
+                    }
                 }
             });
-        ui.weak(format!(
-            "Total des parts · {:.1} %",
-            self.shares.iter().sum::<f32>()
+        self.jump_to = None;
+    }
+
+    fn section(
+        &mut self,
+        ui: &mut Ui,
+        sprites: &Sprites,
+        custom: &mut Custom,
+        preset: &CustomResources,
+        editable: bool,
+        modified: bool,
+        index: usize,
+    ) {
+        ui.push_id(index, |ui| {
+            Frame::group(ui.style()).show(ui, |ui| {
+                // Stretch the card to its column without hard-coding theme dimensions.
+                ui.set_min_width(ui.available_width());
+                let header = ui.horizontal_wrapped(|ui| {
+                    let name = format!(
+                        "{} {}",
+                        if self.open[index] { "▾" } else { "▸" },
+                        tr(ui, SECTIONS[index])
+                    );
+                    if ui
+                        .add(
+                            Button::image_and_text(
+                                icon(&sprites.generator_sections[index]),
+                                RichText::new(name).strong(),
+                            )
+                            .frame(false),
+                        )
+                        .clicked()
+                    {
+                        self.open[index] = !self.open[index];
+                        self.selected = index;
+                    }
+                    if modified {
+                        ui.weak(tr(ui, "Modifié"));
+                        if ui
+                            .add(Button::image_and_text(
+                                icon(&sprites.reset),
+                                tr(ui, "Réinitialiser"),
+                            ))
+                            .clicked()
+                        {
+                            match index {
+                                0 => custom.profile.minerals.clone_from(&preset.minerals),
+                                1 => custom.profile.fish.clone_from(&preset.fish),
+                                _ => {}
+                            }
+                        }
+                    }
+                });
+                if self.jump_to == Some(index) {
+                    ui.scroll_to_rect(header.response.rect, Some(Align::Min));
+                }
+                if self.open[index] {
+                    ui.separator();
+                    match index {
+                        0 => ui.add_enabled_ui(editable, |ui| {
+                            minerals(ui, sprites, &mut custom.profile.minerals)
+                        }),
+                        1 => ui.add_enabled_ui(editable, |ui| fish(ui, &mut custom.profile.fish)),
+                        _ => {
+                            ui.weak(tr(
+                                ui,
+                                "Réglages du profil standard. Section personnalisable à venir.",
+                            ));
+                            return;
+                        }
+                    };
+                }
+            });
+        });
+    }
+}
+
+fn nav_name(ui: &Ui, key: &str, modified: bool) -> String {
+    if modified {
+        format!("{}  •", tr(ui, key))
+    } else {
+        tr(ui, key).to_owned()
+    }
+}
+
+fn minerals(ui: &mut Ui, sprites: &Sprites, minerals: &mut MineralProfile) {
+    let lang = Language::current(ui.ctx());
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Algorithme"));
+        choice(
+            ui,
+            "mineral_algorithm",
+            132.,
+            &mut minerals.algorithm,
+            &[
+                (MineralAlgorithm::Classic, "Classique"),
+                (MineralAlgorithm::Upgraded, "Amélioré"),
+                (MineralAlgorithm::Random, "Pixels aléatoires"),
+            ],
+            lang,
+        );
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Occupation"));
+        percent(ui, &mut minerals.occupancy_percent).on_hover_text(tr(
+            ui,
+            "Part des cases de montagne compatibles, hors réservations.",
         ));
-    }
-
-    fn fish(&mut self, ui: &mut Ui) {
-        grid(ui, "fish setup", |ui| {
-            percent(ui, "Remplissage global", &mut self.fish_fill, 100.0);
-            ui.label("Quantité moyenne");
-            number(ui, &mut self.fish_quantity, 1..=15, "", 1.0, 0);
-            ui.end_row();
-        });
-        ui.checkbox(&mut self.near_shore, "Près des côtes");
-        ui.add_enabled_ui(self.near_shore, |ui| {
-            grid(ui, "coastal band", |ui| {
-                ui.label("Largeur de la bande côtière");
-                number(ui, &mut self.band, 1..=4096, " cases", 1.0, 0);
-                ui.end_row();
-            });
-        });
-    }
-
-    fn trees(&mut self, ui: &mut Ui) {
-        grid(ui, "tree quotas", |ui| {
-            percent(ui, "Quota d’arbres adultes", &mut self.tree_quota, 500.0);
-            percent(ui, "Quota de palmiers", &mut self.palm_quota, 500.0);
-        });
-        ui.checkbox(&mut self.saplings, "Activer les pousses");
-        ui.add_enabled_ui(self.saplings, |ui| {
-            ui.checkbox(&mut self.global_pool, "Inclure dans le quota global");
-            grid(ui, "sapling quotas", |ui| {
-                if self.global_pool {
-                    percent(
-                        ui,
-                        "Part réservée dans le quota",
-                        &mut self.sapling_share,
-                        100.0,
-                    );
-                } else {
-                    percent(
-                        ui,
-                        "Quota séparé de pousses",
-                        &mut self.sapling_quota,
-                        200.0,
-                    );
-                }
-                choice(
-                    ui,
-                    "Placement des pousses",
-                    &mut self.placement,
-                    &["Partout", "En forêt", "Hors forêt"],
-                );
-            });
-        });
-        ui.checkbox(&mut self.forests, "Activer les forêts");
-        ui.add_enabled_ui(self.forests, |ui| {
-            grid(ui, "forests", |ui| {
-                percent(
-                    ui,
-                    "Part des arbres en forêt",
-                    &mut self.forest_share,
-                    100.0,
-                );
-                ui.label("Arbres par forêt");
-                number(ui, &mut self.forest_size, 1.0..=100.0, "", 0.5, 1);
-                ui.end_row();
-                percent(ui, "Variation de taille", &mut self.forest_variation, 100.0);
-            });
+    });
+    if minerals.algorithm != MineralAlgorithm::Random {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(ui, "Variation des tailles"));
+            choice(
+                ui,
+                "deposit_variation",
+                106.,
+                &mut minerals.variation,
+                &[
+                    (DepositVariation::Low, "Faible"),
+                    (DepositVariation::Normal, "Normale"),
+                    (DepositVariation::High, "Forte"),
+                ],
+                lang,
+            );
         });
     }
-}
-
-fn section(ui: &mut Ui, title: &str, content: impl FnOnce(&mut Ui)) {
-    egui::CollapsingHeader::new(title)
-        .default_open(true)
+    egui::Grid::new("five mineral families")
+        .striped(true)
         .show(ui, |ui| {
-            ui.add_space(3.0);
-            content(ui);
-            ui.add_space(5.0);
-        });
-    ui.separator();
-}
-
-fn grid(ui: &mut Ui, id: &str, content: impl FnOnce(&mut Ui)) {
-    egui::Grid::new(id)
-        .num_columns(2)
-        .min_col_width(80.0)
-        .show(ui, content);
-}
-
-fn choice(ui: &mut Ui, label: &str, selected: &mut usize, names: &[&str]) {
-    ui.label(label);
-    egui::ComboBox::from_id_salt(label)
-        .width(105.0)
-        .selected_text(names[*selected])
-        .show_ui(ui, |ui| {
-            for (index, name) in names.iter().enumerate() {
-                ui.selectable_value(selected, index, *name);
+            ui.strong(tr(ui, "Minerai"));
+            ui.strong(tr(ui, "Répartition"));
+            ui.strong(tr(ui, "Quantité moy."));
+            ui.end_row();
+            for (i, label) in MINERALS.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add(icon(&sprites.generator_minerals[i]));
+                    ui.label(tr(ui, label));
+                });
+                percent(ui, &mut minerals.shares[i]);
+                qty(ui, &mut minerals.mean[i]);
+                ui.end_row();
             }
         });
-    ui.end_row();
+    let sum = minerals.shares.iter().sum::<f64>();
+    ui.weak(format!("{} : {sum:.1} %", tr(ui, "Total")));
+    if sum == 0. && minerals.occupancy_percent > 0. {
+        ui.colored_label(
+            ui.visuals().error_fg_color,
+            tr(
+                ui,
+                "Indiquez au moins une part de minerai ou mettez l’occupation à zéro.",
+            ),
+        );
+    }
 }
 
-fn percent(ui: &mut Ui, label: &str, value: &mut f32, max: f32) {
-    ui.label(label);
-    number(ui, value, 0.0..=max, " %", 0.5, 1);
-    ui.end_row();
+fn fish(ui: &mut Ui, fish: &mut FishProfile) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Remplissage"));
+        percent(ui, &mut fish.fill_percent);
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Quantité moy."));
+        qty(ui, &mut fish.mean);
+    });
+    ui.checkbox(&mut fish.near_shore, tr(ui, "Bande côtière"));
+    if fish.near_shore {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(ui, "Épaisseur"));
+            ui.add(
+                egui::DragValue::new(&mut fish.band)
+                    .range(1..=4096)
+                    .suffix(" HEX"),
+            )
+            .on_hover_text(tr(
+                ui,
+                "Si la bande ne tient pas, le remplissage redevient global.",
+            ));
+        });
+    }
 }
 
-fn number<N: egui::emath::Numeric>(
-    ui: &mut Ui,
-    value: &mut N,
-    range: RangeInclusive<N>,
-    suffix: &str,
-    speed: f64,
-    decimals: usize,
-) {
-    ui.add_sized(
-        [75.0, 22.0],
+fn percent(ui: &mut Ui, value: &mut f64) -> egui::Response {
+    ui.add(
         egui::DragValue::new(value)
-            .range(range)
-            .suffix(suffix)
-            .speed(speed)
-            .max_decimals(decimals),
-    );
+            .range(0.0..=100.0)
+            .speed(0.1)
+            .max_decimals(3)
+            .suffix(" %"),
+    )
+}
+
+fn qty(ui: &mut Ui, value: &mut u8) {
+    ui.add(egui::DragValue::new(value).range(1..=15));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{epaint::Shape, pos2, vec2, Context, FullOutput, RawInput, Rect};
+
+    fn labels(output: &FullOutput, label: &str) -> Vec<Rect> {
+        fn find(shape: &Shape, clip: Rect, label: &str, result: &mut Vec<Rect>) {
+            match shape {
+                Shape::Text(text) if text.galley.job.text == label => {
+                    let rect = text.visual_bounding_rect();
+                    if clip.contains_rect(rect) {
+                        result.push(rect);
+                    }
+                }
+                Shape::Vec(shapes) => {
+                    for shape in shapes {
+                        find(shape, clip, label, result);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut result = Vec::new();
+        for shape in &output.shapes {
+            find(&shape.shape, shape.clip_rect, label, &mut result);
+        }
+        result
+    }
+
+    #[test]
+    fn generator_views_keep_navigation_fixed_and_reach_the_last_section() {
+        for (sidebar, width) in [(false, 760.), (true, 620.), (true, 325.)] {
+            let ctx = Context::default();
+            let sprites = Sprites::load(&ctx);
+            let mut custom = Custom::default();
+            custom.profile.fish.fill_percent = 40.;
+            let mut panel = CustomPanel {
+                sidebar,
+                open: [true, true, false, false, false, false, false, false],
+                selected: 0,
+                jump_to: None,
+            };
+            let mut draw = |panel: &mut CustomPanel, events| {
+                ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(width, 535.))),
+                        events,
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            panel.show(ui, &sprites, &mut custom, true);
+                        });
+                    },
+                )
+            };
+            draw(&mut panel, vec![]);
+            let before = draw(&mut panel, vec![]);
+            let mineral_header = labels(&before, "▾ Minerais")[0];
+            let fish_header = labels(&before, "▾ Poissons")[0];
+            if sidebar {
+                assert!(fish_header.top() > mineral_header.bottom());
+            } else {
+                assert!(fish_header.left() > mineral_header.right());
+                assert!((fish_header.top() - mineral_header.top()).abs() < 3.0);
+            }
+            let fixed_label = if sidebar && width >= MIN_SIDEBAR {
+                "Milieux"
+            } else {
+                "Grille"
+            };
+            let fixed_before = labels(&before, fixed_label);
+            assert!(!fixed_before.is_empty());
+            panel.go_to(7);
+            draw(&mut panel, vec![]);
+            let bottom = draw(&mut panel, vec![]);
+            assert!(
+                !labels(&bottom, "▾ Bonus de départ").is_empty(),
+                "last section clipped in sidebar={sidebar}, width={width}"
+            );
+            assert_eq!(fixed_before, labels(&bottom, fixed_label));
+            panel.go_to(0);
+            draw(&mut panel, vec![]);
+            for _ in 0..5 {
+                draw(
+                    &mut panel,
+                    vec![
+                        egui::Event::PointerMoved(pos2(width - 45., 390.)),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: vec2(0., -600.),
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            let wheel_bottom = draw(&mut panel, vec![]);
+            assert!(!labels(&wheel_bottom, "▾ Bonus de départ").is_empty());
+            assert_eq!(fixed_before, labels(&wheel_bottom, fixed_label));
+            assert!(panel.open[0] && panel.open[1] && panel.open[7]);
+            panel.sidebar = !panel.sidebar;
+            panel.jump_to = Some(panel.selected);
+            draw(&mut panel, vec![]);
+            assert!(panel.open[0] && panel.open[1] && panel.open[7]);
+            assert_eq!(custom.profile.fish.fill_percent, 40.);
+        }
+    }
 }

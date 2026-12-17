@@ -1,8 +1,8 @@
 //! Shared request and final map for the standard generation workflow.
 
 use super::{
-    select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, IslandCheck, IslandGeometry,
-    IslandKind, IslandTerrain, MirrorMode, StartArea, SurfaceTerrain,
+    select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, CustomResources, IslandCheck,
+    IslandGeometry, IslandKind, IslandTerrain, MirrorMode, StartArea, SurfaceTerrain,
 };
 use crate::{
     export::{ExportGoods, ExportSlot},
@@ -64,6 +64,7 @@ impl Default for PlayerOptions {
 
 pub struct MapRequest {
     pub engine: EngineMode,
+    pub custom_resources: Option<CustomResources>,
     pub side: usize,
     pub seed: u32,
     pub geography: Geography,
@@ -82,6 +83,16 @@ pub struct PlayableMap {
 
 impl MapRequest {
     pub fn generate(&self) -> Result<PlayableMap, String> {
+        if let Some(profile) = self.active_custom_resources() {
+            profile.validate()?;
+            if profile.minerals.occupancy_percent > 0.
+                && profile.minerals.shares.iter().all(|&v| v == 0.)
+            {
+                return Err(
+                    "Indiquez au moins une part de minerai ou mettez l’occupation à zéro.".into(),
+                );
+            }
+        }
         let players = self.players.len();
         if !SIZES_AND_PLAYERS
             .iter()
@@ -163,6 +174,25 @@ impl MapRequest {
         })
     }
 
+    fn active_custom_resources(&self) -> Option<&CustomResources> {
+        self.custom_resources
+            .as_ref()
+            .filter(|profile| **profile != CustomResources::preset(self.engine))
+    }
+
+    fn classic_resource_override(
+        &self,
+        terrain: &[u8],
+        reserved: Option<&[bool]>,
+    ) -> Result<Option<Vec<u8>>, String> {
+        self.active_custom_resources()
+            .map(|p| {
+                p.place(self.side, terrain, reserved, self.seed ^ 0x43555354)
+                    .map(|(field, _)| field)
+            })
+            .transpose()
+    }
+
     fn islands(
         &self,
         kind: IslandKind,
@@ -187,9 +217,21 @@ impl MapRequest {
         let nations: Vec<_> = self.players.iter().map(|p| p.nation).collect();
         if self.engine == EngineMode::Classic {
             let terrain = IslandTerrain::generate(&geometry).map_err(|error| error.to_string())?;
+            let mut error = None;
             let content = terrain
-                .finish_content(&nations)
+                .finish_content_with_resources(&nations, |ids, protected| {
+                    match self.classic_resource_override(ids, Some(protected)) {
+                        Ok(field) => field,
+                        Err(message) => {
+                            error = Some(message);
+                            None
+                        }
+                    }
+                })
                 .map_err(|error| error.to_string())?;
+            if let Some(error) = error {
+                return Err(error);
+            }
             return Ok((
                 content.area,
                 terrain.starts.players.positions,
@@ -200,7 +242,11 @@ impl MapRequest {
             .map_err(|error| error.to_string())?;
         let mut pr = super::python_random::PythonRandom::from_seed(self.seed);
         let ground = super::UpgradedGround::from_islands(&terrain, &nations, &mut pr);
-        let mut resources = ground.resources_with_random(&mut pr)?;
+        let mut resources = if let Some(p) = self.active_custom_resources() {
+            ground.custom_resources(p, &mut pr)?
+        } else {
+            ground.resources_with_random(&mut pr)?
+        };
         let selection = &terrain.starts.players;
         let area = ground.finish_area(&mut resources, Some(selection), teams.len());
         super::player_starts::validate_final(&area, selection)
@@ -215,7 +261,14 @@ impl MapRequest {
     ) -> Result<(StartArea, Vec<Option<(u32, u32)>>, Vec<IslandCheck>), String> {
         let ground =
             super::UpgradedGround::generate(self.side, self.seed, self.geography, self.mirror)?;
-        let mut resources = ground.resources()?;
+        let mut resources = if let Some(p) = self.active_custom_resources() {
+            ground.custom_resources(
+                p,
+                &mut super::python_random::PythonRandom::from_seed(self.seed),
+            )?
+        } else {
+            ground.resources()?
+        };
         let early = if self.departure == DepartureMode::Classic {
             None
         } else {
@@ -260,11 +313,16 @@ impl MapRequest {
         &self,
         surface: &mut SurfaceTerrain,
         content: &mut super::NativeContent,
-    ) {
+    ) -> Result<(), String> {
         if self.geography == Geography::Continental {
             surface.prune_disconnected_rivers();
+        }
+        if let Some(resources) = self.classic_resource_override(surface.ids(), None)? {
+            content.resources = resources;
+        } else if self.geography == Geography::Continental {
             content.resources = self.continental_resources(surface.ids());
         }
+        Ok(())
     }
 
     fn continental_resources(&self, terrain: &[u8]) -> Vec<u8> {
@@ -289,23 +347,30 @@ impl MapRequest {
         };
         let (content, positions) = match self.departure {
             DepartureMode::Fair => {
+                let mut resource_error = None;
                 let (mut content, selection) = surface
                     .finish_content_with_fair_resources(
                         self.seed,
                         teams.len(),
-                        |terrain, resources| {
-                            if self.geography == Geography::Continental {
-                                *resources = self.continental_resources(terrain);
+                        |terrain, resources| match self.classic_resource_override(terrain, None) {
+                            Ok(Some(field)) => *resources = field,
+                            Ok(None) if self.geography == Geography::Continental => {
+                                *resources = self.continental_resources(terrain)
                             }
+                            Ok(None) => {}
+                            Err(error) => resource_error = Some(error),
                         },
                     )
                     .map_err(|error| error.to_string())?;
-                self.finish_continental_content(&mut surface, &mut content);
+                if let Some(error) = resource_error {
+                    return Err(error);
+                }
+                self.finish_continental_content(&mut surface, &mut content)?;
                 (content, selection.positions)
             }
             mode => {
                 let mut content = surface.finish_content();
-                self.finish_continental_content(&mut surface, &mut content);
+                self.finish_continental_content(&mut surface, &mut content)?;
                 let positions = match mode {
                     DepartureMode::Classic => {
                         let slots: Vec<_> = self

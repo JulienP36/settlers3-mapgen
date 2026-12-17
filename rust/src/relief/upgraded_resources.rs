@@ -1,6 +1,7 @@
 //! Standard Upgraded minerals and fish, using the R4 PRNGs and placement rules.
 
 use super::{
+    custom_resources::{bounded_quantities, deposit_bounds, targets, MineralProfile},
     island_noise::normal,
     player_starts::{index, HEX},
     python_random::PythonRandom,
@@ -29,6 +30,17 @@ pub(super) fn place_minerals(
     pr: &mut PythonRandom,
     reservation: Option<&[bool]>,
 ) -> Result<Vec<u8>, String> {
+    place_minerals_with_profile(side, terrain, rng, pr, reservation, None)
+}
+
+pub(super) fn place_minerals_with_profile(
+    side: usize,
+    terrain: &[u8],
+    rng: &mut SeedStream,
+    pr: &mut PythonRandom,
+    reservation: Option<&[bool]>,
+    profile: Option<&MineralProfile>,
+) -> Result<Vec<u8>, String> {
     let mut available: Vec<_> = terrain
         .iter()
         .enumerate()
@@ -37,13 +49,37 @@ pub(super) fn place_minerals(
         })
         .collect();
     let mut candidates: Vec<_> = (0..terrain.len()).filter(|&i| available[i]).collect();
-    let total = (candidates.len() as f64 * 0.9).round_ties_even() as usize;
-    let targets = split_quota(total);
+    let total = if let Some(p) = profile {
+        (candidates.len() as f64 * p.occupancy_percent / 100.).round_ties_even() as usize
+    } else {
+        (candidates.len() as f64 * 0.9).round_ties_even() as usize
+    };
+    let quotas = if let Some(p) = profile {
+        let sum: f64 = p.shares.iter().sum();
+        if sum == 0. {
+            targets(total, p.shares)?
+        } else {
+            let raw = p.shares.map(|v| total as f64 * v / sum);
+            let mut rounded = raw.map(|v| v.round_ties_even() as usize);
+            let first = rounded[..4].iter().sum::<usize>();
+            if first > total || (first < total && raw[4] == 0.) {
+                targets(total, p.shares)?
+            } else {
+                rounded[4] = total - first;
+                rounded
+            }
+        }
+    } else {
+        split_quota(total)
+    };
+    let bounds = profile
+        .map(|p| deposit_bounds(p.variation))
+        .unwrap_or((MIN_BLOB, MAX_BLOB));
     let mut resources = vec![0; terrain.len()];
 
-    for (&(family, cells, blobs, _), target) in FAMILIES.iter().zip(targets) {
+    for (k, (&(family, cells, blobs, _), target)) in FAMILIES.iter().zip(quotas).enumerate() {
         let count = (target as f64 * blobs as f64 / cells as f64).round_ties_even() as usize;
-        let sizes = blob_sizes(target, count.max(1), rng, pr);
+        let sizes = blob_sizes(target, count.max(1), rng, pr, bounds);
         let mut placed = 0;
         for size in sizes {
             candidates.retain(|&i| available[i]);
@@ -72,7 +108,12 @@ pub(super) fn place_minerals(
                     .map(|i| candidates[i])
                     .collect(),
             };
-            for (&i, quantity) in cells.iter().zip(quantities(cells.len(), rng)) {
+            let stock = if let Some(p) = profile {
+                bounded_quantities(cells.len(), p.mean[k], rng)
+            } else {
+                quantities(cells.len(), rng)
+            };
+            for (&i, quantity) in cells.iter().zip(stock) {
                 resources[i] = family | quantity;
                 available[i] = false;
             }
@@ -111,28 +152,29 @@ fn blob_sizes(
     count: usize,
     rng: &mut SeedStream,
     pr: &mut PythonRandom,
+    (low, high): (usize, usize),
 ) -> Vec<usize> {
-    if total < MIN_BLOB {
+    if total < low {
         return if total == 0 { Vec::new() } else { vec![total] };
     }
-    let count = count.min(total / MIN_BLOB);
+    let count = count.min(total / low).max(total.div_ceil(high));
     let mean = libm::log((total as f64 / count as f64).max(5.0)) - 0.10;
     let raw: Vec<_> = (0..count)
-        .map(|_| libm::exp(mean + 0.34 * normal(rng)).clamp(MIN_BLOB as f64, MAX_BLOB as f64))
+        .map(|_| libm::exp(mean + 0.34 * normal(rng)).clamp(low as f64, high as f64))
         .collect();
     let sum: f64 = raw.iter().sum();
     let mut sizes: Vec<_> = raw
         .iter()
         .map(|value| (value / sum * total as f64).round_ties_even() as usize)
-        .map(|size| size.clamp(MIN_BLOB, MAX_BLOB))
+        .map(|size| size.clamp(low, high))
         .collect();
     let mut difference = total as isize - sizes.iter().sum::<usize>() as isize;
     while difference != 0 {
         let size = &mut sizes[pr.below(count as u32) as usize];
-        if difference > 0 && *size < MAX_BLOB {
+        if difference > 0 && *size < high {
             *size += 1;
             difference -= 1;
-        } else if difference < 0 && *size > MIN_BLOB {
+        } else if difference < 0 && *size > low {
             *size -= 1;
             difference += 1;
         }
@@ -142,10 +184,10 @@ fn blob_sizes(
 }
 
 #[derive(PartialEq)]
-struct Candidate {
-    priority: f64,
-    x: usize,
-    y: usize,
+pub(super) struct Candidate {
+    pub(super) priority: f64,
+    pub(super) x: usize,
+    pub(super) y: usize,
 }
 
 impl Eq for Candidate {}
@@ -226,7 +268,7 @@ fn grow_ovoid(
     None
 }
 
-fn compact_without_holes(side: usize, cells: &[usize]) -> bool {
+pub(super) fn compact_without_holes(side: usize, cells: &[usize]) -> bool {
     let min_x = cells.iter().map(|i| i % side).min().unwrap();
     let max_x = cells.iter().map(|i| i % side).max().unwrap();
     let min_y = cells.iter().map(|i| i / side).min().unwrap();

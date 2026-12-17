@@ -464,7 +464,7 @@ impl Batch {
                                             ui.set_width(width);
                                             ui.strong(format!("{} {}", tr(ui, "Carte"), index + 1));
                                             ui.add_enabled_ui(!running, |ui| {
-                                                row_controls(ui, &mut row.settings, sprites)
+                                                row_controls(ui, &mut row.settings, sprites, &self.base)
                                             });
                                             ui.horizontal_wrapped(|ui| {
                                                 let result = match &row.status {
@@ -575,21 +575,18 @@ fn random_seed(old: u32) -> u32 {
     std::collections::hash_map::RandomState::new().hash_one(old) as u32
 }
 
-fn row_controls(ui: &mut Ui, settings: &mut Settings, sprites: &Sprites) {
+fn row_controls(ui: &mut Ui, settings: &mut Settings, sprites: &Sprites,base:&Settings) {
     let lang = Language::current(ui.ctx());
     ui.horizontal_wrapped(|ui| {
         field(ui, tr(ui, "Mode"), |ui| {
-            choice(
-                ui,
-                "engine",
-                96.,
-                &mut settings.engine,
-                &[
-                    (EngineMode::Classic, "Classique"),
-                    (EngineMode::Upgraded, "Amélioré"),
-                ],
-                lang,
-            );
+            let mut selected=settings.custom_resources.is_none().then_some(settings.engine);
+            let mut engines=vec![(Some(EngineMode::Classic),"Classique"),(Some(EngineMode::Upgraded),"Amélioré")];
+            if base.custom_resources.is_some(){engines.push((None,"Personnalisé"));}
+            if choice(ui,"engine",112.,&mut selected,&engines,lang){
+                if let Some(engine)=selected{
+                    settings.engine=engine;settings.custom_resources=None;
+                }else{settings.engine=base.engine;settings.custom_resources=base.custom_resources.clone();}
+            }
         });
         field(ui, tr(ui, "Archétype"), |ui| {
             if choice(
@@ -797,6 +794,20 @@ mod tests {
         assert!(session.active.is_none());
     }
 
+    #[test]
+    fn frozen_custom_profile_is_included_in_batch_cache_identity(){
+        let mut base=setup().base;
+        let mut profile=mapgen_edm::relief::CustomResources::preset(base.engine);
+        profile.fish.fill_percent=0.;
+        base.custom_resources=Some(profile);
+        let batch=Batch::new(base.clone(),Projection::Square,true);
+        let frozen=batch.rows[0].settings.clone();
+        let (_,recipe)=describe(&request_from_settings(&frozen));
+        assert!(frozen.custom_resources==base.custom_resources);
+        base.custom_resources.as_mut().unwrap().fish.fill_percent=90.;
+        assert_ne!(recipe,describe(&request_from_settings(&base)).1);
+        assert!(batch.base.custom_resources!=base.custom_resources);
+    }
     #[test]
     fn request_identity_uses_effective_settings_and_size_is_separate() {
         let mut batch = setup();

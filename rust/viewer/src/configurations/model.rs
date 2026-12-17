@@ -1,5 +1,8 @@
 //! Collection persistence and the standard generation settings supported by Rust.
-use mapgen_edm::relief::{DepartureMode, EngineMode, Geography, IslandKind, MirrorMode, SIZES_AND_PLAYERS};
+use mapgen_edm::relief::{
+    CustomResources, DepartureMode, DepositVariation, EngineMode, FishProfile, Geography,
+    IslandKind, MineralAlgorithm, MineralProfile, MirrorMode, SIZES_AND_PLAYERS,
+};
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -17,9 +20,10 @@ const FORMAT: &str = "settlers3-mapgen-rust-configurations";
 const R4_FORMAT: &str = "settlers3-mapgen-configurations";
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Settings {
     pub engine: EngineMode,
+    pub custom_resources: Option<CustomResources>,
     pub geography: Geography,
     pub side: usize,
     pub count: usize,
@@ -38,11 +42,87 @@ impl Settings {
             "starts": departure_key(self.departure), "nations": self.nations,
             "teams": self.teams, "random_team_count": self.random_team_count
         });
+        if let Some(p) = &self.custom_resources {
+            value["mode"] = json!("custom");
+            value["resource_profile"] = resource_document(self.engine, p);
+        }
         if let Some(seed) = self.seed {
             value["seed"] = json!(seed);
         }
         value
     }
+}
+fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
+    let algorithm = match p.minerals.algorithm {
+        MineralAlgorithm::Classic => "legacy",
+        MineralAlgorithm::Upgraded => "upgraded",
+        MineralAlgorithm::Random => "random",
+    };
+    let variation = match p.minerals.variation {
+        DepositVariation::Low => "low",
+        DepositVariation::Normal => "normal",
+        DepositVariation::High => "high",
+    };
+    json!({"base":engine_key(engine),"minerals":{"algorithm":algorithm,"occupancy":p.minerals.occupancy_percent,"shares":p.minerals.shares,"variation":variation,"mean":p.minerals.mean},
+        "fish":{"fill":p.fish.fill_percent,"mean":p.fish.mean,"near_shore":p.fish.near_shore,"band":p.fish.band}})
+}
+
+fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), String> {
+    let error = || "Profil de ressources Rust invalide.".to_owned();
+    let engine = match string(value, "base")? {
+        "legacy" => EngineMode::Classic,
+        "upgraded" => EngineMode::Upgraded,
+        _ => return Err(error()),
+    };
+    let m = &value["minerals"];
+    let f = &value["fish"];
+    let algorithm = match string(m, "algorithm")? {
+        "legacy" => MineralAlgorithm::Classic,
+        "upgraded" => MineralAlgorithm::Upgraded,
+        "random" => MineralAlgorithm::Random,
+        _ => return Err(error()),
+    };
+    let variation = match string(m, "variation")? {
+        "low" => DepositVariation::Low,
+        "normal" => DepositVariation::Normal,
+        "high" => DepositVariation::High,
+        _ => return Err(error()),
+    };
+    let pct = |v: &Value| {
+        v.as_f64()
+            .filter(|n| (0.0..=100.0).contains(n))
+            .ok_or_else(error)
+    };
+    let s = m["shares"]
+        .as_array()
+        .filter(|a| a.len() == 5)
+        .ok_or_else(error)?;
+    let q = m["mean"]
+        .as_array()
+        .filter(|a| a.len() == 5)
+        .ok_or_else(error)?;
+    let mut shares = [0.; 5];
+    let mut mean = [0; 5];
+    for i in 0..5 {
+        shares[i] = pct(&s[i])?;
+        mean[i] = integer(&q[i], 1, 15)? as u8;
+    }
+    let profile = CustomResources {
+        minerals: MineralProfile {
+            algorithm,
+            occupancy_percent: pct(&m["occupancy"])?,
+            shares,
+            variation,
+            mean,
+        },
+        fish: FishProfile {
+            fill_percent: pct(&f["fill"])?,
+            mean: integer(&f["mean"], 1, 15)? as u8,
+            near_shore: f["near_shore"].as_bool().ok_or_else(error)?,
+            band: integer(&f["band"], 1, 4096)? as u16,
+        },
+    };
+    Ok((engine, profile.normalized(engine)))
 }
 fn engine_key(engine: EngineMode) -> &'static str {
     match engine {
@@ -150,7 +230,11 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str, String> {
         .and_then(Value::as_str)
         .ok_or_else(|| format!("Configuration : champ {key} invalide."))
 }
-fn slots<T: Copy>(value: &Value, default: T, parse: impl Fn(&Value) -> Result<T, String>) -> Result<[T; 20], String> {
+fn slots<T: Copy>(
+    value: &Value,
+    default: T,
+    parse: impl Fn(&Value) -> Result<T, String>,
+) -> Result<[T; 20], String> {
     let values = value
         .as_array()
         .filter(|a| a.len() == 20)
@@ -178,15 +262,25 @@ fn inspect(v: &Value) -> Result<(Option<Settings>, String), String> {
     ];
     let object = v.as_object().ok_or("Configuration invalide.")?;
     if required.iter().any(|k| !object.contains_key(*k))
-        || object
-            .keys()
-            .any(|k| !required.contains(&k.as_str()) && k != "seed" && k != "custom")
+        || object.keys().any(|k| {
+            !required.contains(&k.as_str())
+                && k != "seed"
+                && k != "custom"
+                && k != "resource_profile"
+        })
     {
         return Err("Champs de configuration inconnus ou manquants.".into());
     }
-    if !matches!(mode, "legacy" | "upgraded" | "custom") || (!r4 && mode == "custom") {
+    if !matches!(mode, "legacy" | "upgraded" | "custom") {
         return Err("Mode de génération inconnu.".into());
     }
+    let custom_rust = match (r4, mode, v.get("resource_profile")) {
+        (false, "custom", Some(profile)) => Some(inspect_resources(profile)?),
+        (false, "custom", None) | (_, _, Some(_)) => {
+            return Err("Profil de ressources Rust absent ou inattendu.".into())
+        }
+        _ => None,
+    };
     let size = integer(&v["size"], 256, 768)? as usize;
     let limit = SIZES_AND_PLAYERS
         .iter()
@@ -229,7 +323,8 @@ fn inspect(v: &Value) -> Result<(Option<Settings>, String), String> {
         }
     }
     let mut geography = archetype;
-    let mut compatible = mode != "custom" && (v.get("seed").is_none() || seed.is_some());
+    let mut compatible =
+        (mode != "custom" || custom_rust.is_some()) && (v.get("seed").is_none() || seed.is_some());
     if r4 {
         if !matches!(
             archetype,
@@ -256,9 +351,15 @@ fn inspect(v: &Value) -> Result<(Option<Settings>, String), String> {
         // Preserve all JSON for edited profiles and never silently approximate.
         static BASELINES: OnceLock<Value> = OnceLock::new();
         let baselines = BASELINES.get_or_init(|| {
-            serde_json::from_str(include_str!("../../data/r4_configurations.json")).expect("R4 presets")
+            serde_json::from_str(include_str!("../../data/r4_configurations.json"))
+                .expect("R4 presets")
         });
-        if let Some(baseline) = baselines.as_array().unwrap().iter().find(|p| &p["custom"] == custom) {
+        if let Some(baseline) = baselines
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| &p["custom"] == custom)
+        {
             geography = baseline["geography"].as_str().unwrap();
         } else {
             compatible = false;
@@ -284,16 +385,25 @@ fn inspect(v: &Value) -> Result<(Option<Settings>, String), String> {
             && (matches!(
                 departure,
                 DepartureMode::Automatic | DepartureMode::Islands | DepartureMode::Spacing
-            ) || (geo == Geography::Islands(IslandKind::Teams) && departure == DepartureMode::Teams));
+            ) || (geo == Geography::Islands(IslandKind::Teams)
+                && departure == DepartureMode::Teams));
     } else {
         compatible &= departure != DepartureMode::Islands;
     }
+    let (engine, custom_resources) = match custom_rust {
+        Some((base, p)) => (base, Some(p)),
+        None => (
+            if mode == "legacy" {
+                EngineMode::Classic
+            } else {
+                EngineMode::Upgraded
+            },
+            None,
+        ),
+    };
     let settings = compatible.then_some(Settings {
-        engine: if mode == "legacy" {
-            EngineMode::Classic
-        } else {
-            EngineMode::Upgraded
-        },
+        engine,
+        custom_resources,
         geography: geo,
         side: size,
         count,
@@ -322,7 +432,10 @@ fn name_key(name: &str) -> String {
             .lines()
             .map(|line| {
                 let (code, folded) = line.split_once('\t').expect("casefold table");
-                (char::from_u32(u32::from_str_radix(code, 16).unwrap()).unwrap(), folded)
+                (
+                    char::from_u32(u32::from_str_radix(code, 16).unwrap()).unwrap(),
+                    folded,
+                )
             })
             .collect()
     });
@@ -372,7 +485,9 @@ pub fn merge(existing: &[Entry], incoming: Vec<Entry>) -> Vec<Entry> {
         .collect()
 }
 pub fn read(path: &Path) -> Result<Vec<Entry>, String> {
-    let mut file = fs::File::open(path).map_err(|e| e.to_string())?.take(MAX_BYTES + 1);
+    let mut file = fs::File::open(path)
+        .map_err(|e| e.to_string())?
+        .take(MAX_BYTES + 1);
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_BYTES {
@@ -413,8 +528,7 @@ pub fn read(path: &Path) -> Result<Vec<Entry>, String> {
     Ok(entries)
 }
 pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
-    let value =
-        json!({"format":FORMAT,"version":1,"configurations":entries.iter().map(Entry::document).collect::<Vec<_>>()});
+    let value = json!({"format":FORMAT,"version":1,"configurations":entries.iter().map(Entry::document).collect::<Vec<_>>()});
     let bytes = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err("Collection supérieure à 64 Mio.".into());
@@ -423,7 +537,10 @@ pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let temp = parent.join(format!(".configurations-{}.tmp", new_id()));
     let result = (|| -> std::io::Result<()> {
-        let mut file = OpenOptions::new().create_new(true).write(true).open(&temp)?;
+        let mut file = OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp)?;
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
@@ -453,6 +570,7 @@ mod tests {
     fn native() -> Settings {
         Settings {
             engine: EngineMode::Upgraded,
+            custom_resources: None,
             geography: Geography::Islands(IslandKind::Teams),
             side: 768,
             count: 12,
@@ -486,8 +604,26 @@ mod tests {
         fs::remove_file(path).unwrap();
     }
     #[test]
+    fn native_custom_profile_roundtrips_without_losing_base_or_resources() {
+        let mut settings = native();
+        settings.engine = EngineMode::Classic;
+        let mut profile = CustomResources::preset(settings.engine);
+        profile.minerals.algorithm = MineralAlgorithm::Random;
+        profile.minerals.occupancy_percent = 67.2;
+        profile.fish.mean = 13;
+        settings.custom_resources = Some(profile);
+        let entry = Entry::new_native("Personnalisé".into(), settings.clone()).unwrap();
+        assert_eq!(entry.payload["mode"], "custom");
+        assert!(entry.settings.as_ref() == Some(&settings));
+        let path = std::env::temp_dir().join(format!("mapgen-config-{}.json", new_id()));
+        write(&path, &[entry]).unwrap();
+        assert!(read(&path).unwrap()[0].settings.as_ref() == Some(&settings));
+        fs::remove_file(path).unwrap();
+    }
+    #[test]
     fn r4_defaults_load_and_custom_mask_survives_roundtrip() {
-        let baselines: Value = serde_json::from_str(include_str!("../../data/r4_configurations.json")).unwrap();
+        let baselines: Value =
+            serde_json::from_str(include_str!("../../data/r4_configurations.json")).unwrap();
         for baseline in baselines.as_array().unwrap() {
             let custom = baseline["custom"].clone();
             let mut payload = native().document();
@@ -510,8 +646,8 @@ mod tests {
         payload["mode"] = json!("custom");
         payload["custom"] = custom;
         let mask: Vec<_> = (0..4096).map(|n| n % 256).collect();
-        payload["custom"]["archetype_profile"]["morphology"]["mask_layers"][0]["provider_settings"] =
-            json!({"grid_side":64,"grid":mask});
+        payload["custom"]["archetype_profile"]["morphology"]["mask_layers"][0]
+            ["provider_settings"] = json!({"grid_side":64,"grid":mask});
         let entry = Entry::new(new_id(), "Masque".into(), payload.clone()).unwrap();
         assert!(entry.settings.is_none());
         let path = std::env::temp_dir().join(format!("mapgen-config-{}.json", new_id()));

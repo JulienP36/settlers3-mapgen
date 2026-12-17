@@ -6,6 +6,7 @@ use std::{error::Error, fmt};
 mod classic_starts;
 mod classify;
 mod content;
+mod custom_resources;
 mod departure_mask;
 mod distance_field;
 mod fair_starts;
@@ -46,6 +47,10 @@ pub use classic_starts::{
 };
 pub use classify::ClassifiedTerrain;
 pub use content::{ContentCounts, NativeContent};
+pub use custom_resources::{
+    CustomResources, DepositVariation, FishProfile, MineralAlgorithm, MineralProfile,
+    ResourceReport,
+};
 pub use departure_mask::{
     placed_start_checks, Admission, DepartureContext, DepartureMask, DepartureNation,
     PlacedStartCheck,

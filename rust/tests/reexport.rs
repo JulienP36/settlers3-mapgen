@@ -42,6 +42,7 @@ fn conversion_preserves_real_player_setups_and_scenario_objects() {
 fn generated_team_islands_survive_two_reopens_and_idle_edm_has_no_map_export() {
     let request = MapRequest {
         engine: EngineMode::Upgraded,
+        custom_resources: None,
         geography: Geography::Islands(IslandKind::Teams),
         departure: DepartureMode::Teams,
         mirror: MirrorMode::None,

@@ -205,3 +205,12 @@ Aperçus interactifs (15 décembre)
   marqueurs masqués + cercles visibles ; contrôler le thème clair/sombre.
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
+
+Générateur personnalisé · Grille / Liste latérale (16 décembre)
+- Choisir Mode → Personnalisé puis ouvrir Générateur.
+- Passer de Grille à Liste latérale. Modifier une valeur de Poissons et
+  ouvrir plusieurs sections pour vérifier que les deux vues les gardent.
+- Atteindre Bonus de départ à la molette, puis par le raccourci du sommaire.
+- Élargir et rétrécir le panneau. Relancer pour vérifier la disposition mémorisée.
+- Minerais et Poissons sont éditables. Les six autres sections affichent
+  leur statut de portage et utilisent encore les réglages standards.

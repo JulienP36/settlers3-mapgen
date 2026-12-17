@@ -448,3 +448,40 @@ Normaux	Normal	Normal	Normales
 Cercles	Circles	Kreise	Círculos
 Taille des marqueurs de départ	Start marker size	Größe der Startmarkierungen	Tamaño de los marcadores iniciales
 Contour du territoire initial	Initial territory outline	Umriss des Startgebiets	Contorno del territorio inicial
+Profil de base	Base profile	Basisprofil	Perfil base
+Les réglages s’appliquent à la prochaine génération.	Settings apply to the next generation.	Die Einstellungen gelten bei der nächsten Erzeugung.	Los ajustes se aplican en la próxima generación.
+Tout réinitialiser	Reset all	Alles zurücksetzen	Restablecer todo
+Choisir Personnalisé dans Mode pour modifier ces valeurs.	Choose Custom under Mode to edit these values.	Im Modus Benutzerdefiniert lassen sich diese Werte bearbeiten.	Elige Personalizado en Modo para editar estos valores.
+Minerais	Minerals	Erze	Minerales
+Modifié	Modified	Geändert	Modificado
+Réinitialiser	Reset	Zurücksetzen	Restablecer
+Algorithme	Algorithm	Algorithmus	Algoritmo
+Pixels aléatoires	Random pixels	Zufallspixel	Píxeles aleatorios
+Occupation	Coverage	Belegung	Ocupación
+Part des cases de montagne compatibles, hors réservations.	Share of eligible mountain cells, excluding reserved cells.	Anteil geeigneter Bergfelder ohne reservierte Felder.	Parte de las casillas de montaña compatibles, salvo las reservadas.
+Variation des tailles	Size variation	Größenvariation	Variación de tamaños
+Faible	Low	Gering	Baja
+Normale	Normal	Normal	Normal
+Forte	High	Hoch	Alta
+Minerai	Mineral	Erz	Mineral
+Répartition	Share	Anteil	Reparto
+Quantité moy.	Avg. amount	Ø Menge	Cantidad media
+Total	Total	Gesamt	Total
+Indiquez au moins une part de minerai ou mettez l’occupation à zéro.	Specify at least one mineral share or set coverage to zero.	Mindestens einen Erzanteil angeben oder die Belegung auf null setzen.	Indica al menos una proporción de mineral o pon la ocupación a cero.
+Poissons	Fish	Fische	Peces
+Remplissage	Fill	Füllung	Relleno
+Bande côtière	Coastal band	Küstenstreifen	Franja costera
+Épaisseur	Width	Breite	Anchura
+Si la bande ne tient pas, le remplissage redevient global.	If the band does not fit, fill applies to all eligible water.	Passt der Streifen nicht, gilt die Füllung für alle geeigneten Wasserfelder.	Si la franja no cabe, se rellena toda el agua compatible.
+Les autres sections conservent les réglages du profil standard.	Other sections retain the standard profile settings.	Andere Abschnitte behalten die Standardprofileinstellungen.	Las demás secciones conservan los ajustes del perfil estándar.
+Grille	Grid	Raster	Cuadrícula
+Liste latérale	Sidebar	Seitenleiste	Lista lateral
+Profil personnalisé	Custom profile	Eigenes Profil	Perfil personalizado
+Milieux	Land and water	Land und Wasser	Tierra y agua
+Contenu	Content	Inhalt	Contenido
+Rivières	Rivers	Flüsse	Ríos
+Terrains	Terrain	Gelände	Terrenos
+Arbres	Trees	Bäume	Árboles
+Décorations	Decorations	Dekorationen	Decoraciones
+Bonus de départ	Starting bonuses	Startboni	Bonificaciones iniciales
+Réglages du profil standard. Section personnalisable à venir.	Using standard profile settings. Custom controls are pending.	Es gelten die Standardeinstellungen. Eigene Einstellungen folgen.	Se usa el perfil estándar. Los ajustes personalizados están pendientes.

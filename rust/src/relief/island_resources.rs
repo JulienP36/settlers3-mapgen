@@ -165,7 +165,11 @@ fn radius(rng: &mut SeedStream) -> i32 {
     }
 }
 
-fn random_point(side: usize, rng: &mut SeedStream, legal: impl Fn(usize) -> bool) -> Option<Point> {
+pub(super) fn random_point(
+    side: usize,
+    rng: &mut SeedStream,
+    legal: impl Fn(usize) -> bool,
+) -> Option<Point> {
     for _ in 0..256 {
         let y = rng.below(side);
         let x = rng.below(side);
@@ -181,7 +185,7 @@ fn random_point(side: usize, rng: &mut SeedStream, legal: impl Fn(usize) -> bool
     Some(((i % side) as i32, (i / side) as i32))
 }
 
-fn zone(
+pub(super) fn zone(
     side: usize,
     centre: Point,
     radius: i32,
@@ -225,7 +229,13 @@ fn zone(
         .collect()
 }
 
-fn write(resources: &mut [u8], counts: &mut [usize; 5], family: usize, i: usize, quantity: u8) {
+pub(super) fn write(
+    resources: &mut [u8],
+    counts: &mut [usize; 5],
+    family: usize,
+    i: usize,
+    quantity: u8,
+) {
     let old = resources[i] >> 4;
     if old != 0 {
         counts[usize::from(old - 1)] -= 1;

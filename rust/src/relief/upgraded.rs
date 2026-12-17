@@ -1,9 +1,14 @@
 //! Ground and resource passes of the standard R4 Upgraded generator.
 
 use super::{
-    continental_terrain, python_random::PythonRandom, seed_stream::SeedStream, surface,
-    upgraded_objects::ObjectPass, upgraded_resources, ClassicRelief, DepartureMode, Geography,
-    IslandTerrain, MirrorMode, PlayerStarts, StartArea, SurfaceTerrain,
+    continental_terrain,
+    custom_resources::{self, CustomResources, MineralAlgorithm},
+    python_random::PythonRandom,
+    seed_stream::SeedStream,
+    surface,
+    upgraded_objects::ObjectPass,
+    upgraded_resources, ClassicRelief, DepartureMode, Geography, IslandTerrain, MirrorMode,
+    PlayerStarts, StartArea, SurfaceTerrain,
 };
 
 pub struct UpgradedGround {
@@ -136,6 +141,44 @@ impl UpgradedGround {
             &mut with_fish,
             &mut rng,
             reservation,
+        );
+        Ok(UpgradedResources {
+            minerals,
+            with_fish,
+            rng,
+        })
+    }
+
+    pub(super) fn custom_resources(
+        &self,
+        profile: &CustomResources,
+        pr: &mut PythonRandom,
+    ) -> Result<UpgradedResources, String> {
+        let mut rng = SeedStream::from_seed(self.seed);
+        let reservation = self.reservation.as_deref();
+        let terrain = self.surface.ids();
+        let minerals = if profile.minerals.algorithm == MineralAlgorithm::Upgraded {
+            upgraded_resources::place_minerals_with_profile(
+                self.side,
+                terrain,
+                &mut rng,
+                pr,
+                reservation,
+                Some(&profile.minerals),
+            )?
+        } else {
+            profile
+                .mineral_pass(self.side, terrain, reservation, true, &mut rng)?
+                .0
+        };
+        let mut with_fish = minerals.clone();
+        custom_resources::fish(
+            self.side,
+            terrain,
+            reservation,
+            &profile.fish,
+            &mut with_fish,
+            &mut rng,
         );
         Ok(UpgradedResources {
             minerals,

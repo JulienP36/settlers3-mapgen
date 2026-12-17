@@ -37,7 +37,6 @@ use mapgen_edm::Map;
 use analysis_view::{Layer, Panel};
 use appearance::{icon, tr, Appearance, Language, Sprites};
 use camera::{Camera, Projection};
-use custom::Custom;
 use departure_view::{DepartureView, Filter};
 use generation::Generation;
 use heatmap::HeatmapView;
@@ -454,7 +453,6 @@ enum Workspace {
 
 struct Viewer {
     image: MapImage,
-    custom: Custom,
     generation: Generation,
     batch: Option<batch::Batch>,
     configurations: configurations::Configurations,
@@ -496,7 +494,6 @@ impl Viewer {
                 REFERENCE_NAME.to_owned(),
                 ExportFormat::Edm,
             )?,
-            custom: Custom::default(),
             generation: Generation::default(),
             batch: None,
             configurations: configurations::Configurations::load(),
@@ -926,7 +923,7 @@ impl Viewer {
             Workspace::Configurations => self.configurations.show(ui, &mut self.generation),
             Workspace::Generation => {
                 self.generation.result_summary(ui, &self.image);
-                self.custom.show(ui);
+                self.generation.show_custom(ui, &self.sprites);
             }
             Workspace::Analysis => {
                 self.image.request_analysis(ui.ctx());

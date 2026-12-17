@@ -13,6 +13,7 @@ use mapgen_edm::relief::{
 
 use crate::{
     appearance::{icon, tr, Language, Sprites},
+    custom::{Custom, CustomPanel},
     relief_view::NATIONS,
     MapImage,
 };
@@ -41,6 +42,10 @@ const DEPARTURES: [(DepartureMode, &str); 6] = [
 
 pub struct Generation {
     engine: EngineMode,
+    custom_enabled: bool,
+    custom_initialized: bool,
+    custom: Custom,
+    custom_panel: CustomPanel,
     side: usize,
     seed: u32,
     geography: Geography,
@@ -58,6 +63,10 @@ impl Default for Generation {
     fn default() -> Self {
         Self {
             engine: EngineMode::Classic,
+            custom_enabled: false,
+            custom_initialized: false,
+            custom: Custom::default(),
+            custom_panel: CustomPanel::load(),
             side: 512,
             seed: 2026100817,
             geography: Geography::Classic,
@@ -76,7 +85,14 @@ impl Default for Generation {
 impl Generation {
     pub(crate) fn configuration(&self, include_seed: bool) -> crate::configurations::Settings {
         crate::configurations::Settings {
-            engine: self.engine,
+            engine: if self.custom_enabled {
+                self.custom.base
+            } else {
+                self.engine
+            },
+            custom_resources: self
+                .custom_enabled
+                .then(|| self.custom.profile.normalized(self.custom.base)),
             geography: self.geography,
             side: self.side,
             count: self.count,
@@ -95,6 +111,14 @@ impl Generation {
 
     pub(crate) fn apply_configuration(&mut self, settings: &crate::configurations::Settings) {
         self.engine = settings.engine;
+        self.custom_enabled = settings.custom_resources.is_some();
+        if let Some(profile) = &settings.custom_resources {
+            self.custom_initialized = true;
+            self.custom = Custom {
+                base: settings.engine,
+                profile: profile.clone(),
+            };
+        }
         self.geography = settings.geography;
         self.side = settings.side;
         self.count = settings.count;
@@ -111,6 +135,14 @@ impl Generation {
         self.generation_error = None;
     }
 
+    pub fn show_custom(&mut self, ui: &mut egui::Ui, sprites: &Sprites) {
+        if self.custom_enabled {
+            self.custom_panel.show(ui, sprites, &mut self.custom, true);
+        } else {
+            self.custom_panel.show(ui, sprites, &mut Custom::from_base(self.engine), false);
+        }
+    }
+
     pub fn controls(&mut self, ui: &mut egui::Ui, sprites: &Sprites) -> bool {
         let mut open_batch = false;
         let lang = Language::current(ui.ctx());
@@ -118,10 +150,21 @@ impl Generation {
             ui.horizontal_wrapped(|ui| {
                 field(ui, lang.text("Mode"), |ui| {
                     let engines = [
-                        (EngineMode::Classic, "Classique"),
-                        (EngineMode::Upgraded, "Amélioré"),
+                        (Some(EngineMode::Classic), "Classique"),
+                        (Some(EngineMode::Upgraded), "Amélioré"),
+                        (None, "Personnalisé"),
                     ];
-                    choice(ui, "engine", 106.0, &mut self.engine, &engines, lang);
+                    let mut current = (!self.custom_enabled).then_some(self.engine);
+                    if choice(ui, "engine", 112., &mut current, &engines, lang) {
+                        self.custom_enabled = current.is_none();
+                        if self.custom_enabled && !self.custom_initialized {
+                            self.custom = Custom::from_base(self.engine);
+                            self.custom_initialized = true;
+                        }
+                        if let Some(engine) = current {
+                            self.engine = engine;
+                        }
+                    }
                 });
                 field(ui, lang.text("Archétype"), |ui| {
                     if choice(
@@ -426,6 +469,7 @@ pub(crate) fn available_departures(geography: Geography) -> Vec<(DepartureMode, 
 pub(crate) fn request_from_settings(settings: &crate::configurations::Settings) -> MapRequest {
     MapRequest {
         engine: settings.engine,
+        custom_resources: settings.custom_resources.clone(),
         side: settings.side,
         seed: settings.seed.expect("generation requires a seed"),
         geography: settings.geography,
@@ -449,7 +493,9 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
         Geography::Islands(IslandKind::Teams) => "Iles-par-equipe",
         Geography::Islands(IslandKind::Individual) => "Iles-ondulées",
     };
-    let prefix = if request.engine == EngineMode::Upgraded {
+    let prefix = if request.custom_resources.is_some() {
+        "Custom-"
+    } else if request.engine == EngineMode::Upgraded {
         "Amélioré-"
     } else {
         ""
@@ -482,8 +528,26 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
         .map(|p| format!("{}/{}", p.nation, p.team))
         .collect::<Vec<_>>()
         .join(", ");
-    let recipe = format!("{engine} · {geography} · Seed {} · {} joueurs · {departure} · {mirror} · {} équipes aléatoires\nCivilisations/équipes demandées · {players}",
+    let mut recipe = format!("{engine} · {geography} · Seed {} · {} joueurs · {departure} · {mirror} · {} équipes aléatoires\nCivilisations/équipes demandées · {players}",
             request.seed, request.players.len(), request.random_team_count);
+    if let Some(p) = &request.custom_resources {
+        use mapgen_edm::relief::{DepositVariation, MineralAlgorithm};
+        let method = match p.minerals.algorithm {
+            MineralAlgorithm::Classic => "Classique",
+            MineralAlgorithm::Upgraded => "Amélioré",
+            MineralAlgorithm::Random => "Pixels aléatoires",
+        };
+        let size = match p.minerals.variation {
+            DepositVariation::Low => "Faible",
+            DepositVariation::Normal => "Normale",
+            DepositVariation::High => "Forte",
+        };
+        let shares = p.minerals.shares.map(|v| v.to_string()).join("/");
+        let means = p.minerals.mean.map(|v| v.to_string()).join("/");
+        use std::fmt::Write;
+        let _=write!(recipe,"\nPersonnalisé · Minerais : {method}, {} %, {size}, parts {shares}, quantités {means}\nPoissons : {} %, quantité {}, bande {} ({} HEX)",
+            p.minerals.occupancy_percent,p.fish.fill_percent,p.fish.mean,if p.fish.near_shore{"oui"}else{"non"},p.fish.band);
+    }
     (name, recipe)
 }
 
