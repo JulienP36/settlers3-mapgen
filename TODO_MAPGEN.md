@@ -232,7 +232,9 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   état d’ouverture et la navigation défile jusqu’à la section choisie.
   Sprites de Julien, dont la rivière du 16 décembre, le rocher et le champignon.
 - [ ] Essayer les deux dispositions natives sous Windows. Minerais et Poissons
-  sont éditables. Les six autres sections attendent le portage des paramètres.
+  sont modifiables depuis chaque mode. Une modification sélectionne
+  Personnalisé ou le profil standard correspondant aux réglages obtenus.
+  Les six autres sections attendent le portage des paramètres.
 - [ ] Raccorder les deux choix Personnalisé
   indépendants dès le portage effectif de leurs paramètres.
 - [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,

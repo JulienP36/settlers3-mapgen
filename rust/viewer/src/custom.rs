@@ -22,6 +22,7 @@ const LAYOUT_KEY: &str = "generator-sidebar";
 const MIN_TWO_COLUMNS: f32 = 600.0;
 const MIN_SIDEBAR: f32 = 490.0;
 
+#[derive(Clone, PartialEq)]
 pub(crate) struct Custom {
     pub base: EngineMode,
     pub profile: CustomResources,
@@ -41,14 +42,14 @@ impl Custom {
         }
     }
 
-    fn show_base(&mut self, ui: &mut Ui, editable: bool) {
+    fn show_base(&mut self, ui: &mut Ui, is_custom: bool) {
         let lang = Language::current(ui.ctx());
         ui.label(tr(ui, "Profil de base"));
         let engines = [
             (EngineMode::Classic, "Classique"),
             (EngineMode::Upgraded, "Amélioré"),
         ];
-        if !editable {
+        if !is_custom {
             ui.label(
                 lang.text(
                     engines
@@ -98,12 +99,12 @@ impl CustomPanel {
         self.jump_to = Some(index);
     }
 
-    pub fn show(&mut self, ui: &mut Ui, sprites: &Sprites, custom: &mut Custom, editable: bool) {
+    pub fn show(&mut self, ui: &mut Ui, sprites: &Sprites, custom: &mut Custom, is_custom: bool) {
         ui.horizontal_wrapped(|ui| {
             ui.add(icon(&sprites.generator));
             ui.heading(tr(
                 ui,
-                if editable {
+                if is_custom {
                     "Profil personnalisé"
                 } else {
                     "Générateur"
@@ -119,10 +120,9 @@ impl CustomPanel {
         });
         let mut preset = CustomResources::preset(custom.base);
         ui.horizontal_wrapped(|ui| {
-            custom.show_base(ui, editable);
+            custom.show_base(ui, is_custom);
             preset = CustomResources::preset(custom.base);
-            if editable
-                && custom.profile != preset
+            if custom.profile != preset
                 && ui
                     .add(Button::image_and_text(
                         icon(&sprites.reset),
@@ -135,15 +135,11 @@ impl CustomPanel {
         });
         ui.weak(tr(
             ui,
-            if editable {
-                "Les réglages s’appliquent à la prochaine génération."
-            } else {
-                "Choisir Personnalisé dans Mode pour modifier ces valeurs."
-            },
+            "Les réglages s’appliquent à la prochaine génération.",
         ));
         let modified = [
-            editable && custom.profile.minerals != preset.minerals,
-            editable && custom.profile.fish != preset.fish,
+            custom.profile.minerals != preset.minerals,
+            custom.profile.fish != preset.fish,
             false,
             false,
             false,
@@ -161,7 +157,7 @@ impl CustomPanel {
                     self.sidebar(ui, sprites, &modified);
                 });
                 ui.separator();
-                ui.vertical(|ui| self.sections(ui, sprites, custom, &preset, editable, &modified));
+                ui.vertical(|ui| self.sections(ui, sprites, custom, &preset, &modified));
             });
         } else {
             if self.sidebar || ui.available_height() < 280.0 || ui.available_width() < 325.0 {
@@ -170,7 +166,7 @@ impl CustomPanel {
                 self.tiles(ui, sprites, &custom.profile, &modified);
             }
             ui.add_space(5.0);
-            self.sections(ui, sprites, custom, &preset, editable, &modified);
+            self.sections(ui, sprites, custom, &preset, &modified);
         }
     }
 
@@ -259,7 +255,6 @@ impl CustomPanel {
         sprites: &Sprites,
         custom: &mut Custom,
         preset: &CustomResources,
-        editable: bool,
         modified: &[bool; 8],
     ) {
         egui::ScrollArea::vertical()
@@ -280,7 +275,6 @@ impl CustomPanel {
                                     sprites,
                                     custom,
                                     preset,
-                                    editable,
                                     modified[subsection],
                                     subsection,
                                 );
@@ -288,15 +282,7 @@ impl CustomPanel {
                         });
                         index += 2;
                     } else {
-                        self.section(
-                            ui,
-                            sprites,
-                            custom,
-                            preset,
-                            editable,
-                            modified[index],
-                            index,
-                        );
+                        self.section(ui, sprites, custom, preset, modified[index], index);
                         index += 1;
                     }
                 }
@@ -310,7 +296,6 @@ impl CustomPanel {
         sprites: &Sprites,
         custom: &mut Custom,
         preset: &CustomResources,
-        editable: bool,
         modified: bool,
         index: usize,
     ) {
@@ -360,10 +345,8 @@ impl CustomPanel {
                 if self.open[index] {
                     ui.separator();
                     match index {
-                        0 => ui.add_enabled_ui(editable, |ui| {
-                            minerals(ui, sprites, &mut custom.profile.minerals)
-                        }),
-                        1 => ui.add_enabled_ui(editable, |ui| fish(ui, &mut custom.profile.fish)),
+                        0 => minerals(ui, sprites, &mut custom.profile.minerals),
+                        1 => fish(ui, &mut custom.profile.fish),
                         _ => {
                             ui.weak(tr(
                                 ui,
@@ -405,10 +388,11 @@ fn minerals(ui: &mut Ui, sprites: &Sprites, minerals: &mut MineralProfile) {
     });
     ui.horizontal_wrapped(|ui| {
         ui.label(tr(ui, "Occupation"));
-        percent(ui, &mut minerals.occupancy_percent).on_hover_text(tr(
-            ui,
-            "Part des cases de montagne compatibles, hors réservations.",
-        ));
+        ui.add(percent(&mut minerals.occupancy_percent).fixed_decimals(1))
+            .on_hover_text(tr(
+                ui,
+                "Part des cases de montagne compatibles, hors réservations.",
+            ));
     });
     if minerals.algorithm != MineralAlgorithm::Random {
         ui.horizontal_wrapped(|ui| {
@@ -427,6 +411,7 @@ fn minerals(ui: &mut Ui, sprites: &Sprites, minerals: &mut MineralProfile) {
             );
         });
     }
+    let classic_shares = CustomResources::preset(EngineMode::Classic).minerals.shares;
     egui::Grid::new("five mineral families")
         .striped(true)
         .show(ui, |ui| {
@@ -434,12 +419,17 @@ fn minerals(ui: &mut Ui, sprites: &Sprites, minerals: &mut MineralProfile) {
             ui.strong(tr(ui, "Répartition"));
             ui.strong(tr(ui, "Quantité moy."));
             ui.end_row();
-            for (i, label) in MINERALS.iter().enumerate() {
+            for (i, (label, classic_share)) in MINERALS.iter().zip(classic_shares).enumerate() {
                 ui.horizontal(|ui| {
                     ui.add(icon(&sprites.generator_minerals[i]));
                     ui.label(tr(ui, label));
                 });
-                percent(ui, &mut minerals.shares[i]);
+                let share = &mut minerals.shares[i];
+                let edited = ui.add(percent(share).fixed_decimals(3)).changed();
+                // The exact Classic proportions have more digits than the editor shows.
+                if edited && *share == egui::emath::round_to_decimals(classic_share, 3) {
+                    *share = classic_share;
+                }
                 qty(ui, &mut minerals.mean[i]);
                 ui.end_row();
             }
@@ -460,7 +450,7 @@ fn minerals(ui: &mut Ui, sprites: &Sprites, minerals: &mut MineralProfile) {
 fn fish(ui: &mut Ui, fish: &mut FishProfile) {
     ui.horizontal_wrapped(|ui| {
         ui.label(tr(ui, "Remplissage"));
-        percent(ui, &mut fish.fill_percent);
+        ui.add(percent(&mut fish.fill_percent).fixed_decimals(1));
     });
     ui.horizontal_wrapped(|ui| {
         ui.label(tr(ui, "Quantité moy."));
@@ -483,14 +473,11 @@ fn fish(ui: &mut Ui, fish: &mut FishProfile) {
     }
 }
 
-fn percent(ui: &mut Ui, value: &mut f64) -> egui::Response {
-    ui.add(
-        egui::DragValue::new(value)
-            .range(0.0..=100.0)
-            .speed(0.1)
-            .max_decimals(3)
-            .suffix(" %"),
-    )
+fn percent(value: &mut f64) -> egui::DragValue<'_> {
+    egui::DragValue::new(value)
+        .range(0.0..=100.0)
+        .speed(0.1)
+        .suffix(" %")
 }
 
 fn qty(ui: &mut Ui, value: &mut u8) {
@@ -602,6 +589,47 @@ mod tests {
             draw(&mut panel, vec![]);
             assert!(panel.open[0] && panel.open[1] && panel.open[7]);
             assert_eq!(custom.profile.fish.fill_percent, 40.);
+        }
+    }
+
+    #[test]
+    fn both_layouts_allow_editing_a_standard_profile() {
+        for sidebar in [false, true] {
+            let ctx = Context::default();
+            let sprites = Sprites::load(&ctx);
+            let mut custom = Custom::from_base(EngineMode::Classic);
+            let mut panel = CustomPanel {
+                sidebar,
+                open: [false, true, false, false, false, false, false, false],
+                selected: 1,
+                jump_to: None,
+            };
+            let mut draw = |events| {
+                ctx.run(
+                    RawInput {
+                        screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(760., 535.))),
+                        events,
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            panel.show(ui, &sprites, &mut custom, false);
+                        });
+                    },
+                )
+            };
+            draw(vec![]);
+            let before = draw(vec![]);
+            let pos = labels(&before, "Bande côtière")[0].center();
+            let pointer = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            draw(vec![egui::Event::PointerMoved(pos), pointer(true)]);
+            draw(vec![pointer(false)]);
+            assert!(custom.profile.fish.near_shore, "sidebar={sidebar}");
         }
     }
 }

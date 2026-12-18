@@ -7,8 +7,8 @@ use std::{
 
 use eframe::egui::{self, Context};
 use mapgen_edm::relief::{
-    DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode, PlayableMap,
-    PlayerOptions, SIZES_AND_PLAYERS,
+    CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
+    PlayableMap, PlayerOptions, SIZES_AND_PLAYERS,
 };
 
 use crate::{
@@ -136,10 +136,32 @@ impl Generation {
     }
 
     pub fn show_custom(&mut self, ui: &mut egui::Ui, sprites: &Sprites) {
-        if self.custom_enabled {
-            self.custom_panel.show(ui, sprites, &mut self.custom, true);
+        let mut edited = if self.custom_enabled {
+            self.custom.clone()
         } else {
-            self.custom_panel.show(ui, sprites, &mut Custom::from_base(self.engine), false);
+            Custom::from_base(self.engine)
+        };
+        let previous = edited.clone();
+        self.custom_panel
+            .show(ui, sprites, &mut edited, self.custom_enabled);
+        if edited != previous {
+            self.apply_generator_edit(edited);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    fn apply_generator_edit(&mut self, edited: Custom) {
+        let profile = edited.profile.normalized(edited.base);
+        let matching_preset = [EngineMode::Classic, EngineMode::Upgraded]
+            .into_iter()
+            .find(|&engine| profile == CustomResources::preset(engine));
+        self.custom_initialized = true;
+        self.custom_enabled = matching_preset.is_none();
+        if let Some(engine) = matching_preset {
+            self.engine = engine;
+            self.custom = Custom::from_base(engine);
+        } else {
+            self.custom = edited;
         }
     }
 
@@ -639,4 +661,40 @@ pub(crate) fn open(path: &Path) -> std::io::Result<()> {
         let _ = child.wait();
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generator_edits_select_custom_or_the_matching_standard_mode() {
+        for (start, other) in [
+            (EngineMode::Classic, EngineMode::Upgraded),
+            (EngineMode::Upgraded, EngineMode::Classic),
+        ] {
+            let mut generation = Generation {
+                engine: start,
+                ..Generation::default()
+            };
+            let mut edited = Custom::from_base(start);
+            edited.profile.fish.mean = 12;
+            generation.apply_generator_edit(edited.clone());
+
+            let settings = generation.configuration(false);
+            assert!(settings.engine == start);
+            assert_eq!(settings.custom_resources, Some(edited.profile.clone()));
+
+            generation.apply_generator_edit(Custom::from_base(start));
+            let settings = generation.configuration(false);
+            assert!(settings.engine == start);
+            assert!(settings.custom_resources.is_none());
+
+            edited.profile = CustomResources::preset(other);
+            generation.apply_generator_edit(edited);
+            let settings = generation.configuration(false);
+            assert!(settings.engine == other);
+            assert!(settings.custom_resources.is_none());
+        }
+    }
 }

@@ -206,11 +206,15 @@ Aperçus interactifs (15 décembre)
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
 
-Générateur personnalisé · Grille / Liste latérale (16 décembre)
-- Choisir Mode → Personnalisé puis ouvrir Générateur.
-- Passer de Grille à Liste latérale. Modifier une valeur de Poissons et
-  ouvrir plusieurs sections pour vérifier que les deux vues les gardent.
+Générateur R2 · Grille / Liste latérale
+- Choisir le mode Classique et ouvrir Générateur. Dans Poissons, passer le
+  remplissage de 36,5 % à 40 %. Le mode devient Personnalisé. Remettre
+  36,5 % pour revenir à Classique.
+- Refaire l’essai depuis Amélioré (remplissage par défaut de 50 %), puis
+  modifier un réglage de Minerais et vérifier que Tout réinitialiser
+  rétablit le profil de base.
+- Essayer les mêmes manipulations en Grille et en Liste latérale. Vérifier
+  que les valeurs et les sections ouvertes suivent les changements de vue.
 - Atteindre Bonus de départ à la molette, puis par le raccourci du sommaire.
-- Élargir et rétrécir le panneau. Relancer pour vérifier la disposition mémorisée.
-- Minerais et Poissons sont éditables. Les six autres sections affichent
-  leur statut de portage et utilisent encore les réglages standards.
+  Élargir et rétrécir le panneau. Relancer pour vérifier la disposition mémorisée.
+- Les six autres sections affichent leur état de portage.
