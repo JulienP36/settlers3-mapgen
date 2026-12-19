@@ -7,7 +7,7 @@ use super::{
     island_starts::distance_field,
     player_starts::{index, HEX},
     seed_stream::SeedStream,
-    IslandGeometry, IslandKind, ReliefError,
+    Geography, IslandGeometry, IslandKind, ReliefError, RiverProfile,
 };
 use std::fmt;
 
@@ -59,18 +59,24 @@ pub struct IslandTerrain {
     pub relief: IslandRelief,
     pub primary: super::ClassifiedTerrain,
     pub rivers: super::RiverTerrain,
+    pub(super) require_rivers: bool,
     pub transitions: super::TransitionTerrain,
     pub starts: super::IslandStarts,
 }
 
 impl IslandTerrain {
     pub fn generate(geometry: &IslandGeometry) -> Result<Self, IslandReliefError> {
-        Self::generate_in_stream(geometry, "starts_bridge")
+        Self::generate_in_stream(
+            geometry,
+            "starts_bridge",
+            RiverProfile::preset(Geography::Islands(geometry.kind)),
+        )
     }
 
     pub(super) fn generate_in_stream(
         geometry: &IslandGeometry,
         stream: &str,
+        profile: RiverProfile,
     ) -> Result<Self, IslandReliefError> {
         let relief = IslandRelief::generate(geometry)?;
         let side = geometry.side();
@@ -86,6 +92,7 @@ impl IslandTerrain {
             &primary,
             &relief.labels,
             geometry.seed,
+            profile,
         )
         .map_err(IslandReliefError::RiverRoute)?;
         let mut transitions = rivers.transitions();
@@ -119,6 +126,7 @@ impl IslandTerrain {
             relief,
             primary,
             rivers,
+            require_rivers: profile.rate_percent > 0.0,
             transitions,
             starts,
         })

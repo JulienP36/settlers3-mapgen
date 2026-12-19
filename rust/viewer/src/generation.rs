@@ -8,7 +8,7 @@ use std::{
 use eframe::egui::{self, Context};
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
-    PlayableMap, PlayerOptions, SIZES_AND_PLAYERS,
+    PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile, SIZES_AND_PLAYERS,
 };
 
 use crate::{
@@ -142,16 +142,25 @@ impl Generation {
             Custom::from_base(self.engine)
         };
         let previous = edited.clone();
-        self.custom_panel
-            .show(ui, sprites, &mut edited, self.custom_enabled);
+        self.custom_panel.show(
+            ui,
+            sprites,
+            &mut edited,
+            self.custom_enabled,
+            self.geography,
+        );
         if edited != previous {
             self.apply_generator_edit(edited);
             ui.ctx().request_repaint();
         }
     }
 
-    fn apply_generator_edit(&mut self, edited: Custom) {
-        let profile = edited.profile.normalized(edited.base);
+    fn apply_generator_edit(&mut self, mut edited: Custom) {
+        let mut profile = edited.profile.normalized(edited.base);
+        if profile.rivers == Some(RiverProfile::preset(self.geography)) {
+            profile.rivers = None;
+            edited.profile.rivers = None;
+        }
         let matching_preset = [EngineMode::Classic, EngineMode::Upgraded]
             .into_iter()
             .find(|&engine| profile == CustomResources::preset(engine));
@@ -197,6 +206,13 @@ impl Generation {
                         &GEOGRAPHIES,
                         lang,
                     ) {
+                        if self.custom_enabled
+                            && self.custom.profile.rivers
+                                == Some(RiverProfile::preset(self.geography))
+                        {
+                            let edited = self.custom.clone();
+                            self.apply_generator_edit(edited);
+                        }
                         self.departure = DepartureMode::Automatic;
                         self.mirror = MirrorMode::None;
                     }
@@ -569,6 +585,17 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
         use std::fmt::Write;
         let _=write!(recipe,"\nPersonnalisé · Minerais : {method}, {} %, {size}, parts {shares}, quantités {means}\nPoissons : {} %, quantité {}, bande {} ({} HEX)",
             p.minerals.occupancy_percent,p.fish.fill_percent,p.fish.mean,if p.fish.near_shore{"oui"}else{"non"},p.fish.band);
+        if let Some(rivers) = p.rivers {
+            let algorithm = match rivers.algorithm {
+                RiverAlgorithm::Classic => "Classique",
+                RiverAlgorithm::Improved => "Amélioré",
+            };
+            let _ = write!(
+                recipe,
+                "\nRivières : {algorithm}, {} %",
+                rivers.rate_percent
+            );
+        }
     }
     (name, recipe)
 }
@@ -666,6 +693,27 @@ pub(crate) fn open(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editing_only_rivers_uses_custom_and_reset_restores_the_standard_mode() {
+        let mut generation = Generation {
+            geography: Geography::Continental,
+            ..Generation::default()
+        };
+        let mut edited = Custom::from_base(EngineMode::Classic);
+        let mut rivers = RiverProfile::preset(generation.geography);
+        rivers.rate_percent = 0.0;
+        edited.profile.rivers = Some(rivers);
+        generation.apply_generator_edit(edited.clone());
+
+        let settings = generation.configuration(false);
+        assert!(settings.engine == EngineMode::Classic);
+        assert_eq!(settings.custom_resources.unwrap().rivers, Some(rivers));
+
+        edited.profile.rivers = Some(RiverProfile::preset(generation.geography));
+        generation.apply_generator_edit(edited);
+        assert!(generation.configuration(false).custom_resources.is_none());
+    }
 
     #[test]
     fn generator_edits_select_custom_or_the_matching_standard_mode() {

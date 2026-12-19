@@ -4,7 +4,8 @@ use crate::{
 };
 use eframe::egui::{self, Align, Button, Frame, RichText, Ui};
 use mapgen_edm::relief::{
-    CustomResources, DepositVariation, EngineMode, FishProfile, MineralAlgorithm, MineralProfile,
+    CustomResources, DepositVariation, EngineMode, FishProfile, Geography, MineralAlgorithm,
+    MineralProfile, RiverAlgorithm, RiverProfile,
 };
 
 const SECTIONS: [&str; 8] = [
@@ -99,7 +100,14 @@ impl CustomPanel {
         self.jump_to = Some(index);
     }
 
-    pub fn show(&mut self, ui: &mut Ui, sprites: &Sprites, custom: &mut Custom, is_custom: bool) {
+    pub fn show(
+        &mut self,
+        ui: &mut Ui,
+        sprites: &Sprites,
+        custom: &mut Custom,
+        is_custom: bool,
+        geography: Geography,
+    ) {
         ui.horizontal_wrapped(|ui| {
             ui.add(icon(&sprites.generator));
             ui.heading(tr(
@@ -118,10 +126,13 @@ impl CustomPanel {
                 write_ui_flag(LAYOUT_KEY, self.sidebar);
             }
         });
+        let default_rivers = RiverProfile::preset(geography);
+        custom.profile.rivers.get_or_insert(default_rivers);
         let mut preset = CustomResources::preset(custom.base);
         ui.horizontal_wrapped(|ui| {
             custom.show_base(ui, is_custom);
             preset = CustomResources::preset(custom.base);
+            preset.rivers = Some(default_rivers);
             if custom.profile != preset
                 && ui
                     .add(Button::image_and_text(
@@ -140,7 +151,7 @@ impl CustomPanel {
         let modified = [
             custom.profile.minerals != preset.minerals,
             custom.profile.fish != preset.fish,
-            false,
+            custom.profile.rivers != preset.rivers,
             false,
             false,
             false,
@@ -167,6 +178,9 @@ impl CustomPanel {
             }
             ui.add_space(5.0);
             self.sections(ui, sprites, custom, &preset, &modified);
+        }
+        if custom.profile.rivers == Some(default_rivers) {
+            custom.profile.rivers = None;
         }
     }
 
@@ -230,6 +244,7 @@ impl CustomPanel {
                     let summary = match index {
                         0 => format!("{:.1} %", profile.minerals.occupancy_percent),
                         1 => format!("{:.1} %", profile.fish.fill_percent),
+                        2 => format!("{:.1} %", profile.rivers.unwrap().rate_percent),
                         _ => String::new(),
                     };
                     let title = if summary.is_empty() {
@@ -334,6 +349,7 @@ impl CustomPanel {
                             match index {
                                 0 => custom.profile.minerals.clone_from(&preset.minerals),
                                 1 => custom.profile.fish.clone_from(&preset.fish),
+                                2 => custom.profile.rivers = preset.rivers,
                                 _ => {}
                             }
                         }
@@ -347,6 +363,7 @@ impl CustomPanel {
                     match index {
                         0 => minerals(ui, sprites, &mut custom.profile.minerals),
                         1 => fish(ui, &mut custom.profile.fish),
+                        2 => rivers(ui, custom.profile.rivers.as_mut().unwrap()),
                         _ => {
                             ui.weak(tr(
                                 ui,
@@ -473,6 +490,38 @@ fn fish(ui: &mut Ui, fish: &mut FishProfile) {
     }
 }
 
+fn rivers(ui: &mut Ui, profile: &mut RiverProfile) {
+    let lang = Language::current(ui.ctx());
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Algorithme"));
+        choice(
+            ui,
+            "river_algorithm",
+            132.0,
+            &mut profile.algorithm,
+            &[
+                (RiverAlgorithm::Classic, "Classique"),
+                (RiverAlgorithm::Improved, "Amélioré"),
+            ],
+            lang,
+        );
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Taux global de rivières"));
+        ui.add(
+            egui::DragValue::new(&mut profile.rate_percent)
+                .range(0.0..=500.0)
+                .fixed_decimals(1)
+                .speed(1.0)
+                .suffix(" %"),
+        )
+        .on_hover_text(tr(
+            ui,
+            "0 % désactive les rivières. 100 % applique le taux standard.",
+        ));
+    });
+}
+
 fn percent(value: &mut f64) -> egui::DragValue<'_> {
     egui::DragValue::new(value)
         .range(0.0..=100.0)
@@ -535,7 +584,7 @@ mod tests {
                     },
                     |ctx| {
                         egui::CentralPanel::default().show(ctx, |ui| {
-                            panel.show(ui, &sprites, &mut custom, true);
+                            panel.show(ui, &sprites, &mut custom, true, Geography::Classic);
                         });
                     },
                 )
@@ -613,7 +662,7 @@ mod tests {
                     },
                     |ctx| {
                         egui::CentralPanel::default().show(ctx, |ui| {
-                            panel.show(ui, &sprites, &mut custom, false);
+                            panel.show(ui, &sprites, &mut custom, false, Geography::Classic);
                         });
                     },
                 )

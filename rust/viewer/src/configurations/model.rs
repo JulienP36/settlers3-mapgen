@@ -1,7 +1,8 @@
 //! Collection persistence and the standard generation settings supported by Rust.
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, DepositVariation, EngineMode, FishProfile, Geography,
-    IslandKind, MineralAlgorithm, MineralProfile, MirrorMode, SIZES_AND_PLAYERS,
+    IslandKind, MineralAlgorithm, MineralProfile, MirrorMode, RiverAlgorithm, RiverProfile,
+    SIZES_AND_PLAYERS,
 };
 use serde_json::{json, Value};
 use std::{
@@ -63,8 +64,16 @@ fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
         DepositVariation::Normal => "normal",
         DepositVariation::High => "high",
     };
-    json!({"base":engine_key(engine),"minerals":{"algorithm":algorithm,"occupancy":p.minerals.occupancy_percent,"shares":p.minerals.shares,"variation":variation,"mean":p.minerals.mean},
-        "fish":{"fill":p.fish.fill_percent,"mean":p.fish.mean,"near_shore":p.fish.near_shore,"band":p.fish.band}})
+    let mut value = json!({"base":engine_key(engine),"minerals":{"algorithm":algorithm,"occupancy":p.minerals.occupancy_percent,"shares":p.minerals.shares,"variation":variation,"mean":p.minerals.mean},
+        "fish":{"fill":p.fish.fill_percent,"mean":p.fish.mean,"near_shore":p.fish.near_shore,"band":p.fish.band}});
+    if let Some(rivers) = p.rivers {
+        let algorithm = match rivers.algorithm {
+            RiverAlgorithm::Classic => "native",
+            RiverAlgorithm::Improved => "improved",
+        };
+        value["rivers"] = json!({"algorithm": algorithm, "rate_percent": rivers.rate_percent});
+    }
+    value
 }
 
 fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), String> {
@@ -107,7 +116,26 @@ fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), Str
         shares[i] = pct(&s[i])?;
         mean[i] = integer(&q[i], 1, 15)? as u8;
     }
+    let rivers = value
+        .get("rivers")
+        .map(|v| {
+            let algorithm = match string(v, "algorithm")? {
+                "native" => RiverAlgorithm::Classic,
+                "improved" => RiverAlgorithm::Improved,
+                _ => return Err(error()),
+            };
+            let rate_percent = v["rate_percent"]
+                .as_f64()
+                .filter(|n| (0.0..=500.0).contains(n))
+                .ok_or_else(error)?;
+            Ok(RiverProfile {
+                algorithm,
+                rate_percent,
+            })
+        })
+        .transpose()?;
     let profile = CustomResources {
+        rivers,
         minerals: MineralProfile {
             algorithm,
             occupancy_percent: pct(&m["occupancy"])?,
@@ -611,6 +639,10 @@ mod tests {
         profile.minerals.algorithm = MineralAlgorithm::Random;
         profile.minerals.occupancy_percent = 67.2;
         profile.fish.mean = 13;
+        profile.rivers = Some(RiverProfile {
+            algorithm: RiverAlgorithm::Improved,
+            rate_percent: 350.0,
+        });
         settings.custom_resources = Some(profile);
         let entry = Entry::new_native("Personnalisé".into(), settings.clone()).unwrap();
         assert_eq!(entry.payload["mode"], "custom");

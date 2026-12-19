@@ -169,11 +169,13 @@ impl IslandTerrain {
                     .zip(required_swamps)
                     .all(|(island, required)| !required || island.swamp_cells != 0),
             },
-            IslandCheck {
+        ]);
+        if self.require_rivers {
+            checks.push(IslandCheck {
                 label: "Rivière sur chaque île",
                 passed: features.iter().all(|island| island.river_cells != 0),
-            },
-        ]);
+            });
+        }
         (features, checks)
     }
 }

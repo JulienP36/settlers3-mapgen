@@ -206,7 +206,7 @@ Aperçus interactifs (15 décembre)
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
 
-Générateur R2 · Grille / Liste latérale
+Générateur R3 · Grille / Liste latérale
 - Choisir le mode Classique et ouvrir Générateur. Dans Poissons, passer le
   remplissage de 36,5 % à 40 %. Le mode devient Personnalisé. Remettre
   36,5 % pour revenir à Classique.
@@ -217,4 +217,9 @@ Générateur R2 · Grille / Liste latérale
   que les valeurs et les sections ouvertes suivent les changements de vue.
 - Atteindre Bonus de départ à la molette, puis par le raccourci du sommaire.
   Élargir et rétrécir le panneau. Relancer pour vérifier la disposition mémorisée.
-- Les six autres sections affichent leur état de portage.
+- Dans Rivières, vérifier que l’archétype Classique propose l’algorithme
+  Classique et que Continental ou Îles proposent Amélioré, à 100 %.
+  Passer le taux à 0 %, générer et vérifier l’absence de rivières. Essayer
+  aussi l’autre algorithme, puis réinitialiser et vérifier le retour au mode
+  standard. Enregistrer et recharger une configuration avec un taux modifié.
+- Les cinq autres sections affichent leur état de portage.

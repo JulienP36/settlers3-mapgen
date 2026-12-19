@@ -14,6 +14,44 @@ const RIVER_LAST: u8 = 0x63;
 const MOUTH: u8 = 0x0e;
 const ACTIVE: u8 = 1;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RiverAlgorithm {
+    Classic,
+    Improved,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct RiverProfile {
+    pub algorithm: RiverAlgorithm,
+    pub rate_percent: f64,
+}
+
+impl RiverProfile {
+    pub fn preset(geography: super::Geography) -> Self {
+        Self {
+            algorithm: if geography == super::Geography::Classic {
+                RiverAlgorithm::Classic
+            } else {
+                RiverAlgorithm::Improved
+            },
+            rate_percent: 100.0,
+        }
+    }
+
+    fn improved_seed(self, seed: u32) -> Option<u32> {
+        (self.algorithm == RiverAlgorithm::Improved).then_some(seed)
+    }
+
+    fn derived_rate(self) -> f64 {
+        // The native route uses the R4 noise-archetype multiplier.
+        if self.algorithm == RiverAlgorithm::Classic {
+            self.rate_percent * 0.4
+        } else {
+            self.rate_percent
+        }
+    }
+}
+
 pub struct RiverTerrain {
     side: usize,
     terrain: Vec<u8>,
@@ -54,12 +92,19 @@ impl RiverTerrain {
 pub(super) fn route(
     relief: &FinishedRelief,
     primary: &ClassifiedTerrain,
+    profile: RiverProfile,
 ) -> Result<RiverTerrain, ReliefError> {
     let side = relief.initial.side();
     let [a, b, c] = relief.rng_state;
     let mut rng = NativeRng16 { a, b, c };
     let mut grid = RoutingGrid::new(side, relief.relaxed(), primary);
-    let (systems, path_cells) = scan(&mut grid, &mut rng, 100, None, true)?;
+    let (systems, path_cells) = scan(
+        &mut grid,
+        &mut rng,
+        profile.rate_percent,
+        profile.improved_seed(relief.initial.seed),
+        true,
+    )?;
     Ok(grid.finish(rng, systems, path_cells))
 }
 
@@ -68,10 +113,17 @@ pub(super) fn route_continental(
     heights: &[u8],
     primary: &ClassifiedTerrain,
     seed: u32,
+    profile: RiverProfile,
 ) -> Result<RiverTerrain, ReliefError> {
     let mut grid = RoutingGrid::new(side, heights, primary);
     let mut rng = NativeRng16::new(seed);
-    let (systems, path_cells) = scan(&mut grid, &mut rng, 100, Some(seed), true)?;
+    let (systems, path_cells) = scan(
+        &mut grid,
+        &mut rng,
+        profile.derived_rate(),
+        profile.improved_seed(seed),
+        true,
+    )?;
     Ok(grid.finish(rng, systems, path_cells))
 }
 
@@ -81,12 +133,19 @@ pub(super) fn route_islands(
     primary: &ClassifiedTerrain,
     labels: &[u8],
     seed: u32,
+    profile: RiverProfile,
 ) -> Result<RiverTerrain, ReliefError> {
     let mut grid = RoutingGrid::new(side, heights, primary);
     let mut rng = NativeRng16::new(seed);
     // The preset allows offshore mouths on its first pass and restricts
     // retries to coastal starts when other islands are temporarily masked.
-    let (systems, path_cells) = scan(&mut grid, &mut rng, 100, Some(seed), true)?;
+    let (systems, path_cells) = scan(
+        &mut grid,
+        &mut rng,
+        profile.derived_rate(),
+        profile.improved_seed(seed),
+        true,
+    )?;
     let max_label = labels.iter().copied().max().unwrap_or(0);
     let mut missing = vec![true; usize::from(max_label) + 1];
     missing[0] = false;
@@ -95,7 +154,7 @@ pub(super) fn route_islands(
             missing[usize::from(label)] = false;
         }
     }
-    if missing.contains(&true) {
+    if profile.rate_percent > 0.0 && missing.contains(&true) {
         // Retry only missed islands using separate streams. The main RNG
         // continues from the first pass, as it does in the R4.
         let outside: Vec<_> = labels
@@ -113,8 +172,8 @@ pub(super) fn route_islands(
             scan(
                 &mut grid,
                 &mut NativeRng16::new(retry_seed),
-                500,
-                Some(seed),
+                500.0,
+                profile.improved_seed(seed),
                 false,
             )?;
             let mut still_missing = missing.clone();
@@ -139,14 +198,16 @@ pub(super) fn route_islands(
 fn scan(
     grid: &mut RoutingGrid<'_>,
     rng: &mut NativeRng16,
-    rate: u16,
+    rate: f64,
     improved_seed: Option<u32>,
     allow_water_start: bool,
 ) -> Result<(usize, usize), ReliefError> {
     let side = grid.side;
     let area = side * side;
-    let mut policy = improved_seed.map(|seed| RiverPolicy::new(grid, seed, rate));
-    let native_threshold = 20 * rate;
+    let mut policy = improved_seed
+        .filter(|_| rate > 0.0)
+        .map(|seed| RiverPolicy::new(grid, seed, rate));
+    let native_threshold = (20.0 * rate).round_ties_even() as u16;
     let proposal = policy
         .as_ref()
         .map_or(native_threshold, |p| p.proposal(native_threshold));

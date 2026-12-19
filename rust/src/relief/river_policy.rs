@@ -18,7 +18,7 @@ pub(super) struct RiverPolicy {
 }
 
 impl RiverPolicy {
-    pub(super) fn new(grid: &RoutingGrid<'_>, seed: u32, rate: u16) -> Self {
+    pub(super) fn new(grid: &RoutingGrid<'_>, seed: u32, rate: f64) -> Self {
         let side = grid.side;
         let map_scale = side as f64 / 512.0;
         let near_water = (0..grid.terrain.len())
@@ -52,7 +52,7 @@ impl RiverPolicy {
             }
         }
         let mouth_target =
-            0.30 * land as f64 / side as f64 * libm::pow(map_scale, 1.3) * f64::from(rate) / 100.0;
+            0.30 * land as f64 / side as f64 * libm::pow(map_scale, 1.3) * rate / 100.0;
         Self {
             seed,
             near_water,

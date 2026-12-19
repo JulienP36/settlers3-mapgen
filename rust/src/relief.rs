@@ -64,7 +64,7 @@ pub use playable::{
     DepartureMode, EngineMode, Geography, MapRequest, PlayableMap, PlayerOptions, SIZES_AND_PLAYERS,
 };
 pub use player_starts::{select_spacing_starts, PlayerStarts};
-pub use rivers::RiverTerrain;
+pub use rivers::{RiverAlgorithm, RiverProfile, RiverTerrain};
 pub use surface::SurfaceTerrain;
 pub use transitions::TransitionTerrain;
 pub use upgraded::{UpgradedGround, UpgradedObjects, UpgradedResources};
@@ -86,6 +86,7 @@ impl Error for InvalidSide {}
 
 #[derive(Debug)]
 pub struct ClassicRelief {
+    seed: u32,
     side: usize,
     raw: Vec<u8>,
     normalized: Vec<u8>,
@@ -123,6 +124,7 @@ impl ClassicRelief {
         let normalized = raw.iter().map(|value| value.saturating_sub(30)).collect();
         Ok((
             Self {
+                seed,
                 side,
                 raw,
                 normalized,
@@ -201,9 +203,19 @@ pub struct TerrainStages {
 impl FinishedRelief {
     /// The surface is ready for content placement, with the working ocean edge.
     pub fn terrain_stages(&self) -> Result<TerrainStages, ReliefError> {
-        let (primary, rivers) = self.route_rivers()?;
+        self.terrain_stages_with_rivers(RiverProfile::preset(Geography::Classic))
+    }
+
+    fn terrain_stages_with_rivers(
+        &self,
+        profile: RiverProfile,
+    ) -> Result<TerrainStages, ReliefError> {
+        let (primary, rivers) = self.route_rivers_with_profile(profile)?;
         let transitions = rivers.transitions();
-        let surface = surface::apply(self, &rivers, &transitions);
+        let mut surface = surface::apply(self, &rivers, &transitions);
+        if profile.algorithm == RiverAlgorithm::Improved {
+            surface.prune_disconnected_rivers();
+        }
         Ok(TerrainStages {
             primary,
             rivers,
@@ -226,8 +238,15 @@ impl FinishedRelief {
     }
 
     pub fn route_rivers(&self) -> Result<(ClassifiedTerrain, RiverTerrain), ReliefError> {
+        self.route_rivers_with_profile(RiverProfile::preset(Geography::Classic))
+    }
+
+    fn route_rivers_with_profile(
+        &self,
+        profile: RiverProfile,
+    ) -> Result<(ClassifiedTerrain, RiverTerrain), ReliefError> {
         let primary = self.classify();
-        let rivers = rivers::route(self, &primary)?;
+        let rivers = rivers::route(self, &primary, profile)?;
         Ok((primary, rivers))
     }
 
@@ -239,12 +258,13 @@ impl FinishedRelief {
 fn continental_terrain(
     side: usize,
     seed: u32,
+    profile: RiverProfile,
 ) -> Result<(Vec<u8>, RiverTerrain, TransitionTerrain), String> {
     let layout = IslandGeometry::continental(side, seed).map_err(|error| error.to_string())?;
     let relief = IslandRelief::generate(&layout).map_err(|error| error.to_string())?;
     let primary =
         classify::island_terrain(side, &relief.height, &relief.labels, &layout.calibration);
-    let rivers = rivers::route_continental(side, &relief.height, &primary, seed)
+    let rivers = rivers::route_continental(side, &relief.height, &primary, seed, profile)
         .map_err(|error| error.to_string())?;
     let mut transitions = rivers.transitions();
     transitions.prune_disconnected_rivers(side);

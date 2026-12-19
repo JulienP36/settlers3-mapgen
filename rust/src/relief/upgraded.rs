@@ -8,7 +8,7 @@ use super::{
     surface,
     upgraded_objects::ObjectPass,
     upgraded_resources, ClassicRelief, DepartureMode, Geography, IslandTerrain, MirrorMode,
-    PlayerStarts, StartArea, SurfaceTerrain,
+    PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, SurfaceTerrain,
 };
 
 pub struct UpgradedGround {
@@ -40,23 +40,45 @@ impl UpgradedGround {
         geography: Geography,
         mirror: MirrorMode,
     ) -> Result<Self, String> {
+        Self::generate_with_rivers(
+            side,
+            seed,
+            geography,
+            mirror,
+            RiverProfile::preset(geography),
+        )
+    }
+
+    pub(super) fn generate_with_rivers(
+        side: usize,
+        seed: u32,
+        geography: Geography,
+        mirror: MirrorMode,
+        profile: RiverProfile,
+    ) -> Result<Self, String> {
         let surface = match geography {
             Geography::Classic => {
                 let relief = ClassicRelief::generate_finished_with_mirror(side, seed, mirror)
                     .map_err(|error| error.to_string())?;
-                let (_, rivers) = relief.route_rivers().map_err(|error| error.to_string())?;
+                let (_, rivers) = relief
+                    .route_rivers_with_profile(profile)
+                    .map_err(|error| error.to_string())?;
                 let transitions = rivers.transitions();
-                surface::apply_upgraded(
+                let mut surface = surface::apply_upgraded(
                     side,
                     relief.relaxed(),
                     mirror,
                     &rivers,
                     transitions.ids(),
                     &[],
-                )
+                );
+                if profile.algorithm == RiverAlgorithm::Improved {
+                    surface.prune_disconnected_rivers();
+                }
+                surface
             }
             Geography::Continental => {
-                let (height, rivers, transitions) = continental_terrain(side, seed)?;
+                let (height, rivers, transitions) = continental_terrain(side, seed, profile)?;
                 let mut surface =
                     surface::apply_upgraded(side, &height, mirror, &rivers, transitions.ids(), &[]);
                 surface.prune_disconnected_rivers();
