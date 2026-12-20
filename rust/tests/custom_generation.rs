@@ -1,6 +1,6 @@
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
-    PlayerOptions, RiverAlgorithm, RiverProfile,
+    PlayerOptions, RiverAlgorithm, RiverProfile, TerrainFamily,
 };
 
 fn request(engine: EngineMode, geography: Geography) -> MapRequest {
@@ -92,6 +92,55 @@ fn custom_rivers_use_the_selected_tracer_and_keep_default_maps_identical() {
             };
             r.custom_resources.as_mut().unwrap().rivers = Some(rivers);
             assert_ne!(r.generate().unwrap().map.area(), standard.map.area());
+        }
+    }
+}
+
+#[test]
+fn secondary_terrain_rates_change_native_passes_on_all_geographies() {
+    fn is_secondary(id: u8) -> bool {
+        matches!(id, 18..=21 | 23..=24 | 34 | 64..=65 | 80..=81 | 144..=145)
+    }
+
+    for geography in [
+        Geography::Classic,
+        Geography::Continental,
+        Geography::Islands(IslandKind::IndividualSimplex),
+    ] {
+        for engine in [EngineMode::Classic, EngineMode::Upgraded] {
+            let mut r = request(engine, geography);
+            // Romans have no mini-swamp package, so all secondary families can vanish.
+            for player in &mut r.players {
+                player.nation = 0;
+            }
+            let standard = r.generate().unwrap();
+            let baseline = CustomResources::preset(engine);
+            r.custom_resources = Some(baseline.clone());
+            assert_eq!(r.generate().unwrap().map.area(), standard.map.area());
+            let mut profile = baseline.clone();
+            for family in TerrainFamily::ALL {
+                profile.terrains.rate_mut(family).enabled = false;
+            }
+            r.custom_resources = Some(profile.clone());
+            let bare = r.generate().unwrap();
+            assert!(bare
+                .map
+                .area()
+                .chunks_exact(6)
+                .all(|cell| !is_secondary(cell[1])));
+            assert_ne!(bare.map.area(), standard.map.area());
+
+            let details = profile.terrains.rate_mut(TerrainFamily::Details);
+            details.enabled = true;
+            details.rate_percent = 500.0;
+            r.custom_resources = Some(profile);
+            let restored = r.generate().unwrap();
+            assert!(restored
+                .map
+                .area()
+                .chunks_exact(6)
+                .any(|cell| matches!(cell[1], 18 | 19 | 34)));
+            assert_eq!(restored.map.area(), r.generate().unwrap().map.area());
         }
     }
 }

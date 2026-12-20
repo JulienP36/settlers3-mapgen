@@ -7,8 +7,9 @@ use super::{
     seed_stream::SeedStream,
     surface,
     upgraded_objects::ObjectPass,
-    upgraded_resources, ClassicRelief, DepartureMode, Geography, IslandTerrain, MirrorMode,
-    PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, SurfaceTerrain,
+    upgraded_resources, ClassicRelief, DepartureMode, EngineMode, Geography, IslandTerrain,
+    MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, SurfaceTerrain,
+    TerrainProfile,
 };
 
 pub struct UpgradedGround {
@@ -40,21 +41,23 @@ impl UpgradedGround {
         geography: Geography,
         mirror: MirrorMode,
     ) -> Result<Self, String> {
-        Self::generate_with_rivers(
+        Self::generate_with_profiles(
             side,
             seed,
             geography,
             mirror,
             RiverProfile::preset(geography),
+            TerrainProfile::preset(EngineMode::Upgraded),
         )
     }
 
-    pub(super) fn generate_with_rivers(
+    pub(super) fn generate_with_profiles(
         side: usize,
         seed: u32,
         geography: Geography,
         mirror: MirrorMode,
         profile: RiverProfile,
+        terrain: TerrainProfile,
     ) -> Result<Self, String> {
         let surface = match geography {
             Geography::Classic => {
@@ -71,6 +74,7 @@ impl UpgradedGround {
                     &rivers,
                     transitions.ids(),
                     &[],
+                    terrain,
                 );
                 if profile.algorithm == RiverAlgorithm::Improved {
                     surface.prune_disconnected_rivers();
@@ -79,8 +83,15 @@ impl UpgradedGround {
             }
             Geography::Continental => {
                 let (height, rivers, transitions) = continental_terrain(side, seed, profile)?;
-                let mut surface =
-                    surface::apply_upgraded(side, &height, mirror, &rivers, transitions.ids(), &[]);
+                let mut surface = surface::apply_upgraded(
+                    side,
+                    &height,
+                    mirror,
+                    &rivers,
+                    transitions.ids(),
+                    &[],
+                    terrain,
+                );
                 surface.prune_disconnected_rivers();
                 surface
             }
@@ -102,6 +113,7 @@ impl UpgradedGround {
         island: &IslandTerrain,
         nations: &[u8],
         pr: &mut PythonRandom,
+        terrain: TerrainProfile,
     ) -> Self {
         use super::{
             island_bonuses::paint_with_rng,
@@ -127,6 +139,7 @@ impl UpgradedGround {
             &island.rivers,
             &ids,
             &protected,
+            terrain,
         );
         surface.prune_disconnected_rivers();
         Self {

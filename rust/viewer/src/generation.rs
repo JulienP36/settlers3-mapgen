@@ -8,12 +8,13 @@ use std::{
 use eframe::egui::{self, Context};
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
-    PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile, SIZES_AND_PLAYERS,
+    PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile, TerrainFamily, TerrainProfile,
+    SIZES_AND_PLAYERS,
 };
 
 use crate::{
     appearance::{icon, tr, Language, Sprites},
-    custom::{Custom, CustomPanel},
+    custom::{terrain_label, Custom, CustomPanel},
     relief_view::NATIONS,
     MapImage,
 };
@@ -596,6 +597,16 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
                 rivers.rate_percent
             );
         }
+        if p.terrains != TerrainProfile::preset(request.engine) {
+            let rates = TerrainFamily::ALL.map(|family| {
+                format!(
+                    "{} {} %",
+                    terrain_label(family),
+                    p.terrains.rate(family).effective()
+                )
+            });
+            let _ = write!(recipe, "\nTerrains : {}", rates.join(" · "));
+        }
     }
     (name, recipe)
 }
@@ -693,6 +704,31 @@ pub(crate) fn open(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_edits_switch_to_custom_and_reset_restores_the_standard_mode() {
+        let mut generation = Generation {
+            engine: EngineMode::Upgraded,
+            ..Generation::default()
+        };
+        let mut edited = Custom::from_base(EngineMode::Upgraded);
+        edited.profile.terrains.rate_mut(TerrainFamily::Mud).enabled = false;
+        generation.apply_generator_edit(edited);
+
+        let settings = generation.configuration(false);
+        assert!(settings.engine == EngineMode::Upgraded);
+        assert!(
+            !settings
+                .custom_resources
+                .unwrap()
+                .terrains
+                .rate(TerrainFamily::Mud)
+                .enabled
+        );
+
+        generation.apply_generator_edit(Custom::from_base(EngineMode::Upgraded));
+        assert!(generation.configuration(false).custom_resources.is_none());
+    }
 
     #[test]
     fn editing_only_rivers_uses_custom_and_reset_restores_the_standard_mode() {

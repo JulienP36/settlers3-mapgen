@@ -65,7 +65,7 @@ pub use playable::{
 };
 pub use player_starts::{select_spacing_starts, PlayerStarts};
 pub use rivers::{RiverAlgorithm, RiverProfile, RiverTerrain};
-pub use surface::SurfaceTerrain;
+pub use surface::{SurfaceTerrain, TerrainFamily, TerrainProfile, TerrainRate};
 pub use transitions::TransitionTerrain;
 pub use upgraded::{UpgradedGround, UpgradedObjects, UpgradedResources};
 
@@ -203,16 +203,28 @@ pub struct TerrainStages {
 impl FinishedRelief {
     /// The surface is ready for content placement, with the working ocean edge.
     pub fn terrain_stages(&self) -> Result<TerrainStages, ReliefError> {
-        self.terrain_stages_with_rivers(RiverProfile::preset(Geography::Classic))
+        self.terrain_stages_with_profiles(
+            RiverProfile::preset(Geography::Classic),
+            TerrainProfile::preset(EngineMode::Classic),
+        )
     }
 
-    fn terrain_stages_with_rivers(
+    fn terrain_stages_with_profiles(
         &self,
         profile: RiverProfile,
+        terrain: TerrainProfile,
     ) -> Result<TerrainStages, ReliefError> {
         let (primary, rivers) = self.route_rivers_with_profile(profile)?;
         let transitions = rivers.transitions();
-        let mut surface = surface::apply(self, &rivers, &transitions);
+        let mut surface = surface::apply_fields(
+            self.initial.side(),
+            self.relaxed(),
+            self.mirror,
+            &rivers,
+            transitions.ids(),
+            &[],
+            terrain,
+        );
         if profile.algorithm == RiverAlgorithm::Improved {
             surface.prune_disconnected_rivers();
         }

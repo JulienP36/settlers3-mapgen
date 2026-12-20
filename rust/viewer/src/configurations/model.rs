@@ -2,7 +2,7 @@
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, DepositVariation, EngineMode, FishProfile, Geography,
     IslandKind, MineralAlgorithm, MineralProfile, MirrorMode, RiverAlgorithm, RiverProfile,
-    SIZES_AND_PLAYERS,
+    TerrainFamily, TerrainProfile, TerrainRate, SIZES_AND_PLAYERS,
 };
 use serde_json::{json, Value};
 use std::{
@@ -73,6 +73,19 @@ fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
         };
         value["rivers"] = json!({"algorithm": algorithm, "rate_percent": rivers.rate_percent});
     }
+    if p.terrains != TerrainProfile::preset(engine) {
+        let terrains: serde_json::Map<String, Value> = TerrainFamily::ALL
+            .into_iter()
+            .map(|family| {
+                let rate = p.terrains.rate(family);
+                (
+                    family.key().into(),
+                    json!({"enabled": rate.enabled, "rate_percent": rate.rate_percent}),
+                )
+            })
+            .collect();
+        value["terrains"] = Value::Object(terrains);
+    }
     value
 }
 
@@ -134,8 +147,26 @@ fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), Str
             })
         })
         .transpose()?;
+    let mut terrains = TerrainProfile::preset(engine);
+    if let Some(value) = value.get("terrains") {
+        let entries = value.as_object().ok_or_else(error)?;
+        for family in TerrainFamily::ALL {
+            let entry = entries.get(family.key()).ok_or_else(error)?;
+            let enabled = entry["enabled"].as_bool().ok_or_else(error)?;
+            let min = if enabled { 1.0 } else { 0.0 };
+            let rate_percent = entry["rate_percent"]
+                .as_f64()
+                .filter(|rate| (min..=500.0).contains(rate))
+                .ok_or_else(error)?;
+            *terrains.rate_mut(family) = TerrainRate {
+                enabled,
+                rate_percent,
+            };
+        }
+    }
     let profile = CustomResources {
         rivers,
+        terrains,
         minerals: MineralProfile {
             algorithm,
             occupancy_percent: pct(&m["occupancy"])?,
@@ -643,6 +674,23 @@ mod tests {
             algorithm: RiverAlgorithm::Improved,
             rate_percent: 350.0,
         });
+        // Old Rust profiles omit the terrains key and inherit engine defaults.
+        settings.custom_resources = Some(profile.clone());
+        let previous = settings.document();
+        assert!(previous["resource_profile"].get("terrains").is_none());
+        assert_eq!(
+            inspect_resources(&previous["resource_profile"])
+                .unwrap()
+                .1
+                .terrains,
+            profile.terrains
+        );
+
+        profile.terrains.rate_mut(TerrainFamily::Desert).enabled = false;
+        profile
+            .terrains
+            .rate_mut(TerrainFamily::Details)
+            .rate_percent = 250.5;
         settings.custom_resources = Some(profile);
         let entry = Entry::new_native("Personnalisé".into(), settings.clone()).unwrap();
         assert_eq!(entry.payload["mode"], "custom");

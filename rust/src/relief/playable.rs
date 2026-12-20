@@ -3,6 +3,7 @@
 use super::{
     select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, CustomResources, IslandCheck,
     IslandGeometry, IslandKind, IslandTerrain, MirrorMode, RiverProfile, StartArea, SurfaceTerrain,
+    TerrainFamily, TerrainProfile,
 };
 use crate::{
     export::{ExportGoods, ExportSlot},
@@ -95,6 +96,14 @@ impl MapRequest {
         }
         if !(0.0..=500.0).contains(&self.river_profile().rate_percent) {
             return Err("Le taux global de rivières doit être compris entre 0 et 500 %.".into());
+        }
+        let terrain = self.terrain_profile();
+        if TerrainFamily::ALL.into_iter().any(|family| {
+            let rate = terrain.rate(family);
+            let min = if rate.enabled { 1.0 } else { 0.0 };
+            !(min..=500.0).contains(&rate.rate_percent)
+        }) {
+            return Err("Les taux des terrains doivent être compris entre 1 et 500 % quand ils sont actifs.".into());
         }
         let players = self.players.len();
         if !SIZES_AND_PLAYERS
@@ -191,6 +200,13 @@ impl MapRequest {
             .unwrap_or_else(|| RiverProfile::preset(self.geography))
     }
 
+    fn terrain_profile(&self) -> TerrainProfile {
+        self.custom_resources.as_ref().map_or_else(
+            || TerrainProfile::preset(self.engine),
+            |profile| profile.terrains,
+        )
+    }
+
     fn classic_resource_override(
         &self,
         terrain: &[u8],
@@ -232,15 +248,17 @@ impl MapRequest {
                     .map_err(|error| error.to_string())?;
             let mut error = None;
             let content = terrain
-                .finish_content_with_resources(&nations, |ids, protected| {
-                    match self.classic_resource_override(ids, Some(protected)) {
+                .finish_content_with_resources(
+                    &nations,
+                    self.terrain_profile(),
+                    |ids, protected| match self.classic_resource_override(ids, Some(protected)) {
                         Ok(field) => field,
                         Err(message) => {
                             error = Some(message);
                             None
                         }
-                    }
-                })
+                    },
+                )
                 .map_err(|error| error.to_string())?;
             if let Some(error) = error {
                 return Err(error);
@@ -258,7 +276,12 @@ impl MapRequest {
         )
         .map_err(|error| error.to_string())?;
         let mut pr = super::python_random::PythonRandom::from_seed(self.seed);
-        let ground = super::UpgradedGround::from_islands(&terrain, &nations, &mut pr);
+        let ground = super::UpgradedGround::from_islands(
+            &terrain,
+            &nations,
+            &mut pr,
+            self.terrain_profile(),
+        );
         let mut resources = if let Some(p) = self.active_custom_resources() {
             ground.custom_resources(p, &mut pr)?
         } else {
@@ -276,12 +299,13 @@ impl MapRequest {
         &self,
         teams: &[u8],
     ) -> Result<(StartArea, Vec<Option<(u32, u32)>>, Vec<IslandCheck>), String> {
-        let ground = super::UpgradedGround::generate_with_rivers(
+        let ground = super::UpgradedGround::generate_with_profiles(
             self.side,
             self.seed,
             self.geography,
             self.mirror,
             self.river_profile(),
+            self.terrain_profile(),
         )?;
         let mut resources = if let Some(p) = self.active_custom_resources() {
             ground.custom_resources(
@@ -329,6 +353,7 @@ impl MapRequest {
             &rivers,
             transitions.ids(),
             &[],
+            self.terrain_profile(),
         ))
     }
 
@@ -364,7 +389,9 @@ impl MapRequest {
             self.continental_surface()?
         } else {
             ClassicRelief::generate_finished_with_mirror(self.side, self.seed, self.mirror)
-                .and_then(|grid| grid.terrain_stages_with_rivers(self.river_profile()))
+                .and_then(|grid| {
+                    grid.terrain_stages_with_profiles(self.river_profile(), self.terrain_profile())
+                })
                 .map_err(|error| error.to_string())?
                 .surface
         };

@@ -5,7 +5,7 @@ use crate::{
 use eframe::egui::{self, Align, Button, Frame, RichText, Ui};
 use mapgen_edm::relief::{
     CustomResources, DepositVariation, EngineMode, FishProfile, Geography, MineralAlgorithm,
-    MineralProfile, RiverAlgorithm, RiverProfile,
+    MineralProfile, RiverAlgorithm, RiverProfile, TerrainFamily, TerrainProfile,
 };
 
 const SECTIONS: [&str; 8] = [
@@ -71,6 +71,12 @@ impl Custom {
             }
             if self.profile.fish == old.fish {
                 self.profile.fish = new.fish;
+            }
+            for family in TerrainFamily::ALL {
+                let rate = self.profile.terrains.rate_mut(family);
+                if *rate == old.terrains.rate(family) {
+                    *rate = new.terrains.rate(family);
+                }
             }
             self.base = selected;
         }
@@ -152,7 +158,7 @@ impl CustomPanel {
             custom.profile.minerals != preset.minerals,
             custom.profile.fish != preset.fish,
             custom.profile.rivers != preset.rivers,
-            false,
+            custom.profile.terrains != preset.terrains,
             false,
             false,
             false,
@@ -350,6 +356,7 @@ impl CustomPanel {
                                 0 => custom.profile.minerals.clone_from(&preset.minerals),
                                 1 => custom.profile.fish.clone_from(&preset.fish),
                                 2 => custom.profile.rivers = preset.rivers,
+                                3 => custom.profile.terrains = preset.terrains,
                                 _ => {}
                             }
                         }
@@ -364,6 +371,7 @@ impl CustomPanel {
                         0 => minerals(ui, sprites, &mut custom.profile.minerals),
                         1 => fish(ui, &mut custom.profile.fish),
                         2 => rivers(ui, custom.profile.rivers.as_mut().unwrap()),
+                        3 => terrains(ui, &mut custom.profile.terrains),
                         _ => {
                             ui.weak(tr(
                                 ui,
@@ -519,6 +527,38 @@ fn rivers(ui: &mut Ui, profile: &mut RiverProfile) {
             ui,
             "0 % désactive les rivières. 100 % applique le taux standard.",
         ));
+    });
+}
+
+pub(crate) fn terrain_label(family: TerrainFamily) -> &'static str {
+    match family {
+        TerrainFamily::Mud => "Boue",
+        TerrainFamily::Desert => "Désert",
+        TerrainFamily::DryGrass => "Herbe sèche",
+        TerrainFamily::Details => "Détails décoratifs",
+        TerrainFamily::Swamp => "Marais",
+    }
+}
+
+fn terrains(ui: &mut Ui, profile: &mut TerrainProfile) {
+    egui::Grid::new("secondary terrain families").show(ui, |ui| {
+        for family in TerrainFamily::ALL {
+            let rate = profile.rate_mut(family);
+            ui.checkbox(&mut rate.enabled, tr(ui, terrain_label(family)));
+            if rate.enabled {
+                rate.rate_percent = rate.rate_percent.max(1.0);
+                ui.add(
+                    egui::DragValue::new(&mut rate.rate_percent)
+                        .range(1.0..=500.0)
+                        .fixed_decimals(1)
+                        .speed(1.0)
+                        .suffix(" %"),
+                );
+            } else {
+                ui.add_enabled(false, egui::Button::new("0.0 %"));
+            }
+            ui.end_row();
+        }
     });
 }
 

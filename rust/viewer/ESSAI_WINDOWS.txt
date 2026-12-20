@@ -206,7 +206,7 @@ Aperçus interactifs (15 décembre)
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
 
-Générateur R3 · Grille / Liste latérale
+Générateur R4 · Grille / Liste latérale
 - Choisir le mode Classique et ouvrir Générateur. Dans Poissons, passer le
   remplissage de 36,5 % à 40 %. Le mode devient Personnalisé. Remettre
   36,5 % pour revenir à Classique.
@@ -222,4 +222,9 @@ Générateur R3 · Grille / Liste latérale
   Passer le taux à 0 %, générer et vérifier l’absence de rivières. Essayer
   aussi l’autre algorithme, puis réinitialiser et vérifier le retour au mode
   standard. Enregistrer et recharger une configuration avec un taux modifié.
-- Les cinq autres sections affichent leur état de portage.
+- Dans Terrains, essayer chacune des cinq familles en Grille et en Liste
+  latérale. En Amélioré, Boue et Désert démarrent à 50 %. Désactiver
+  Désert et produire la carte avec le même seed. Le désert doit disparaître.
+  Réactiver, vérifier le taux mémorisé et le retour au mode standard.
+  Enregistrer puis recharger une configuration avec une famille désactivée.
+- Les quatre autres sections affichent leur état de portage.

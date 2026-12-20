@@ -5,7 +5,8 @@ use super::{
     island_bonuses::{components, paint},
     island_resources,
     player_starts::{dilate, index, validate_final, HEX, START_OFFSETS},
-    IslandKind, IslandTerrain, MirrorMode, NativeContent, StartArea, StartError,
+    EngineMode, IslandKind, IslandTerrain, MirrorMode, NativeContent, StartArea, StartError,
+    TerrainProfile,
 };
 
 #[derive(Default)]
@@ -39,12 +40,17 @@ impl IslandContent {
 impl IslandTerrain {
     /// Completes the built-in Legacy profile using its single mini-swamp package.
     pub fn finish_content(&self, nations: &[u8]) -> Result<IslandContent, StartError> {
-        self.finish_content_with_resources(nations, |_, _| None)
+        self.finish_content_with_resources(
+            nations,
+            TerrainProfile::preset(EngineMode::Classic),
+            |_, _| None,
+        )
     }
 
     pub(super) fn finish_content_with_resources(
         &self,
         nations: &[u8],
+        profile: TerrainProfile,
         resources: impl FnOnce(&[u8], &[bool]) -> Option<Vec<u8>>,
     ) -> Result<IslandContent, StartError> {
         let positions = &self.starts.players.positions;
@@ -80,6 +86,7 @@ impl IslandTerrain {
             &self.rivers,
             &terrain,
             &terrain_reserved,
+            profile,
         );
         let resources = resources(surface.ids(), &bonus_reservation).unwrap_or_else(|| {
             island_resources::place(side, surface.ids(), &bonus_reservation, self.seed)

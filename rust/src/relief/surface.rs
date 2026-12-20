@@ -1,8 +1,8 @@
 //! Classic Continental terrain families and variants before native content.
 
 use super::{
-    content, terrain_grid::TerrainGrid, FinishedRelief, MirrorMode, NativeContent, NativeRng16,
-    RiverTerrain, TransitionTerrain,
+    content, terrain_grid::TerrainGrid, EngineMode, MirrorMode, NativeContent, NativeRng16,
+    RiverTerrain,
 };
 use crate::preview::terrain_rgb;
 
@@ -10,6 +10,95 @@ const GRASS: u8 = 0x10;
 const ROCK: u8 = 0x20;
 const WORK: u8 = 0xf0;
 const GRASS_BOUNDARY: u8 = 0xf3;
+
+#[derive(Clone, Copy)]
+pub enum TerrainFamily {
+    Mud,
+    Desert,
+    DryGrass,
+    Details,
+    Swamp,
+}
+
+impl TerrainFamily {
+    pub const ALL: [Self; 5] = [
+        Self::Mud,
+        Self::Desert,
+        Self::DryGrass,
+        Self::Details,
+        Self::Swamp,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Mud => "mud",
+            Self::Desert => "desert",
+            Self::DryGrass => "dry_grass",
+            Self::Details => "details",
+            Self::Swamp => "swamp",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TerrainRate {
+    pub enabled: bool,
+    pub rate_percent: f64,
+}
+
+impl TerrainRate {
+    pub fn effective(self) -> f64 {
+        if self.enabled {
+            self.rate_percent
+        } else {
+            0.0
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct TerrainProfile {
+    rates: [TerrainRate; 5],
+}
+
+impl TerrainProfile {
+    pub fn preset(engine: EngineMode) -> Self {
+        let mut profile = Self {
+            rates: [TerrainRate {
+                enabled: true,
+                rate_percent: 100.0,
+            }; 5],
+        };
+        if engine == EngineMode::Upgraded {
+            for family in [TerrainFamily::Mud, TerrainFamily::Desert] {
+                profile.rate_mut(family).rate_percent = 50.0;
+            }
+        }
+        profile
+    }
+
+    pub fn rate(&self, family: TerrainFamily) -> TerrainRate {
+        self.rates[family as usize]
+    }
+
+    pub fn rate_mut(&mut self, family: TerrainFamily) -> &mut TerrainRate {
+        &mut self.rates[family as usize]
+    }
+
+    pub(super) fn normalized(mut self, engine: EngineMode) -> Self {
+        let preset = Self::preset(engine);
+        for family in TerrainFamily::ALL {
+            let rate = self.rate_mut(family);
+            rate.rate_percent = if rate.rate_percent.is_finite() {
+                let min = if rate.enabled { 1.0 } else { 0.0 };
+                (rate.rate_percent.clamp(min, 500.0) * 10.0).round_ties_even() / 10.0
+            } else {
+                preset.rate(family).rate_percent
+            };
+        }
+        self
+    }
+}
 
 pub struct SurfaceTerrain {
     side: usize,
@@ -217,6 +306,7 @@ impl SurfaceTerrain {
 
 #[derive(Clone, Copy)]
 struct Family {
+    name: TerrainFamily,
     target: u8,
     /// (Brush coefficient, expansion passes), in draw order.
     operations: &'static [(usize, usize)],
@@ -225,67 +315,30 @@ struct Family {
 
 const FAMILIES: [Family; 4] = [
     Family {
+        name: TerrainFamily::Desert,
         target: 0x40,
         operations: &[(2, 5), (1, 6)],
         transition: Some([0x14, 0x41]),
     },
     Family {
+        name: TerrainFamily::Swamp,
         target: 0x50,
         operations: &[(1, 2), (1, 2), (1, 1)],
         transition: Some([0x15, 0x51]),
     },
     Family {
+        name: TerrainFamily::Mud,
         target: 0x90,
         operations: &[(1, 3), (1, 3)],
         transition: Some([0x17, 0x91]),
     },
     Family {
+        name: TerrainFamily::DryGrass,
         target: 0x18,
         operations: &[(3, 2), (2, 2), (1, 3)],
         transition: None,
     },
 ];
-
-// R4 scales the brush coefficients by 50% and expansions by 0.5^0.75
-// for desert and mud. The resulting integer plans are fixed for this preset.
-const UPGRADED_FAMILIES: [Family; 4] = [
-    Family {
-        operations: &[(1, 3), (1, 4)],
-        ..FAMILIES[0]
-    },
-    FAMILIES[1],
-    Family {
-        operations: &[(1, 2), (1, 2)],
-        ..FAMILIES[2]
-    },
-    FAMILIES[3],
-];
-
-pub(super) fn apply(
-    relief: &FinishedRelief,
-    rivers: &RiverTerrain,
-    transitions: &TransitionTerrain,
-) -> SurfaceTerrain {
-    apply_fields(
-        relief.initial.side(),
-        relief.relaxed(),
-        relief.mirror,
-        rivers,
-        transitions.ids(),
-        &[],
-    )
-}
-
-pub(super) fn apply_fields(
-    side: usize,
-    height: &[u8],
-    mirror: MirrorMode,
-    rivers: &RiverTerrain,
-    terrain: &[u8],
-    protected: &[bool],
-) -> SurfaceTerrain {
-    apply_surface(side, height, mirror, rivers, terrain, protected, &FAMILIES)
-}
 
 pub(super) fn apply_upgraded(
     side: usize,
@@ -294,16 +347,9 @@ pub(super) fn apply_upgraded(
     rivers: &RiverTerrain,
     terrain: &[u8],
     protected: &[bool],
+    profile: TerrainProfile,
 ) -> SurfaceTerrain {
-    let mut surface = apply_surface(
-        side,
-        height,
-        mirror,
-        rivers,
-        terrain,
-        protected,
-        &UPGRADED_FAMILIES,
-    );
+    let mut surface = apply_fields(side, height, mirror, rivers, terrain, protected, profile);
     for (i, variant) in surface.variants.iter_mut().enumerate() {
         if mirror.reserved(side, i) {
             *variant = 0;
@@ -317,14 +363,14 @@ pub(super) fn apply_upgraded(
     surface
 }
 
-fn apply_surface(
+pub(super) fn apply_fields(
     side: usize,
     height: &[u8],
     mirror: MirrorMode,
     rivers: &RiverTerrain,
     terrain: &[u8],
     protected: &[bool],
-    families: &[Family],
+    profile: TerrainProfile,
 ) -> SurfaceTerrain {
     let mut terrain = TerrainGrid {
         side,
@@ -332,8 +378,18 @@ fn apply_surface(
     };
     let [a, b, c] = rivers.rng_state;
     let mut rng = NativeRng16 { a, b, c };
-    for &family in families {
-        apply_family(&mut terrain, rivers.variants(), &mut rng, family, protected);
+    for family in FAMILIES {
+        let rate = profile.rate(family.name).effective();
+        if rate > 0.0 {
+            apply_family(
+                &mut terrain,
+                rivers.variants(),
+                &mut rng,
+                family,
+                rate,
+                protected,
+            );
+        }
     }
     let mut variants = rivers.variants().to_vec();
     if mirror != MirrorMode::None {
@@ -343,8 +399,23 @@ fn apply_surface(
             }
         }
     }
-    let detail_hits = [(GRASS, 0x12), (GRASS, 0x13), (ROCK, 0x22)]
-        .map(|(from, to)| brush(&mut terrain, &variants, &mut rng, from, to, 2, protected));
+    let detail_rate = profile.rate(TerrainFamily::Details).effective();
+    let detail_hits = if detail_rate > 0.0 {
+        let coefficient = scale_count(2, detail_rate / 100.0);
+        [(GRASS, 0x12), (GRASS, 0x13), (ROCK, 0x22)].map(|(from, to)| {
+            brush(
+                &mut terrain,
+                &variants,
+                &mut rng,
+                from,
+                to,
+                coefficient,
+                protected,
+            )
+        })
+    } else {
+        [0; 3]
+    };
 
     SurfaceTerrain {
         side,
@@ -362,8 +433,15 @@ fn apply_family(
     variants: &[u8],
     rng: &mut NativeRng16,
     family: Family,
+    rate: f64,
     protected: &[bool],
 ) {
+    let brush_factor = rate / 100.0;
+    let expansion_factor = if brush_factor < 1.0 {
+        libm::pow(brush_factor, 0.75)
+    } else {
+        1.0 + ((brush_factor - 1.0) * 0.2).min(0.8)
+    };
     protect_grass_boundary(terrain);
     for &(coefficient, expansions) in family.operations {
         brush(
@@ -372,10 +450,10 @@ fn apply_family(
             rng,
             GRASS,
             family.target,
-            coefficient,
+            scale_count(coefficient, brush_factor),
             protected,
         );
-        for _ in 0..expansions {
+        for _ in 0..scale_count(expansions, expansion_factor) {
             terrain.replace_touching_except(GRASS, family.target, WORK, protected);
             terrain.replace(WORK, family.target);
         }
@@ -388,6 +466,10 @@ fn apply_family(
         terrain.replace_touching(family.target, GRASS, outer);
         terrain.replace_touching(family.target, outer, inner);
     }
+}
+
+fn scale_count(count: usize, factor: f64) -> usize {
+    ((count as f64 * factor).round_ties_even() as usize).max(1)
 }
 
 pub(super) fn swamp_footprint_field(seed: u32) -> TerrainGrid {
@@ -404,6 +486,7 @@ pub(super) fn swamp_footprint_field(seed: u32) -> TerrainGrid {
         &vec![0; side * side],
         &mut rng,
         FAMILIES[1],
+        100.0,
         &[],
     );
     terrain
