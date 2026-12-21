@@ -4,7 +4,7 @@ use super::{
     player_starts::{dilate, hex_distance, index, Point, HEX},
     quota_seed,
     seed_stream::SeedStream,
-    PlayerStarts,
+    EngineMode, PlayerStarts, SaplingPlacement, TreeProfile,
 };
 
 const ADULTS: [u8; 12] = [68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 80, 81];
@@ -240,30 +240,17 @@ impl<'a> ObjectPass<'a> {
                 }
             }
         }
-        let sum: f64 = WEIGHTS.iter().map(|&w| f64::from(w)).sum();
-        let mut cdf = Vec::new();
-        let mut cumulative = 0.0;
-        for &weight in &WEIGHTS {
-            cumulative += f64::from(weight) / sum;
-            cdf.push(cumulative);
-        }
-        for value in &mut cdf {
-            *value /= cumulative;
-        }
-        let draw = |rng: &mut SeedStream| {
-            let value = rng.uniform(0.0, 1.0);
-            ADULTS[cdf.partition_point(|&cutoff| cutoff <= value)]
-        };
-        let mut adults = self.place(rng, clustered, 3, |i| inner[i], draw);
-        adults += self.place(rng, clustered - adults, 3, |i| forest[i], draw);
+        let draw = adult_tree_draw();
+        let mut adults = self.place(rng, clustered, 3, |i| inner[i], &draw);
+        adults += self.place(rng, clustered - adults, 3, |i| forest[i], &draw);
         adults += self.place(
             rng,
             adult_target - adults,
             2,
             |i| grass[i] && !forest[i],
-            draw,
+            &draw,
         );
-        self.place(rng, adult_target - adults, 2, |i| grass[i], draw);
+        self.place(rng, adult_target - adults, 2, |i| grass[i], &draw);
 
         let clustered_saplings = (saplings as f64 * 0.76).round_ties_even() as usize;
         let mut placed = self.place(rng, clustered_saplings, 3, |i| inner[i], |_| 84);
@@ -287,6 +274,180 @@ impl<'a> ObjectPass<'a> {
         self.place(rng, palms, 2, |i| desert[i], |r| 78 + r.below(2) as u8);
     }
 
+    pub(super) fn custom_trees(
+        &mut self,
+        rng: &mut SeedStream,
+        profile: TreeProfile,
+        engine: EngineMode,
+        players: usize,
+    ) {
+        let upgraded = engine == EngineMode::Upgraded;
+        let (adult_base, palm_base, palm_support): (f64, f64, &[u8]) = if upgraded {
+            (2736.0, 8.0, &DESERT)
+        } else if players <= 8 {
+            (2702.0, 22.0, &[64])
+        } else {
+            (2678.0, 19.0, &[64])
+        };
+        let pool = self.quota("trees.pool", adult_base, &[16], profile.base_quota_percent);
+        let saplings = profile.saplings;
+        let (adult_target, small_target) = if !saplings.enabled {
+            (pool, 0)
+        } else if saplings.in_global_pool {
+            let small = share(pool, saplings.global_share_percent);
+            (pool - small, small)
+        } else {
+            (
+                pool,
+                self.quota("trees.saplings", adult_base, &[16], saplings.quota_percent),
+            )
+        };
+        let grass: Vec<_> = (0..self.terrain.len())
+            .map(|i| self.terrain[i] == 16 && !self.core[i])
+            .collect();
+        let forest_settings = profile.forests;
+        let clustered = if forest_settings.enabled {
+            share(adult_target, forest_settings.share_percent)
+        } else {
+            0
+        };
+        let mut forest = vec![false; grass.len()];
+        let mut inner = vec![false; grass.len()];
+        let mut regions = Vec::new();
+        if clustered > 0 {
+            let points: Vec<_> = (0..grass.len())
+                .filter(|&i| {
+                    grass[i]
+                        && self.objects[i] == 0
+                        && !self.collision.as_ref().is_some_and(|mask| mask[i])
+                })
+                .collect();
+            let count = ((clustered as f64 / forest_settings.trees_per_forest).round_ties_even()
+                as usize)
+                .max(1)
+                .min(points.len());
+            for selected in rng.choice(points.len(), count) {
+                let i = points[selected];
+                let center = ((i % self.side) as i32, (i / self.side) as i32);
+                let radius = if upgraded {
+                    7 + rng.below(6) as i32
+                } else {
+                    12
+                };
+                let inner_radius = if upgraded {
+                    (radius - 2).max(4)
+                } else {
+                    radius
+                };
+                for (j, distance) in disk(self.side, center, radius) {
+                    if grass[j] {
+                        forest[j] = true;
+                        inner[j] |= distance <= inner_radius;
+                    }
+                }
+                regions.push((center, inner_radius));
+            }
+        }
+        let draw = adult_tree_draw();
+        let mut clustered_placed = if upgraded && forest_settings.variation_percent == 0.0 {
+            self.place(rng, clustered, 3, |i| inner[i], &draw)
+        } else {
+            let quotas = forest_quotas(
+                rng,
+                clustered,
+                regions.len(),
+                forest_settings.variation_percent,
+            );
+            regions
+                .iter()
+                .zip(quotas)
+                .map(|(&(center, radius), quota)| {
+                    let points = disk(self.side, center, radius)
+                        .map(|(i, _)| i)
+                        .filter(|&i| {
+                            grass[i]
+                                && self.objects[i] == 0
+                                && !self.collision.as_ref().is_some_and(|mask| mask[i])
+                        })
+                        .collect::<Vec<_>>();
+                    self.place_points(rng, quota, 3, &points, &draw)
+                })
+                .sum()
+        };
+        if upgraded {
+            clustered_placed +=
+                self.place(rng, clustered - clustered_placed, 3, |i| forest[i], &draw);
+        }
+        let adults = clustered_placed
+            + self.place(
+                rng,
+                adult_target - clustered_placed,
+                3,
+                |i| grass[i] && !forest[i],
+                &draw,
+            );
+        self.place(rng, adult_target - adults, 3, |i| grass[i], &draw);
+
+        match saplings.placement {
+            SaplingPlacement::Everywhere => {
+                self.place(rng, small_target, 3, |i| grass[i], |_| 84);
+            }
+            SaplingPlacement::OutsideForests => {
+                self.place(rng, small_target, 3, |i| grass[i] && !forest[i], |_| 84);
+            }
+            SaplingPlacement::ForestsOnly => {
+                let clustered = if upgraded {
+                    share(small_target, 76.0)
+                } else {
+                    0
+                };
+                let mut placed = self.place(rng, clustered, 3, |i| inner[i], |_| 84);
+                placed += self.place(rng, small_target - placed, 3, |i| forest[i], |_| 84);
+                if upgraded && placed < small_target {
+                    for (center, _) in regions {
+                        for (i, _) in disk(self.side, center, 16) {
+                            forest[i] |= grass[i];
+                        }
+                    }
+                    self.place(rng, small_target - placed, 3, |i| forest[i], |_| 84);
+                }
+            }
+        }
+        let palms = self.quota(
+            "trees.palms",
+            palm_base,
+            palm_support,
+            profile.palm_quota_percent,
+        );
+        let desert: Vec<_> = (0..self.terrain.len())
+            .map(|i| palm_support.contains(&self.terrain[i]) && !self.core[i])
+            .collect();
+        self.place(rng, palms, 3, |i| desert[i], |r| 78 + r.below(2) as u8);
+    }
+
+    // The Legacy Custom route adds trees after leaving their slots out of the native object pass.
+    pub(super) fn legacy_trees(
+        side: usize,
+        seed: u32,
+        terrain: &'a [u8],
+        protected: &[bool],
+        collision: Vec<bool>,
+        objects: &mut Vec<u8>,
+        profile: TreeProfile,
+        players: usize,
+    ) {
+        let mut pass = Self::new(side, seed, terrain, None, Some(protected));
+        std::mem::swap(&mut pass.objects, objects);
+        pass.collision = Some(collision);
+        pass.custom_trees(
+            &mut SeedStream::from_seed(seed),
+            profile,
+            EngineMode::Classic,
+            players,
+        );
+        std::mem::swap(&mut pass.objects, objects);
+    }
+
     fn place(
         &mut self,
         rng: &mut SeedStream,
@@ -305,6 +466,20 @@ impl<'a> ObjectPass<'a> {
                     && !self.collision.as_ref().is_some_and(|mask| mask[i])
             })
             .collect();
+        self.place_points(rng, target, clearance, &candidates, id)
+    }
+
+    fn place_points(
+        &mut self,
+        rng: &mut SeedStream,
+        target: usize,
+        clearance: i32,
+        candidates: &[usize],
+        id: impl Fn(&mut SeedStream) -> u8,
+    ) -> usize {
+        if target == 0 {
+            return 0;
+        }
         let mut placed = 0;
         for selected in rng.permutation(candidates.len()) {
             let i = candidates[selected];
@@ -373,6 +548,60 @@ impl<'a> ObjectPass<'a> {
         self.place(rng, reefs, 1, |i| sea[i], |r| 111 + r.below(4) as u8);
     }
 }
+fn adult_tree_draw() -> impl Fn(&mut SeedStream) -> u8 {
+    let sum: f64 = WEIGHTS.iter().map(|&w| f64::from(w)).sum();
+    let mut cdf = Vec::new();
+    let mut cumulative = 0.0;
+    for &weight in &WEIGHTS {
+        cumulative += f64::from(weight) / sum;
+        cdf.push(cumulative);
+    }
+    for value in &mut cdf {
+        *value /= cumulative;
+    }
+    move |rng: &mut SeedStream| {
+        let value = rng.uniform(0.0, 1.0);
+        ADULTS[cdf.partition_point(|&cutoff| cutoff <= value)]
+    }
+}
+
+fn share(total: usize, percent: f64) -> usize {
+    (total as f64 * percent / 100.0).round_ties_even() as usize
+}
+
+fn forest_quotas(rng: &mut SeedStream, total: usize, count: usize, variation: f64) -> Vec<usize> {
+    if count == 0 {
+        return Vec::new();
+    }
+    if variation == 0.0 {
+        return (0..count)
+            .map(|i| total / count + usize::from(i < total % count))
+            .collect();
+    }
+    let spread = variation / 100.0;
+    let weights: Vec<_> = (0..count)
+        .map(|_| rng.uniform((1.0 - spread).max(0.01), 1.0 + spread))
+        .collect();
+    let sum: f64 = weights.iter().sum();
+    let expected: Vec<_> = weights
+        .into_iter()
+        .map(|weight| total as f64 * weight / sum)
+        .collect();
+    let mut quotas: Vec<_> = expected.iter().map(|n| n.floor() as usize).collect();
+    let remaining = total - quotas.iter().sum::<usize>();
+    let mut order: Vec<_> = (0..count).collect();
+    order.sort_by(|&a, &b| {
+        expected[b]
+            .fract()
+            .total_cmp(&expected[a].fract())
+            .then(a.cmp(&b))
+    });
+    for index in order.into_iter().take(remaining) {
+        quotas[index] += 1;
+    }
+    quotas
+}
+
 const STONE_FOOTPRINT: [Point; 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1), (1, 1)];
 
 struct StonePass<'a> {
@@ -569,4 +798,47 @@ fn disk(side: usize, (x, y): Point, radius: i32) -> impl Iterator<Item = (usize,
             (distance <= radius).then_some((ny as usize * side + nx as usize, distance))
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_sapling_pools_and_forest_placement_are_applied() {
+        let terrain = vec![16; 128 * 128];
+        let seed = 42;
+        let generate = |profile| {
+            let mut pass = ObjectPass::new(128, seed, &terrain, None, None);
+            pass.custom_trees(
+                &mut SeedStream::from_seed(seed),
+                profile,
+                EngineMode::Upgraded,
+                4,
+            );
+            pass.objects
+        };
+        let mut profile = TreeProfile::preset(EngineMode::Upgraded);
+        profile.forests.enabled = false;
+        profile.saplings.in_global_pool = true;
+        profile.saplings.global_share_percent = 100.0;
+        assert!(generate(profile).iter().all(|&id| id == 0));
+        profile.saplings.placement = SaplingPlacement::OutsideForests;
+        let outside = generate(profile);
+        assert!(outside.contains(&84));
+        assert!(outside.iter().all(|&id| id == 0 || id == 84));
+
+        profile.forests.enabled = true;
+        profile.forests.share_percent = 100.0;
+        profile.forests.trees_per_forest = 5.0;
+        profile.saplings.global_share_percent = 20.0;
+        profile.saplings.placement = SaplingPlacement::ForestsOnly;
+        let uniform = generate(profile);
+        profile.forests.variation_percent = 75.0;
+        let varied = generate(profile);
+        assert!(varied.contains(&84));
+        assert!(varied.iter().any(|id| ADULTS.contains(id)));
+        assert_ne!(uniform, varied);
+        assert_eq!(varied, generate(profile));
+    }
 }

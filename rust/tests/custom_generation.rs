@@ -1,6 +1,6 @@
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
-    PlayerOptions, RiverAlgorithm, RiverProfile, TerrainFamily,
+    PlayerOptions, RiverAlgorithm, RiverProfile, SaplingPlacement, TerrainFamily,
 };
 
 fn request(engine: EngineMode, geography: Geography) -> MapRequest {
@@ -141,6 +141,63 @@ fn secondary_terrain_rates_change_native_passes_on_all_geographies() {
                 .chunks_exact(6)
                 .any(|cell| matches!(cell[1], 18 | 19 | 34)));
             assert_eq!(restored.map.area(), r.generate().unwrap().map.area());
+        }
+    }
+}
+
+#[test]
+fn tree_controls_apply_on_classic_continental_and_island_maps() {
+    fn tree(id: u8) -> bool {
+        matches!(id, 68..=81 | 84)
+    }
+    for geography in [
+        Geography::Classic,
+        Geography::Continental,
+        Geography::Islands(IslandKind::IndividualSimplex),
+    ] {
+        for engine in [EngineMode::Classic, EngineMode::Upgraded] {
+            let mut r = request(engine, geography);
+            let standard = r.generate().unwrap();
+            assert!(standard
+                .map
+                .area()
+                .chunks_exact(6)
+                .any(|cell| tree(cell[2])));
+            let mut profile = CustomResources::preset(engine);
+            profile.trees.base_quota_percent = 0.0;
+            profile.trees.palm_quota_percent = 0.0;
+            profile.trees.saplings.enabled = false;
+            profile.trees.forests.enabled = false;
+            r.custom_resources = Some(profile);
+            let bare = r.generate().unwrap();
+            assert!(bare.map.area().chunks_exact(6).all(|cell| !tree(cell[2])));
+
+            let trees = &mut r.custom_resources.as_mut().unwrap().trees;
+            trees.saplings.enabled = true;
+            trees.saplings.quota_percent = 30.0;
+            trees.saplings.placement = SaplingPlacement::Everywhere;
+            let young = r.generate().unwrap();
+            let cells: Vec<_> = young.map.area().chunks_exact(6).collect();
+            assert!(cells.iter().any(|cell| cell[2] == 84));
+            let targets = [
+                84, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126,
+            ];
+            for (i, cell) in cells.iter().enumerate().filter(|(_, c)| c[2] == 84) {
+                assert_eq!(cell[1], 16);
+                let (x, y) = ((i % r.side) as i32, (i / r.side) as i32);
+                for dy in -2_i32..=2 {
+                    for dx in -2_i32..=2 {
+                        if (dx != 0 || dy != 0) && dx.abs().max(dy.abs()).max((dx - dy).abs()) < 3 {
+                            let (tx, ty) = (x + dx, y + dy);
+                            if (0..r.side as i32).contains(&tx) && (0..r.side as i32).contains(&ty)
+                            {
+                                assert!(!targets
+                                    .contains(&cells[ty as usize * r.side + tx as usize][2]));
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

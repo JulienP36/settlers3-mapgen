@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use super::{MirrorMode, NativeRng16};
+use super::{upgraded_objects::ObjectPass, MirrorMode, NativeRng16, TreeProfile};
 use crate::preview::color;
 
 type Offset = (i32, i32);
@@ -73,6 +73,13 @@ impl Placement {
             collision_cells,
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct LegacyTreeOverride {
+    pub(super) seed: u32,
+    pub(super) players: usize,
+    pub(super) profile: TreeProfile,
 }
 
 #[derive(Default)]
@@ -228,8 +235,50 @@ impl ContentPass<'_> {
         }
     }
 
-    fn place_fixed(&mut self, area_blocks: usize) {
+    fn place_objects(&mut self, area: usize, trees: Option<LegacyTreeOverride>) {
+        self.place_fixed(area, trees.is_some());
+        self.place_ranged(area, trees.is_some());
+        let Some(trees) = trees else { return };
+        let side = self.side as usize;
+        let protected: Vec<_> = (0..self.terrain.len())
+            .map(|i| {
+                let (row, col) = (i / side, i % side);
+                !self.interior(row as i32, col as i32)
+                || self.protected.get(i).copied().unwrap_or(false)
+                // Leave room between a tree and its mirrored copy.
+                || (self.mirror.long() && row.abs_diff(col) < 2)
+                || (self.mirror.short() && (row + col).abs_diff(side - 1) < 3)
+            })
+            .collect();
+        let collision = self
+            .result
+            .flags
+            .iter()
+            .zip(&protected)
+            .map(|(&flag, &reserved)| flag & 1 != 0 || reserved)
+            .collect();
+        ObjectPass::legacy_trees(
+            side,
+            trees.seed,
+            self.terrain,
+            &protected,
+            collision,
+            &mut self.result.objects,
+            trees.profile,
+            trees.players,
+        );
+        for (&id, flag) in self.result.objects.iter().zip(&mut self.result.flags) {
+            if matches!(id, 68..=81 | 84) {
+                *flag |= 1;
+            }
+        }
+    }
+
+    fn place_fixed(&mut self, area_blocks: usize, replace_trees: bool) {
         for placement in FIXED {
+            if replace_trees && matches!(placement.first_id, 68..=81) {
+                continue;
+            }
             let attempts = area_blocks * placement.density / 2;
             for id in placement.first_id..=placement.last_id {
                 self.result.counts.fixed_attempts += attempts;
@@ -244,8 +293,11 @@ impl ContentPass<'_> {
         }
     }
 
-    fn place_ranged(&mut self, area_blocks: usize) {
+    fn place_ranged(&mut self, area_blocks: usize, replace_trees: bool) {
         for placement in RANGED {
+            if replace_trees && matches!(placement.first_id, 68..=81) {
+                continue;
+            }
             for _ in 0..area_blocks * placement.density / 16 {
                 let (base_row, base_col) = self.origin(1);
                 let length = (self.rng.next() & 0x0f) + 4;
@@ -340,11 +392,11 @@ pub(super) fn place(
     terrain: &[u8],
     rng_state: [u16; 3],
     mirror: MirrorMode,
+    trees: Option<LegacyTreeOverride>,
 ) -> NativeContent {
     let area = (side / 64).pow(2);
     let mut pass = prepare(side, terrain, rng_state, mirror);
-    pass.place_fixed(area);
-    pass.place_ranged(area);
+    pass.place_objects(area, trees);
     pass.place_minerals(area);
     pass.place_fish();
     finish(pass)
@@ -355,6 +407,7 @@ pub(super) fn place_with_departures<T, E>(
     terrain: &[u8],
     rng_state: [u16; 3],
     mirror: MirrorMode,
+    trees: Option<LegacyTreeOverride>,
     reserve: impl FnOnce(&[u8]) -> Result<(Vec<bool>, T), E>,
 ) -> Result<(NativeContent, T), E> {
     let area = (side / 64).pow(2);
@@ -363,8 +416,7 @@ pub(super) fn place_with_departures<T, E>(
     pass.place_fish();
     let (protected, selection) = reserve(&pass.result.resources)?;
     pass.protected = protected;
-    pass.place_fixed(area);
-    pass.place_ranged(area);
+    pass.place_objects(area, trees);
     Ok((finish(pass), selection))
 }
 
@@ -374,6 +426,7 @@ pub(super) fn place_island_objects(
     rng_state: [u16; 3],
     protected: Vec<bool>,
     resources: Vec<u8>,
+    trees: Option<LegacyTreeOverride>,
 ) -> NativeContent {
     let area = (side / 64).pow(2);
     let mut pass = prepare(side, terrain, rng_state, MirrorMode::None);
@@ -388,7 +441,6 @@ pub(super) fn place_island_objects(
     }
     pass.result.counts.fish_writes = pass.result.counts.fish_cells;
     pass.result.resources = resources;
-    pass.place_fixed(area);
-    pass.place_ranged(area);
+    pass.place_objects(area, trees);
     finish(pass)
 }

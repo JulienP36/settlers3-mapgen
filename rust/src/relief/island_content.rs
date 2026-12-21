@@ -43,6 +43,7 @@ impl IslandTerrain {
         self.finish_content_with_resources(
             nations,
             TerrainProfile::preset(EngineMode::Classic),
+            None,
             |_, _| None,
         )
     }
@@ -51,6 +52,7 @@ impl IslandTerrain {
         &self,
         nations: &[u8],
         profile: TerrainProfile,
+        trees: Option<content::LegacyTreeOverride>,
         resources: impl FnOnce(&[u8], &[bool]) -> Option<Vec<u8>>,
     ) -> Result<IslandContent, StartError> {
         let positions = &self.starts.players.positions;
@@ -97,6 +99,7 @@ impl IslandTerrain {
             surface.rng_state,
             objects_reserved,
             resources,
+            trees,
         );
         let mut final_terrain = super::TransitionTerrain::from_ids(surface.ids().to_vec());
         final_terrain.prune_disconnected_rivers(side);

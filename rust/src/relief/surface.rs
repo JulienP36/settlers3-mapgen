@@ -129,7 +129,14 @@ impl SurfaceTerrain {
 
     /// Places native content using the working surface and finalizes the coastline.
     pub fn finish_content(&mut self) -> NativeContent {
-        let mut content = content::place(self.side, &self.ids, self.rng_state, self.mirror);
+        self.finish_content_with_trees(None)
+    }
+
+    pub(super) fn finish_content_with_trees(
+        &mut self,
+        trees: Option<content::LegacyTreeOverride>,
+    ) -> NativeContent {
+        let mut content = content::place(self.side, &self.ids, self.rng_state, self.mirror, trees);
         self.finalize(&mut content);
         content
     }
@@ -139,13 +146,14 @@ impl SurfaceTerrain {
         seed: u32,
         players: usize,
     ) -> Result<(NativeContent, super::PlayerStarts), super::StartError> {
-        self.finish_content_with_fair_resources(seed, players, |_, _| {})
+        self.finish_content_with_fair_resources(seed, players, None, |_, _| {})
     }
 
     pub(super) fn finish_content_with_fair_resources(
         &mut self,
         seed: u32,
         players: usize,
+        trees: Option<content::LegacyTreeOverride>,
         replace_resources: impl FnOnce(&[u8], &mut Vec<u8>),
     ) -> Result<(NativeContent, super::PlayerStarts), super::StartError> {
         use super::{
@@ -155,8 +163,13 @@ impl SurfaceTerrain {
 
         let side = self.side;
         let mirror = self.mirror;
-        let (mut content, selection) =
-            content::place_with_departures(side, &self.ids, self.rng_state, mirror, |resources| {
+        let (mut content, selection) = content::place_with_departures(
+            side,
+            &self.ids,
+            self.rng_state,
+            mirror,
+            trees,
+            |resources| {
                 let mut height = self.height.clone();
                 let mut ids = self.ids.clone();
                 let mut resources = resources.to_vec();
@@ -196,7 +209,8 @@ impl SurfaceTerrain {
                     }
                 }
                 Ok((protected, selection))
-            })?;
+            },
+        )?;
         self.finalize(&mut content);
         super::player_starts::validate_final(&self.start_area(&content)?, &selection)?;
         Ok((content, selection))

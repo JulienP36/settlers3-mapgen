@@ -1,8 +1,9 @@
 //! Collection persistence and the standard generation settings supported by Rust.
 use mapgen_edm::relief::{
-    CustomResources, DepartureMode, DepositVariation, EngineMode, FishProfile, Geography,
-    IslandKind, MineralAlgorithm, MineralProfile, MirrorMode, RiverAlgorithm, RiverProfile,
-    TerrainFamily, TerrainProfile, TerrainRate, SIZES_AND_PLAYERS,
+    CustomResources, DepartureMode, DepositVariation, EngineMode, FishProfile, ForestProfile,
+    Geography, IslandKind, MineralAlgorithm, MineralProfile, MirrorMode, RiverAlgorithm,
+    RiverProfile, SaplingPlacement, SaplingProfile, TerrainFamily, TerrainProfile, TerrainRate,
+    TreeProfile, SIZES_AND_PLAYERS,
 };
 use serde_json::{json, Value};
 use std::{
@@ -86,6 +87,27 @@ fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
             .collect();
         value["terrains"] = Value::Object(terrains);
     }
+    if p.trees != TreeProfile::preset(engine) {
+        let TreeProfile {
+            base_quota_percent,
+            palm_quota_percent,
+            saplings,
+            forests,
+        } = p.trees;
+        value["trees"] = json!({
+            "base_quota_percent": base_quota_percent, "palm_quota_percent": palm_quota_percent,
+            "saplings": {
+                "enabled": saplings.enabled, "in_global_pool": saplings.in_global_pool,
+                "global_share_percent": saplings.global_share_percent, "quota_percent": saplings.quota_percent,
+                "placement": saplings.placement.key()
+            },
+            "forests": {
+                "enabled": forests.enabled, "share_percent": forests.share_percent,
+                "trees_per_forest": forests.trees_per_forest,
+                "tree_count_variation_percent": forests.variation_percent
+            }
+        });
+    }
     value
 }
 
@@ -164,7 +186,41 @@ fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), Str
             };
         }
     }
+    let mut trees = TreeProfile::preset(engine);
+    if let Some(value) = value.get("trees") {
+        let saplings = &value["saplings"];
+        let forests = &value["forests"];
+        let number = |v: &Value, key: &str| v[key].as_f64().ok_or_else(error);
+        let flag = |v: &Value, key: &str| v[key].as_bool().ok_or_else(error);
+        let placement = match string(saplings, "placement")? {
+            "everywhere" => SaplingPlacement::Everywhere,
+            "forests_only" => SaplingPlacement::ForestsOnly,
+            "outside_forests" => SaplingPlacement::OutsideForests,
+            _ => return Err(error()),
+        };
+        trees = TreeProfile {
+            base_quota_percent: number(value, "base_quota_percent")?,
+            palm_quota_percent: number(value, "palm_quota_percent")?,
+            saplings: SaplingProfile {
+                enabled: flag(saplings, "enabled")?,
+                in_global_pool: flag(saplings, "in_global_pool")?,
+                global_share_percent: number(saplings, "global_share_percent")?,
+                quota_percent: number(saplings, "quota_percent")?,
+                placement,
+            },
+            forests: ForestProfile {
+                enabled: flag(forests, "enabled")?,
+                share_percent: number(forests, "share_percent")?,
+                trees_per_forest: number(forests, "trees_per_forest")?,
+                variation_percent: number(forests, "tree_count_variation_percent")?,
+            },
+        };
+        if !trees.is_valid() {
+            return Err(error());
+        }
+    }
     let profile = CustomResources {
+        trees,
         rivers,
         terrains,
         minerals: MineralProfile {
@@ -691,6 +747,11 @@ mod tests {
             .terrains
             .rate_mut(TerrainFamily::Details)
             .rate_percent = 250.5;
+        profile.trees.base_quota_percent = 240.5;
+        profile.trees.forests.enabled = true;
+        profile.trees.forests.share_percent = 80.0;
+        profile.trees.saplings.enabled = true;
+        profile.trees.saplings.placement = SaplingPlacement::OutsideForests;
         settings.custom_resources = Some(profile);
         let entry = Entry::new_native("Personnalisé".into(), settings.clone()).unwrap();
         assert_eq!(entry.payload["mode"], "custom");

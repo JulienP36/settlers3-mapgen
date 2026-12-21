@@ -206,7 +206,7 @@ Aperçus interactifs (15 décembre)
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
 
-Générateur R4 · Grille / Liste latérale
+Générateur R5 · Grille / Liste latérale
 - Choisir le mode Classique et ouvrir Générateur. Dans Poissons, passer le
   remplissage de 36,5 % à 40 %. Le mode devient Personnalisé. Remettre
   36,5 % pour revenir à Classique.
@@ -227,4 +227,10 @@ Générateur R4 · Grille / Liste latérale
   Désert et produire la carte avec le même seed. Le désert doit disparaître.
   Réactiver, vérifier le taux mémorisé et le retour au mode standard.
   Enregistrer puis recharger une configuration avec une famille désactivée.
-- Les quatre autres sections affichent leur état de portage.
+- Dans Arbres, mettre les quotas d’arbres et de palmiers à 0 % et décocher
+  Pousses, puis générer. Vérifier l’absence d’arbres vivants. Réactiver les
+  pousses avec un quota séparé et le placement Partout pour générer une
+  carte de pousses seules. Essayer aussi le placement en forêt, la part du
+  quota global et la variation des forêts. Enregistrer et recharger le profil,
+  puis réinitialiser Arbres pour vérifier le retour au mode de base.
+- Les trois autres sections affichent leur état de portage.

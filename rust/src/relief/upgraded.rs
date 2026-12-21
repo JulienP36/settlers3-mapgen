@@ -9,7 +9,7 @@ use super::{
     upgraded_objects::ObjectPass,
     upgraded_resources, ClassicRelief, DepartureMode, EngineMode, Geography, IslandTerrain,
     MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, SurfaceTerrain,
-    TerrainProfile,
+    TerrainProfile, TreeProfile,
 };
 
 pub struct UpgradedGround {
@@ -275,6 +275,16 @@ impl UpgradedGround {
         starts: Option<&PlayerStarts>,
         players: usize,
     ) -> UpgradedObjects {
+        self.objects_with_trees(resources, starts, players, None)
+    }
+
+    fn objects_with_trees(
+        &self,
+        resources: &mut UpgradedResources,
+        starts: Option<&PlayerStarts>,
+        players: usize,
+        profile: Option<TreeProfile>,
+    ) -> UpgradedObjects {
         let mut pass = ObjectPass::new(
             self.side,
             self.seed,
@@ -282,7 +292,11 @@ impl UpgradedGround {
             starts,
             self.reservation.as_deref(),
         );
-        pass.trees(&mut resources.rng, self.geography != Geography::Classic);
+        if let Some(profile) = profile {
+            pass.custom_trees(&mut resources.rng, profile, EngineMode::Upgraded, players);
+        } else {
+            pass.trees(&mut resources.rng, self.geography != Geography::Classic);
+        }
         let trees = pass.objects.clone();
         pass.decorate(&mut resources.rng, players);
         let decorated = pass.objects.clone();
@@ -300,8 +314,9 @@ impl UpgradedGround {
         resources: &mut UpgradedResources,
         starts: Option<&PlayerStarts>,
         players: usize,
+        trees: Option<TreeProfile>,
     ) -> StartArea {
-        let objects = self.objects(resources, starts, players);
+        let objects = self.objects_with_trees(resources, starts, players, trees);
         let mut area = StartArea::generated(
             self.side,
             self.surface.height(),

@@ -5,7 +5,8 @@ use crate::{
 use eframe::egui::{self, Align, Button, Frame, RichText, Ui};
 use mapgen_edm::relief::{
     CustomResources, DepositVariation, EngineMode, FishProfile, Geography, MineralAlgorithm,
-    MineralProfile, RiverAlgorithm, RiverProfile, TerrainFamily, TerrainProfile,
+    MineralProfile, RiverAlgorithm, RiverProfile, SaplingPlacement, TerrainFamily, TerrainProfile,
+    TreeProfile,
 };
 
 const SECTIONS: [&str; 8] = [
@@ -77,6 +78,19 @@ impl Custom {
                 if *rate == old.terrains.rate(family) {
                     *rate = new.terrains.rate(family);
                 }
+            }
+            let trees = &mut self.profile.trees;
+            if trees.base_quota_percent == old.trees.base_quota_percent {
+                trees.base_quota_percent = new.trees.base_quota_percent;
+            }
+            if trees.palm_quota_percent == old.trees.palm_quota_percent {
+                trees.palm_quota_percent = new.trees.palm_quota_percent;
+            }
+            if trees.saplings == old.trees.saplings {
+                trees.saplings = new.trees.saplings;
+            }
+            if trees.forests == old.trees.forests {
+                trees.forests = new.trees.forests;
             }
             self.base = selected;
         }
@@ -159,7 +173,7 @@ impl CustomPanel {
             custom.profile.fish != preset.fish,
             custom.profile.rivers != preset.rivers,
             custom.profile.terrains != preset.terrains,
-            false,
+            custom.profile.trees != preset.trees,
             false,
             false,
             false,
@@ -357,6 +371,7 @@ impl CustomPanel {
                                 1 => custom.profile.fish.clone_from(&preset.fish),
                                 2 => custom.profile.rivers = preset.rivers,
                                 3 => custom.profile.terrains = preset.terrains,
+                                4 => custom.profile.trees = preset.trees,
                                 _ => {}
                             }
                         }
@@ -372,6 +387,7 @@ impl CustomPanel {
                         1 => fish(ui, &mut custom.profile.fish),
                         2 => rivers(ui, custom.profile.rivers.as_mut().unwrap()),
                         3 => terrains(ui, &mut custom.profile.terrains),
+                        4 => trees(ui, &mut custom.profile.trees),
                         _ => {
                             ui.weak(tr(
                                 ui,
@@ -559,6 +575,120 @@ fn terrains(ui: &mut Ui, profile: &mut TerrainProfile) {
             }
             ui.end_row();
         }
+    });
+}
+
+const SAPLING_PLACEMENTS: [(SaplingPlacement, &str); 3] = [
+    (SaplingPlacement::Everywhere, "Partout"),
+    (SaplingPlacement::ForestsOnly, "Forêts seulement"),
+    (SaplingPlacement::OutsideForests, "Hors des forêts"),
+];
+
+pub(crate) fn sapling_placement_label(placement: SaplingPlacement) -> &'static str {
+    match placement {
+        SaplingPlacement::Everywhere => SAPLING_PLACEMENTS[0].1,
+        SaplingPlacement::ForestsOnly => SAPLING_PLACEMENTS[1].1,
+        SaplingPlacement::OutsideForests => SAPLING_PLACEMENTS[2].1,
+    }
+}
+
+fn trees(ui: &mut Ui, profile: &mut TreeProfile) {
+    tree_value(
+        ui,
+        "Quota global d’arbres de base",
+        &mut profile.base_quota_percent,
+        0.0..=500.0,
+        " %",
+    );
+    tree_value(
+        ui,
+        "Quota de palmiers",
+        &mut profile.palm_quota_percent,
+        0.0..=500.0,
+        " %",
+    );
+    let saplings = &mut profile.saplings;
+    ui.separator();
+    ui.checkbox(&mut saplings.enabled, tr(ui, "Pousses acceptées"));
+    ui.add_enabled_ui(saplings.enabled, |ui| {
+        ui.checkbox(
+            &mut saplings.in_global_pool,
+            tr(ui, "Font partie du quota global"),
+        );
+        if saplings.in_global_pool {
+            tree_value(
+                ui,
+                "Part du quota global réservée aux pousses",
+                &mut saplings.global_share_percent,
+                0.0..=100.0,
+                " %",
+            );
+        } else {
+            tree_value(
+                ui,
+                "Quota séparé des pousses",
+                &mut saplings.quota_percent,
+                0.0..=200.0,
+                " %",
+            );
+        }
+        ui.horizontal_wrapped(|ui| {
+            let lang = Language::current(ui.ctx());
+            ui.label(lang.text("Répartition des pousses"));
+            choice(
+                ui,
+                "sapling_placement",
+                145.0,
+                &mut saplings.placement,
+                &SAPLING_PLACEMENTS,
+                lang,
+            );
+        });
+    });
+    let forests = &mut profile.forests;
+    ui.separator();
+    ui.checkbox(&mut forests.enabled, tr(ui, "Forêts activées"));
+    ui.add_enabled_ui(forests.enabled, |ui| {
+        tree_value(
+            ui,
+            "Part en forêts",
+            &mut forests.share_percent,
+            0.0..=100.0,
+            " %",
+        );
+        tree_value(
+            ui,
+            "Nombre moyen d’arbres par forêt",
+            &mut forests.trees_per_forest,
+            1.0..=100.0,
+            "",
+        );
+        tree_value(
+            ui,
+            "Variation du nombre d’arbres",
+            &mut forests.variation_percent,
+            0.0..=100.0,
+            " %",
+        );
+    });
+}
+
+fn tree_value(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    suffix: &str,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, label));
+        ui.add(
+            egui::DragValue::new(value)
+                .range(range)
+                .fixed_decimals(1)
+                .speed(1.0)
+                .suffix(suffix),
+        );
     });
 }
 

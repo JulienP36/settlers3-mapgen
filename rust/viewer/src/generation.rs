@@ -9,12 +9,12 @@ use eframe::egui::{self, Context};
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
     PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile, TerrainFamily, TerrainProfile,
-    SIZES_AND_PLAYERS,
+    TreeProfile, SIZES_AND_PLAYERS,
 };
 
 use crate::{
     appearance::{icon, tr, Language, Sprites},
-    custom::{terrain_label, Custom, CustomPanel},
+    custom::{sapling_placement_label, terrain_label, Custom, CustomPanel},
     relief_view::NATIONS,
     MapImage,
 };
@@ -607,6 +607,39 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
             });
             let _ = write!(recipe, "\nTerrains : {}", rates.join(" · "));
         }
+        if p.trees != TreeProfile::preset(request.engine) {
+            let trees = p.trees;
+            let forest = trees.forests;
+            let saplings = trees.saplings;
+            let _ = write!(
+                recipe,
+                "\nArbres : quota {} % · palmiers {} %",
+                trees.base_quota_percent, trees.palm_quota_percent
+            );
+            if saplings.enabled {
+                let quota = if saplings.in_global_pool {
+                    format!("{} % du quota global", saplings.global_share_percent)
+                } else {
+                    format!("{} % en quota séparé", saplings.quota_percent)
+                };
+                let _ = write!(
+                    recipe,
+                    " · pousses {quota} ({})",
+                    sapling_placement_label(saplings.placement)
+                );
+            } else {
+                recipe.push_str(" · pousses désactivées");
+            }
+            if forest.enabled {
+                let _ = write!(
+                    recipe,
+                    " · forêts {} %, moyenne {}, variation {} %",
+                    forest.share_percent, forest.trees_per_forest, forest.variation_percent
+                );
+            } else {
+                recipe.push_str(" · forêts désactivées");
+            }
+        }
     }
     (name, recipe)
 }
@@ -704,6 +737,25 @@ pub(crate) fn open(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tree_edits_switch_to_custom_and_reset_restores_the_standard_mode() {
+        let mut generation = Generation::default();
+        let mut edited = Custom::from_base(EngineMode::Classic);
+        edited.profile.trees.base_quota_percent = 50.0;
+        generation.apply_generator_edit(edited);
+        assert_eq!(
+            generation
+                .configuration(false)
+                .custom_resources
+                .unwrap()
+                .trees
+                .base_quota_percent,
+            50.0,
+        );
+        generation.apply_generator_edit(Custom::from_base(EngineMode::Classic));
+        assert!(generation.configuration(false).custom_resources.is_none());
+    }
 
     #[test]
     fn terrain_edits_switch_to_custom_and_reset_restores_the_standard_mode() {

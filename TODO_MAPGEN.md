@@ -237,7 +237,8 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   Rivières est raccordé au traceur et à la collection, avec le défaut de
   l’archétype, le choix Classique/Amélioré et le taux de 0 à 500 %.
   Terrains raccorde les cinq familles secondaires aux brosses natives et
-  à la collection. Les quatre autres sections attendent leur portage.
+  à la collection. Arbres raccorde les quotas, pousses, palmiers et forêts
+  aux deux moteurs. Les trois autres sections attendent leur portage.
 - [ ] Raccorder les deux choix Personnalisé
   indépendants dès le portage effectif de leurs paramètres.
 - [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,

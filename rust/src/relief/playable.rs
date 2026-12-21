@@ -3,7 +3,7 @@
 use super::{
     select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, CustomResources, IslandCheck,
     IslandGeometry, IslandKind, IslandTerrain, MirrorMode, RiverProfile, StartArea, SurfaceTerrain,
-    TerrainFamily, TerrainProfile,
+    TerrainFamily, TerrainProfile, TreeProfile,
 };
 use crate::{
     export::{ExportGoods, ExportSlot},
@@ -104,6 +104,12 @@ impl MapRequest {
             !(min..=500.0).contains(&rate.rate_percent)
         }) {
             return Err("Les taux des terrains doivent être compris entre 1 et 500 % quand ils sont actifs.".into());
+        }
+        if self
+            .custom_trees()
+            .is_some_and(|profile| !profile.is_valid())
+        {
+            return Err("Les réglages d’arbres sont hors limites.".into());
         }
         let players = self.players.len();
         if !SIZES_AND_PLAYERS
@@ -207,6 +213,22 @@ impl MapRequest {
         )
     }
 
+    fn custom_trees(&self) -> Option<TreeProfile> {
+        self.custom_resources
+            .as_ref()
+            .map(|config| config.trees)
+            .filter(|&profile| profile != TreeProfile::preset(self.engine))
+    }
+
+    fn classic_tree_override(&self) -> Option<super::content::LegacyTreeOverride> {
+        self.custom_trees()
+            .map(|profile| super::content::LegacyTreeOverride {
+                seed: self.seed,
+                players: self.players.len(),
+                profile,
+            })
+    }
+
     fn classic_resource_override(
         &self,
         terrain: &[u8],
@@ -251,6 +273,7 @@ impl MapRequest {
                 .finish_content_with_resources(
                     &nations,
                     self.terrain_profile(),
+                    self.classic_tree_override(),
                     |ids, protected| match self.classic_resource_override(ids, Some(protected)) {
                         Ok(field) => field,
                         Err(message) => {
@@ -288,7 +311,12 @@ impl MapRequest {
             ground.resources_with_random(&mut pr)?
         };
         let selection = &terrain.starts.players;
-        let area = ground.finish_area(&mut resources, Some(selection), teams.len());
+        let area = ground.finish_area(
+            &mut resources,
+            Some(selection),
+            teams.len(),
+            self.custom_trees(),
+        );
         super::player_starts::validate_final(&area, selection)
             .map_err(|error| error.to_string())?;
         let (_, checks) = terrain.checks(&area, &nations);
@@ -320,7 +348,12 @@ impl MapRequest {
         } else {
             Some(ground.departures(&resources, self.departure, teams)?)
         };
-        let area = ground.finish_area(&mut resources, early.as_ref(), teams.len());
+        let area = ground.finish_area(
+            &mut resources,
+            early.as_ref(),
+            teams.len(),
+            self.custom_trees(),
+        );
 
         let positions = if let Some(selection) = early {
             super::player_starts::validate_final(&area, &selection)
@@ -402,6 +435,7 @@ impl MapRequest {
                     .finish_content_with_fair_resources(
                         self.seed,
                         teams.len(),
+                        self.classic_tree_override(),
                         |terrain, resources| match self.classic_resource_override(terrain, None) {
                             Ok(Some(field)) => *resources = field,
                             Ok(None) if self.geography == Geography::Continental => {
@@ -419,7 +453,7 @@ impl MapRequest {
                 (content, selection.positions)
             }
             mode => {
-                let mut content = surface.finish_content();
+                let mut content = surface.finish_content_with_trees(self.classic_tree_override());
                 self.finish_continental_content(&mut surface, &mut content)?;
                 let positions = match mode {
                     DepartureMode::Classic => {

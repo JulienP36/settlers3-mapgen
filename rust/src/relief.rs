@@ -32,6 +32,7 @@ mod surface;
 mod team_starts;
 mod terrain_grid;
 mod transitions;
+mod tree_profile;
 mod upgraded;
 mod upgraded_objects;
 mod upgraded_resources;
@@ -67,6 +68,7 @@ pub use player_starts::{select_spacing_starts, PlayerStarts};
 pub use rivers::{RiverAlgorithm, RiverProfile, RiverTerrain};
 pub use surface::{SurfaceTerrain, TerrainFamily, TerrainProfile, TerrainRate};
 pub use transitions::TransitionTerrain;
+pub use tree_profile::{ForestProfile, SaplingPlacement, SaplingProfile, TreeProfile};
 pub use upgraded::{UpgradedGround, UpgradedObjects, UpgradedResources};
 
 const MAX_SIDE: usize = 768;
