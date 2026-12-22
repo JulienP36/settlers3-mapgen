@@ -52,7 +52,7 @@ impl IslandTerrain {
         &self,
         nations: &[u8],
         profile: TerrainProfile,
-        trees: Option<content::LegacyTreeOverride>,
+        custom: Option<content::LegacyObjectOverrides>,
         resources: impl FnOnce(&[u8], &[bool]) -> Option<Vec<u8>>,
     ) -> Result<IslandContent, StartError> {
         let positions = &self.starts.players.positions;
@@ -99,17 +99,18 @@ impl IslandTerrain {
             surface.rng_state,
             objects_reserved,
             resources,
-            trees,
+            custom,
         );
         let mut final_terrain = super::TransitionTerrain::from_ids(surface.ids().to_vec());
         final_terrain.prune_disconnected_rivers(side);
-        let area = StartArea::generated(
+        let mut area = StartArea::generated(
             side,
             surface.height(),
             final_terrain.ids(),
             content.objects(),
             content.resources(),
         );
+        content.apply_stone_access(&mut area);
         validate_final(&area, &self.starts.players)?;
         let (features, checks) = self.checks(&area, nations);
         Ok(IslandContent {

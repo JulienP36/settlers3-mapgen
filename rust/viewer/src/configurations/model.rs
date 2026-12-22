@@ -2,8 +2,8 @@
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, DepositVariation, EngineMode, FishProfile, ForestProfile,
     Geography, IslandKind, MineralAlgorithm, MineralProfile, MirrorMode, RiverAlgorithm,
-    RiverProfile, SaplingPlacement, SaplingProfile, TerrainFamily, TerrainProfile, TerrainRate,
-    TreeProfile, SIZES_AND_PLAYERS,
+    RiverProfile, SaplingPlacement, SaplingProfile, StoneProfile, TerrainFamily, TerrainProfile,
+    TerrainRate, TreeProfile, SIZES_AND_PLAYERS,
 };
 use serde_json::{json, Value};
 use std::{
@@ -105,6 +105,17 @@ fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
                 "enabled": forests.enabled, "share_percent": forests.share_percent,
                 "trees_per_forest": forests.trees_per_forest,
                 "tree_count_variation_percent": forests.variation_percent
+            }
+        });
+    }
+    if p.stones != StoneProfile::preset(engine) {
+        let stones = p.stones;
+        value["building_stones"] = json!({
+            "anchor_density_percent": stones.anchor_density_percent, "average_quantity": stones.average_quantity,
+            "groups": {
+                "enabled": stones.groups_enabled, "share_percent": stones.group_share_percent,
+                "stones_per_group": stones.stones_per_group,
+                "stone_count_variation_percent": stones.variation_percent
             }
         });
     }
@@ -219,7 +230,24 @@ fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), Str
             return Err(error());
         }
     }
+    let mut stones = StoneProfile::preset(engine);
+    if let Some(value) = value.get("building_stones") {
+        let groups = &value["groups"];
+        let number = |v: &Value, key: &str| v[key].as_f64().ok_or_else(error);
+        stones = StoneProfile {
+            anchor_density_percent: number(value, "anchor_density_percent")?,
+            average_quantity: number(value, "average_quantity")?,
+            groups_enabled: groups["enabled"].as_bool().ok_or_else(error)?,
+            group_share_percent: number(groups, "share_percent")?,
+            stones_per_group: number(groups, "stones_per_group")?,
+            variation_percent: number(groups, "stone_count_variation_percent")?,
+        };
+        if !stones.is_valid() {
+            return Err(error());
+        }
+    }
     let profile = CustomResources {
+        stones,
         trees,
         rivers,
         terrains,
@@ -752,6 +780,10 @@ mod tests {
         profile.trees.forests.share_percent = 80.0;
         profile.trees.saplings.enabled = true;
         profile.trees.saplings.placement = SaplingPlacement::OutsideForests;
+        profile.stones.average_quantity = 9.5;
+        profile.stones.groups_enabled = true;
+        profile.stones.group_share_percent = 70.0;
+        profile.stones.stones_per_group = 14.0;
         settings.custom_resources = Some(profile);
         let entry = Entry::new_native("Personnalisé".into(), settings.clone()).unwrap();
         assert_eq!(entry.payload["mode"], "custom");

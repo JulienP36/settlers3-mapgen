@@ -206,7 +206,7 @@ Aperçus interactifs (15 décembre)
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
 
-Générateur R5 · Grille / Liste latérale
+Générateur R6 · Grille / Liste latérale
 - Choisir le mode Classique et ouvrir Générateur. Dans Poissons, passer le
   remplissage de 36,5 % à 40 %. Le mode devient Personnalisé. Remettre
   36,5 % pour revenir à Classique.
@@ -233,4 +233,9 @@ Générateur R5 · Grille / Liste latérale
   carte de pousses seules. Essayer aussi le placement en forêt, la part du
   quota global et la variation des forêts. Enregistrer et recharger le profil,
   puis réinitialiser Arbres pour vérifier le retour au mode de base.
-- Les trois autres sections affichent leur état de portage.
+- Dans Pierres de construction, mettre le quota à 0 % puis générer.
+  Vérifier l’absence de pierres de construction. Relever le quota puis
+  comparer des stocks moyens de 3,5 et 10,5. Essayer les groupes à 100 %,
+  deux tailles moyennes différentes et une variation élevée. Enregistrer
+  et recharger ce profil, puis réinitialiser la section.
+- Décorations et Bonus de départ affichent leur état de portage.

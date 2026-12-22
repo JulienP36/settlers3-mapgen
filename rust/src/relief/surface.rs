@@ -129,14 +129,14 @@ impl SurfaceTerrain {
 
     /// Places native content using the working surface and finalizes the coastline.
     pub fn finish_content(&mut self) -> NativeContent {
-        self.finish_content_with_trees(None)
+        self.finish_content_with_objects(None)
     }
 
-    pub(super) fn finish_content_with_trees(
+    pub(super) fn finish_content_with_objects(
         &mut self,
-        trees: Option<content::LegacyTreeOverride>,
+        custom: Option<content::LegacyObjectOverrides>,
     ) -> NativeContent {
-        let mut content = content::place(self.side, &self.ids, self.rng_state, self.mirror, trees);
+        let mut content = content::place(self.side, &self.ids, self.rng_state, self.mirror, custom);
         self.finalize(&mut content);
         content
     }
@@ -153,7 +153,7 @@ impl SurfaceTerrain {
         &mut self,
         seed: u32,
         players: usize,
-        trees: Option<content::LegacyTreeOverride>,
+        custom: Option<content::LegacyObjectOverrides>,
         replace_resources: impl FnOnce(&[u8], &mut Vec<u8>),
     ) -> Result<(NativeContent, super::PlayerStarts), super::StartError> {
         use super::{
@@ -168,7 +168,7 @@ impl SurfaceTerrain {
             &self.ids,
             self.rng_state,
             mirror,
-            trees,
+            custom,
             |resources| {
                 let mut height = self.height.clone();
                 let mut ids = self.ids.clone();
@@ -251,13 +251,15 @@ impl SurfaceTerrain {
         if self.ids.len() != content.objects().len() {
             return Err(super::StartError::Area);
         }
-        Ok(super::StartArea::generated(
+        let mut area = super::StartArea::generated(
             self.side,
             &self.height,
             &self.ids,
             content.objects(),
             content.resources(),
-        ))
+        );
+        content.apply_stone_access(&mut area);
+        Ok(area)
     }
 
     pub fn spacing_starts(

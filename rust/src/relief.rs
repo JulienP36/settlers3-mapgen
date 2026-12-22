@@ -28,6 +28,7 @@ mod quota_seed;
 mod river_policy;
 mod rivers;
 mod seed_stream;
+mod stone_profile;
 mod surface;
 mod team_starts;
 mod terrain_grid;
@@ -66,6 +67,7 @@ pub use playable::{
 };
 pub use player_starts::{select_spacing_starts, PlayerStarts};
 pub use rivers::{RiverAlgorithm, RiverProfile, RiverTerrain};
+pub use stone_profile::StoneProfile;
 pub use surface::{SurfaceTerrain, TerrainFamily, TerrainProfile, TerrainRate};
 pub use transitions::TransitionTerrain;
 pub use tree_profile::{ForestProfile, SaplingPlacement, SaplingProfile, TreeProfile};

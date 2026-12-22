@@ -8,8 +8,8 @@ use std::{
 use eframe::egui::{self, Context};
 use mapgen_edm::relief::{
     CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
-    PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile, TerrainFamily, TerrainProfile,
-    TreeProfile, SIZES_AND_PLAYERS,
+    PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile, StoneProfile, TerrainFamily,
+    TerrainProfile, TreeProfile, SIZES_AND_PLAYERS,
 };
 
 use crate::{
@@ -640,6 +640,23 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
                 recipe.push_str(" · forêts désactivées");
             }
         }
+        if p.stones != StoneProfile::preset(request.engine) {
+            let stones = p.stones;
+            let _ = write!(
+                recipe,
+                "\nPierres de construction : quota {} % · stock moyen {}",
+                stones.anchor_density_percent, stones.average_quantity
+            );
+            if stones.groups_enabled {
+                let _ = write!(
+                    recipe,
+                    " · groupes {} %, moyenne {}, variation {} %",
+                    stones.group_share_percent, stones.stones_per_group, stones.variation_percent
+                );
+            } else {
+                recipe.push_str(" · groupes désactivés");
+            }
+        }
     }
     (name, recipe)
 }
@@ -737,6 +754,25 @@ pub(crate) fn open(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stone_edits_switch_to_custom_and_reset_restores_the_standard_mode() {
+        let mut generation = Generation::default();
+        let mut edited = Custom::from_base(EngineMode::Classic);
+        edited.profile.stones.average_quantity = 9.5;
+        generation.apply_generator_edit(edited);
+        assert_eq!(
+            generation
+                .configuration(false)
+                .custom_resources
+                .unwrap()
+                .stones
+                .average_quantity,
+            9.5
+        );
+        generation.apply_generator_edit(Custom::from_base(EngineMode::Classic));
+        assert!(generation.configuration(false).custom_resources.is_none());
+    }
 
     #[test]
     fn tree_edits_switch_to_custom_and_reset_restores_the_standard_mode() {

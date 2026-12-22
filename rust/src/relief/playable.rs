@@ -2,8 +2,8 @@
 
 use super::{
     select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, CustomResources, IslandCheck,
-    IslandGeometry, IslandKind, IslandTerrain, MirrorMode, RiverProfile, StartArea, SurfaceTerrain,
-    TerrainFamily, TerrainProfile, TreeProfile,
+    IslandGeometry, IslandKind, IslandTerrain, MirrorMode, RiverProfile, StartArea, StoneProfile,
+    SurfaceTerrain, TerrainFamily, TerrainProfile, TreeProfile,
 };
 use crate::{
     export::{ExportGoods, ExportSlot},
@@ -110,6 +110,12 @@ impl MapRequest {
             .is_some_and(|profile| !profile.is_valid())
         {
             return Err("Les réglages d’arbres sont hors limites.".into());
+        }
+        if self
+            .custom_stones()
+            .is_some_and(|profile| !profile.is_valid())
+        {
+            return Err("Les réglages des pierres de construction sont hors limites.".into());
         }
         let players = self.players.len();
         if !SIZES_AND_PLAYERS
@@ -220,13 +226,22 @@ impl MapRequest {
             .filter(|&profile| profile != TreeProfile::preset(self.engine))
     }
 
-    fn classic_tree_override(&self) -> Option<super::content::LegacyTreeOverride> {
-        self.custom_trees()
-            .map(|profile| super::content::LegacyTreeOverride {
-                seed: self.seed,
-                players: self.players.len(),
-                profile,
-            })
+    fn custom_stones(&self) -> Option<StoneProfile> {
+        self.custom_resources
+            .as_ref()
+            .map(|config| config.stones)
+            .filter(|&profile| profile != StoneProfile::preset(self.engine))
+    }
+
+    fn classic_object_overrides(&self) -> Option<super::content::LegacyObjectOverrides> {
+        let trees = self.custom_trees();
+        let stones = self.custom_stones();
+        (trees.is_some() || stones.is_some()).then_some(super::content::LegacyObjectOverrides {
+            seed: self.seed,
+            players: self.players.len(),
+            trees,
+            stones,
+        })
     }
 
     fn classic_resource_override(
@@ -273,7 +288,7 @@ impl MapRequest {
                 .finish_content_with_resources(
                     &nations,
                     self.terrain_profile(),
-                    self.classic_tree_override(),
+                    self.classic_object_overrides(),
                     |ids, protected| match self.classic_resource_override(ids, Some(protected)) {
                         Ok(field) => field,
                         Err(message) => {
@@ -316,6 +331,7 @@ impl MapRequest {
             Some(selection),
             teams.len(),
             self.custom_trees(),
+            self.custom_stones(),
         );
         super::player_starts::validate_final(&area, selection)
             .map_err(|error| error.to_string())?;
@@ -353,6 +369,7 @@ impl MapRequest {
             early.as_ref(),
             teams.len(),
             self.custom_trees(),
+            self.custom_stones(),
         );
 
         let positions = if let Some(selection) = early {
@@ -435,7 +452,7 @@ impl MapRequest {
                     .finish_content_with_fair_resources(
                         self.seed,
                         teams.len(),
-                        self.classic_tree_override(),
+                        self.classic_object_overrides(),
                         |terrain, resources| match self.classic_resource_override(terrain, None) {
                             Ok(Some(field)) => *resources = field,
                             Ok(None) if self.geography == Geography::Continental => {
@@ -453,7 +470,8 @@ impl MapRequest {
                 (content, selection.positions)
             }
             mode => {
-                let mut content = surface.finish_content_with_trees(self.classic_tree_override());
+                let mut content =
+                    surface.finish_content_with_objects(self.classic_object_overrides());
                 self.finish_continental_content(&mut surface, &mut content)?;
                 let positions = match mode {
                     DepartureMode::Classic => {

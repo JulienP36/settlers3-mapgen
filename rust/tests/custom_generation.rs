@@ -201,3 +201,73 @@ fn tree_controls_apply_on_classic_continental_and_island_maps() {
         }
     }
 }
+
+#[test]
+fn construction_stone_controls_apply_on_all_geographies() {
+    const FOOTPRINT: [(i32, i32); 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1), (1, 1)];
+    for geography in [
+        Geography::Classic,
+        Geography::Continental,
+        Geography::Islands(IslandKind::IndividualSimplex),
+    ] {
+        for engine in [EngineMode::Classic, EngineMode::Upgraded] {
+            let mut r = request(engine, geography);
+            let mut profile = CustomResources::preset(engine);
+            profile.stones.anchor_density_percent = 0.0;
+            r.custom_resources = Some(profile.clone());
+            let bare = r.generate().unwrap();
+            assert!(bare
+                .map
+                .area()
+                .chunks_exact(6)
+                .all(|cell| !(115..=127).contains(&cell[2])));
+
+            profile.stones.anchor_density_percent = 150.0;
+            profile.stones.average_quantity = 9.5;
+            profile.stones.groups_enabled = true;
+            profile.stones.group_share_percent = 80.0;
+            profile.stones.stones_per_group = 5.0;
+            profile.stones.variation_percent = 50.0;
+            r.custom_resources = Some(profile);
+            let restored = r.generate().unwrap();
+            let cells: Vec<_> = restored.map.area().chunks_exact(6).collect();
+            let active: Vec<_> = cells
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| (115..=126).contains(&c[2]))
+                .collect();
+            assert!(!active.is_empty());
+            let stock = active
+                .iter()
+                .map(|(_, c)| usize::from(127 - c[2]))
+                .sum::<usize>();
+            assert_eq!(
+                stock,
+                (9.5 * active.len() as f64).round_ties_even() as usize
+            );
+            for (i, _) in active {
+                let (x, y) = ((i % r.side) as i32, (i / r.side) as i32);
+                for (dx, dy) in FOOTPRINT {
+                    let neighbor = cells[(y + dy) as usize * r.side + (x + dx) as usize];
+                    assert_eq!(neighbor[1], 16);
+                    assert_eq!(neighbor[4] & 1, 1);
+                }
+                for dy in -3_i32..=3 {
+                    for dx in -3_i32..=3 {
+                        let distance = dx.abs().max(dy.abs()).max((dx - dy).abs());
+                        let (tx, ty) = (x + dx, y + dy);
+                        if distance > 0
+                            && distance < 4
+                            && (0..r.side as i32).contains(&tx)
+                            && (0..r.side as i32).contains(&ty)
+                        {
+                            let id = cells[ty as usize * r.side + tx as usize][2];
+                            assert!(!(115..=126).contains(&id));
+                            assert!(distance >= 3 || !matches!(id, 68..=81 | 84));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -8,8 +8,8 @@ use super::{
     surface,
     upgraded_objects::ObjectPass,
     upgraded_resources, ClassicRelief, DepartureMode, EngineMode, Geography, IslandTerrain,
-    MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, SurfaceTerrain,
-    TerrainProfile, TreeProfile,
+    MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, StoneProfile,
+    SurfaceTerrain, TerrainProfile, TreeProfile,
 };
 
 pub struct UpgradedGround {
@@ -275,15 +275,16 @@ impl UpgradedGround {
         starts: Option<&PlayerStarts>,
         players: usize,
     ) -> UpgradedObjects {
-        self.objects_with_trees(resources, starts, players, None)
+        self.objects_with_profiles(resources, starts, players, None, None)
     }
 
-    fn objects_with_trees(
+    fn objects_with_profiles(
         &self,
         resources: &mut UpgradedResources,
         starts: Option<&PlayerStarts>,
         players: usize,
-        profile: Option<TreeProfile>,
+        trees: Option<TreeProfile>,
+        stones: Option<StoneProfile>,
     ) -> UpgradedObjects {
         let mut pass = ObjectPass::new(
             self.side,
@@ -292,7 +293,7 @@ impl UpgradedGround {
             starts,
             self.reservation.as_deref(),
         );
-        if let Some(profile) = profile {
+        if let Some(profile) = trees {
             pass.custom_trees(&mut resources.rng, profile, EngineMode::Upgraded, players);
         } else {
             pass.trees(&mut resources.rng, self.geography != Geography::Classic);
@@ -300,7 +301,7 @@ impl UpgradedGround {
         let trees = pass.objects.clone();
         pass.decorate(&mut resources.rng, players);
         let decorated = pass.objects.clone();
-        let stone_access = pass.stones(&mut resources.rng);
+        let stone_access = pass.stones(&mut resources.rng, EngineMode::Upgraded, players, stones);
         UpgradedObjects {
             trees,
             decorated,
@@ -315,8 +316,9 @@ impl UpgradedGround {
         starts: Option<&PlayerStarts>,
         players: usize,
         trees: Option<TreeProfile>,
+        stones: Option<StoneProfile>,
     ) -> StartArea {
-        let objects = self.objects_with_trees(resources, starts, players, trees);
+        let objects = self.objects_with_profiles(resources, starts, players, trees, stones);
         let mut area = StartArea::generated(
             self.side,
             self.surface.height(),

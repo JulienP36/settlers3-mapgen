@@ -238,7 +238,8 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   l’archétype, le choix Classique/Amélioré et le taux de 0 à 500 %.
   Terrains raccorde les cinq familles secondaires aux brosses natives et
   à la collection. Arbres raccorde les quotas, pousses, palmiers et forêts
-  aux deux moteurs. Les trois autres sections attendent leur portage.
+  aux deux moteurs. Pierres de construction raccorde le quota, le stock
+  actif et les groupes. Décorations et Bonus de départ restent à porter.
 - [ ] Raccorder les deux choix Personnalisé
   indépendants dès le portage effectif de leurs paramètres.
 - [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,

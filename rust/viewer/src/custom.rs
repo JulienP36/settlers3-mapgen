@@ -5,8 +5,8 @@ use crate::{
 use eframe::egui::{self, Align, Button, Frame, RichText, Ui};
 use mapgen_edm::relief::{
     CustomResources, DepositVariation, EngineMode, FishProfile, Geography, MineralAlgorithm,
-    MineralProfile, RiverAlgorithm, RiverProfile, SaplingPlacement, TerrainFamily, TerrainProfile,
-    TreeProfile,
+    MineralProfile, RiverAlgorithm, RiverProfile, SaplingPlacement, StoneProfile, TerrainFamily,
+    TerrainProfile, TreeProfile,
 };
 
 const SECTIONS: [&str; 8] = [
@@ -92,6 +92,9 @@ impl Custom {
             if trees.forests == old.trees.forests {
                 trees.forests = new.trees.forests;
             }
+            if self.profile.stones == old.stones {
+                self.profile.stones = new.stones;
+            }
             self.base = selected;
         }
     }
@@ -174,7 +177,7 @@ impl CustomPanel {
             custom.profile.rivers != preset.rivers,
             custom.profile.terrains != preset.terrains,
             custom.profile.trees != preset.trees,
-            false,
+            custom.profile.stones != preset.stones,
             false,
             false,
         ];
@@ -372,6 +375,7 @@ impl CustomPanel {
                                 2 => custom.profile.rivers = preset.rivers,
                                 3 => custom.profile.terrains = preset.terrains,
                                 4 => custom.profile.trees = preset.trees,
+                                5 => custom.profile.stones = preset.stones,
                                 _ => {}
                             }
                         }
@@ -388,6 +392,7 @@ impl CustomPanel {
                         2 => rivers(ui, custom.profile.rivers.as_mut().unwrap()),
                         3 => terrains(ui, &mut custom.profile.terrains),
                         4 => trees(ui, &mut custom.profile.trees),
+                        5 => stones(ui, &mut custom.profile.stones),
                         _ => {
                             ui.weak(tr(
                                 ui,
@@ -593,14 +598,14 @@ pub(crate) fn sapling_placement_label(placement: SaplingPlacement) -> &'static s
 }
 
 fn trees(ui: &mut Ui, profile: &mut TreeProfile) {
-    tree_value(
+    object_value(
         ui,
         "Quota global d’arbres de base",
         &mut profile.base_quota_percent,
         0.0..=500.0,
         " %",
     );
-    tree_value(
+    object_value(
         ui,
         "Quota de palmiers",
         &mut profile.palm_quota_percent,
@@ -616,7 +621,7 @@ fn trees(ui: &mut Ui, profile: &mut TreeProfile) {
             tr(ui, "Font partie du quota global"),
         );
         if saplings.in_global_pool {
-            tree_value(
+            object_value(
                 ui,
                 "Part du quota global réservée aux pousses",
                 &mut saplings.global_share_percent,
@@ -624,7 +629,7 @@ fn trees(ui: &mut Ui, profile: &mut TreeProfile) {
                 " %",
             );
         } else {
-            tree_value(
+            object_value(
                 ui,
                 "Quota séparé des pousses",
                 &mut saplings.quota_percent,
@@ -649,21 +654,21 @@ fn trees(ui: &mut Ui, profile: &mut TreeProfile) {
     ui.separator();
     ui.checkbox(&mut forests.enabled, tr(ui, "Forêts activées"));
     ui.add_enabled_ui(forests.enabled, |ui| {
-        tree_value(
+        object_value(
             ui,
             "Part en forêts",
             &mut forests.share_percent,
             0.0..=100.0,
             " %",
         );
-        tree_value(
+        object_value(
             ui,
             "Nombre moyen d’arbres par forêt",
             &mut forests.trees_per_forest,
             1.0..=100.0,
             "",
         );
-        tree_value(
+        object_value(
             ui,
             "Variation du nombre d’arbres",
             &mut forests.variation_percent,
@@ -673,7 +678,54 @@ fn trees(ui: &mut Ui, profile: &mut TreeProfile) {
     });
 }
 
-fn tree_value(
+fn stones(ui: &mut Ui, profile: &mut StoneProfile) {
+    object_value(
+        ui,
+        "Quota global de pierres",
+        &mut profile.anchor_density_percent,
+        0.0..=200.0,
+        " %",
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Stock moyen par pierre"));
+        let response = ui.add(
+            egui::DragValue::new(&mut profile.average_quantity)
+                .range(1.0..=12.0)
+                .fixed_decimals(1)
+                .speed(0.5),
+        );
+        if response.changed() {
+            profile.average_quantity = (profile.average_quantity * 2.0).round() / 2.0;
+        }
+    });
+    ui.separator();
+    ui.checkbox(&mut profile.groups_enabled, tr(ui, "Groupes activés"));
+    ui.add_enabled_ui(profile.groups_enabled, |ui| {
+        object_value(
+            ui,
+            "Part du quota en groupes",
+            &mut profile.group_share_percent,
+            0.0..=100.0,
+            " %",
+        );
+        object_value(
+            ui,
+            "Nombre moyen de pierres par groupe",
+            &mut profile.stones_per_group,
+            1.0..=1000.0,
+            "",
+        );
+        object_value(
+            ui,
+            "Variation du nombre de pierres",
+            &mut profile.variation_percent,
+            0.0..=100.0,
+            " %",
+        );
+    });
+}
+
+fn object_value(
     ui: &mut Ui,
     label: &str,
     value: &mut f64,

@@ -1,10 +1,11 @@
 //! Standard Upgraded forests and static decoration without optional bonuses.
 
 use super::{
+    content::LegacyObjectOverrides,
     player_starts::{dilate, hex_distance, index, Point, HEX},
     quota_seed,
     seed_stream::SeedStream,
-    EngineMode, PlayerStarts, SaplingPlacement, TreeProfile,
+    EngineMode, PlayerStarts, SaplingPlacement, StoneProfile, TreeProfile,
 };
 
 const ADULTS: [u8; 12] = [68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 80, 81];
@@ -352,7 +353,7 @@ impl<'a> ObjectPass<'a> {
         let mut clustered_placed = if upgraded && forest_settings.variation_percent == 0.0 {
             self.place(rng, clustered, 3, |i| inner[i], &draw)
         } else {
-            let quotas = forest_quotas(
+            let quotas = group_quotas(
                 rng,
                 clustered,
                 regions.len(),
@@ -425,26 +426,24 @@ impl<'a> ObjectPass<'a> {
         self.place(rng, palms, 3, |i| desert[i], |r| 78 + r.below(2) as u8);
     }
 
-    // The Legacy Custom route adds trees after leaving their slots out of the native object pass.
-    pub(super) fn legacy_trees(
+    pub(super) fn legacy_objects(
         side: usize,
-        seed: u32,
         terrain: &'a [u8],
         protected: &[bool],
         collision: Vec<bool>,
         objects: &mut Vec<u8>,
-        profile: TreeProfile,
-        players: usize,
+        custom: LegacyObjectOverrides,
     ) {
-        let mut pass = Self::new(side, seed, terrain, None, Some(protected));
+        let mut pass = Self::new(side, custom.seed, terrain, None, Some(protected));
         std::mem::swap(&mut pass.objects, objects);
         pass.collision = Some(collision);
-        pass.custom_trees(
-            &mut SeedStream::from_seed(seed),
-            profile,
-            EngineMode::Classic,
-            players,
-        );
+        let mut rng = SeedStream::from_seed(custom.seed);
+        if let Some(profile) = custom.trees {
+            pass.custom_trees(&mut rng, profile, EngineMode::Classic, custom.players);
+        }
+        if let Some(profile) = custom.stones {
+            pass.stones(&mut rng, EngineMode::Classic, custom.players, Some(profile));
+        }
         std::mem::swap(&mut pass.objects, objects);
     }
 
@@ -569,7 +568,7 @@ fn share(total: usize, percent: f64) -> usize {
     (total as f64 * percent / 100.0).round_ties_even() as usize
 }
 
-fn forest_quotas(rng: &mut SeedStream, total: usize, count: usize, variation: f64) -> Vec<usize> {
+fn group_quotas(rng: &mut SeedStream, total: usize, count: usize, variation: f64) -> Vec<usize> {
     if count == 0 {
         return Vec::new();
     }
@@ -602,7 +601,8 @@ fn forest_quotas(rng: &mut SeedStream, total: usize, count: usize, variation: f6
     quotas
 }
 
-const STONE_FOOTPRINT: [Point; 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1), (1, 1)];
+pub(super) const STONE_FOOTPRINT: [Point; 7] =
+    [(-1, -1), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1), (1, 1)];
 
 struct StonePass<'a> {
     side: usize,
@@ -624,6 +624,29 @@ impl StonePass<'_> {
         let candidates: Vec<_> = (0..self.objects.len())
             .filter(|&i| self.grass[i] && self.objects[i] == 0 && region(i))
             .collect();
+        self.place_candidates(rng, target, &candidates)
+    }
+
+    fn place_group(
+        &mut self,
+        rng: &mut SeedStream,
+        target: usize,
+        center: Point,
+        radius: i32,
+    ) -> usize {
+        let candidates: Vec<_> = disk(self.side, center, radius)
+            .map(|(i, _)| i)
+            .filter(|&i| self.grass[i] && self.objects[i] == 0)
+            .collect();
+        self.place_candidates(rng, target, &candidates)
+    }
+
+    fn place_candidates(
+        &mut self,
+        rng: &mut SeedStream,
+        target: usize,
+        candidates: &[usize],
+    ) -> usize {
         let initial = self.anchors.len();
         for selected in rng.permutation(candidates.len()) {
             if self.anchors.len() - initial >= target {
@@ -665,9 +688,37 @@ impl StonePass<'_> {
 }
 
 impl ObjectPass<'_> {
-    pub(super) fn stones(&mut self, rng: &mut SeedStream) -> Vec<bool> {
-        let target = self.quota("stones.anchors", 1683.0, &[16], 100.0);
-        let cluster_target = (target as f64 * 30.0 / 100.0).round_ties_even() as usize;
+    pub(super) fn stones(
+        &mut self,
+        rng: &mut SeedStream,
+        engine: EngineMode,
+        players: usize,
+        custom: Option<StoneProfile>,
+    ) -> Vec<bool> {
+        let upgraded = engine == EngineMode::Upgraded;
+        let profile = custom.unwrap_or_else(|| StoneProfile::preset(engine));
+        let base = if upgraded {
+            1683.0
+        } else if players <= 8 {
+            1590.0
+        } else {
+            1604.0
+        };
+        let target = self.quota(
+            "stones.anchors",
+            base,
+            &[16],
+            profile.anchor_density_percent,
+        );
+        let cluster_target = if profile.groups_enabled {
+            share(target, profile.group_share_percent)
+        } else {
+            0
+        };
+        // The native route consumes RNG even if a small map rounds the quota down to zero.
+        if custom.is_some() && target == 0 {
+            return vec![false; self.objects.len()];
+        }
         let grass: Vec<_> = self
             .terrain
             .iter()
@@ -699,7 +750,8 @@ impl ObjectPass<'_> {
         };
         let mut groups = Vec::new();
         let mut cluster_region = vec![false; grass.len()];
-        let count = cluster_target.div_ceil(8).min(candidates.len());
+        let count = ((cluster_target as f64 / profile.stones_per_group).ceil() as usize)
+            .min(candidates.len());
         for selected in rng.choice(candidates.len(), count) {
             let i = candidates[selected];
             let center = ((i % self.side) as i32, (i / self.side) as i32);
@@ -710,12 +762,9 @@ impl ObjectPass<'_> {
             groups.push((center, radius));
         }
         let mut clustered = 0;
-        for (i, &(center, radius)) in groups.iter().enumerate() {
-            let quota = cluster_target / count + usize::from(i < cluster_target % count);
-            clustered += pass.place(rng, quota, |j| {
-                let p = ((j % self.side) as i32, (j / self.side) as i32);
-                hex_distance(center, p) <= radius
-            });
+        let quotas = group_quotas(rng, cluster_target, count, profile.variation_percent);
+        for ((center, radius), quota) in groups.into_iter().zip(quotas) {
+            clustered += pass.place_group(rng, quota, center, radius);
         }
         if clustered < cluster_target {
             clustered += pass.place(rng, cluster_target - clustered, |i| cluster_region[i]);
@@ -732,7 +781,15 @@ impl ObjectPass<'_> {
                 exhausted[i] = true;
             }
         }
-        let stock = stone_quantities(placed - spent, rng);
+        let active = placed - spent;
+        let stock = if upgraded
+            && profile.anchor_density_percent == 100.0
+            && profile.average_quantity == 10.0
+        {
+            stone_quantities(active, rng)
+        } else {
+            custom_stone_quantities(active, profile.average_quantity, rng)
+        };
         let mut next = stock.into_iter();
         let mut access = vec![false; self.objects.len()];
         for (i, exhausted) in anchors.into_iter().zip(exhausted) {
@@ -768,7 +825,61 @@ fn stone_quantities(count: usize, rng: &mut SeedStream) -> Vec<u8> {
     } else {
         0
     };
-    let mut difference = 10 * count as i32 - quantities.iter().map(|&q| i32::from(q)).sum::<i32>();
+    balance_stone_stock(&mut quantities, 10 * count as i32, protected, rng);
+    quantities
+}
+
+fn custom_stone_quantities(count: usize, mean: f64, rng: &mut SeedStream) -> Vec<u8> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let target = (mean * count as f64).round_ties_even() as i32;
+    if target == count as i32 || target == 12 * count as i32 {
+        return vec![(target as usize / count) as u8; count];
+    }
+    let mean = f64::from(target) / count as f64;
+    let weights = |tilt: f64| {
+        std::array::from_fn::<_, 12, _>(|i| {
+            let centered = (i + 1) as f64 - 6.5;
+            libm::exp(tilt * centered - tilt.abs() * 5.5)
+        })
+    };
+    let (mut lower, mut upper) = (-20.0, 20.0);
+    for _ in 0..80 {
+        let tilt = (lower + upper) / 2.0;
+        let weights = weights(tilt);
+        let average = weights
+            .iter()
+            .enumerate()
+            .map(|(i, w)| (i + 1) as f64 * w)
+            .sum::<f64>()
+            / weights.iter().sum::<f64>();
+        if average < mean {
+            lower = tilt;
+        } else {
+            upper = tilt;
+        }
+    }
+    let mut cdf = if mean == 6.5 {
+        [1.0; 12]
+    } else {
+        weights((lower + upper) / 2.0)
+    };
+    for i in 1..cdf.len() {
+        cdf[i] += cdf[i - 1];
+    }
+    let mut quantities = (0..count)
+        .map(|_| {
+            let value = rng.uniform(0.0, cdf[11]);
+            1 + cdf.partition_point(|&cutoff| cutoff <= value) as u8
+        })
+        .collect::<Vec<_>>();
+    balance_stone_stock(&mut quantities, target, 0, rng);
+    quantities
+}
+
+fn balance_stone_stock(quantities: &mut [u8], target: i32, protected: usize, rng: &mut SeedStream) {
+    let mut difference = target - quantities.iter().map(|&q| i32::from(q)).sum::<i32>();
     while difference != 0 {
         let delta = difference.signum();
         let eligible_from = |minimum| {
@@ -787,7 +898,6 @@ fn stone_quantities(count: usize, rng: &mut SeedStream) -> Vec<u8> {
         quantities[selected] = (i32::from(quantities[selected]) + delta) as u8;
         difference -= delta;
     }
-    quantities
 }
 
 fn disk(side: usize, (x, y): Point, radius: i32) -> impl Iterator<Item = (usize, i32)> {
@@ -803,6 +913,23 @@ fn disk(side: usize, (x, y): Point, radius: i32) -> impl Iterator<Item = (usize,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn custom_stone_stock_has_the_requested_total_without_forced_states() {
+        let mut rng = SeedStream::from_seed(22);
+        for mean in [1.0, 1.5, 6.5, 9.5, 11.5, 12.0] {
+            let quantities = custom_stone_quantities(101, mean, &mut rng);
+            assert!(quantities.iter().all(|q| (1..=12).contains(q)));
+            assert_eq!(
+                quantities.iter().map(|&q| i32::from(q)).sum::<i32>(),
+                (101.0_f64 * mean).round_ties_even() as i32
+            );
+        }
+        let uniform = custom_stone_quantities(1024, 6.5, &mut rng);
+        assert!((1..=12).all(|q| uniform.contains(&q)));
+        assert_eq!(custom_stone_quantities(2, 1.0, &mut rng), vec![1; 2]);
+        assert_eq!(custom_stone_quantities(2, 12.0, &mut rng), vec![12; 2]);
+    }
 
     #[test]
     fn custom_sapling_pools_and_forest_placement_are_applied() {

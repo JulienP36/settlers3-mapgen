@@ -6,7 +6,7 @@ use super::{
     player_starts::{index, HEX},
     seed_stream::SeedStream,
     upgraded_resources::{compact_without_holes, Candidate},
-    EngineMode, RiverProfile, TerrainProfile, TreeProfile,
+    EngineMode, RiverProfile, StoneProfile, TerrainProfile, TreeProfile,
 };
 use std::{
     cmp::Reverse,
@@ -58,6 +58,7 @@ pub struct CustomResources {
     pub rivers: Option<RiverProfile>,
     pub terrains: TerrainProfile,
     pub trees: TreeProfile,
+    pub stones: StoneProfile,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,6 +80,7 @@ impl CustomResources {
             rivers: None,
             terrains: TerrainProfile::preset(engine),
             trees: TreeProfile::preset(engine),
+            stones: StoneProfile::preset(engine),
             minerals: MineralProfile {
                 algorithm: if classic {
                     MineralAlgorithm::Classic
@@ -133,6 +135,7 @@ impl CustomResources {
         p.fish.band = p.fish.band.clamp(1, 4096);
         p.terrains = p.terrains.normalized(base);
         p.trees = p.trees.normalized(base);
+        p.stones = p.stones.normalized(base);
         if let Some(rivers) = &mut p.rivers {
             rivers.rate_percent = if rivers.rate_percent.is_finite() {
                 (rivers.rate_percent.clamp(0.0, 500.0) * 10.0).round_ties_even() / 10.0
