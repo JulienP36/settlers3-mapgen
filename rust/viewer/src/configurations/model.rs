@@ -1,9 +1,9 @@
 //! Collection persistence and the standard generation settings supported by Rust.
 use mapgen_edm::relief::{
-    CustomResources, DepartureMode, DepositVariation, EngineMode, FishProfile, ForestProfile,
-    Geography, IslandKind, MineralAlgorithm, MineralProfile, MirrorMode, RiverAlgorithm,
-    RiverProfile, SaplingPlacement, SaplingProfile, StoneProfile, TerrainFamily, TerrainProfile,
-    TerrainRate, TreeProfile, SIZES_AND_PLAYERS,
+    CustomResources, DecorationFamily, DecorationProfile, DepartureMode, DepositVariation,
+    EngineMode, FishProfile, ForestProfile, Geography, IslandKind, MineralAlgorithm,
+    MineralProfile, MirrorMode, RiverAlgorithm, RiverProfile, SaplingPlacement, SaplingProfile,
+    StoneProfile, TerrainFamily, TerrainProfile, TerrainRate, TreeProfile, SIZES_AND_PLAYERS,
 };
 use serde_json::{json, Value};
 use std::{
@@ -118,6 +118,14 @@ fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
                 "stone_count_variation_percent": stones.variation_percent
             }
         });
+    }
+    if p.decorations != DecorationProfile::preset(engine) {
+        let rates: serde_json::Map<String, Value> = DecorationFamily::ALL
+            .into_iter()
+            .map(|family| (family.key().into(), json!(p.decorations.rate(family))))
+            .collect();
+        value["decorations"] =
+            json!({"rates": rates, "grass_variants": p.decorations.grass_variants});
     }
     value
 }
@@ -246,7 +254,19 @@ fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), Str
             return Err(error());
         }
     }
+    let mut decorations = DecorationProfile::preset(engine);
+    if let Some(value) = value.get("decorations") {
+        decorations.grass_variants = value["grass_variants"].as_bool().ok_or_else(error)?;
+        for family in DecorationFamily::ALL {
+            *decorations.rate_mut(family) =
+                value["rates"][family.key()].as_f64().ok_or_else(error)?;
+        }
+        if !decorations.is_valid() {
+            return Err(error());
+        }
+    }
     let profile = CustomResources {
+        decorations,
         stones,
         trees,
         rivers,
@@ -784,6 +804,8 @@ mod tests {
         profile.stones.groups_enabled = true;
         profile.stones.group_share_percent = 70.0;
         profile.stones.stones_per_group = 14.0;
+        *profile.decorations.rate_mut(DecorationFamily::Reefs) = 240.0;
+        profile.decorations.grass_variants = true;
         settings.custom_resources = Some(profile);
         let entry = Entry::new_native("Personnalisé".into(), settings.clone()).unwrap();
         assert_eq!(entry.payload["mode"], "custom");

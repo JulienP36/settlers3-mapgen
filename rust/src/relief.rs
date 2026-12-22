@@ -7,6 +7,7 @@ mod classic_starts;
 mod classify;
 mod content;
 mod custom_resources;
+mod decoration_profile;
 mod departure_mask;
 mod distance_field;
 mod fair_starts;
@@ -53,6 +54,7 @@ pub use custom_resources::{
     CustomResources, DepositVariation, FishProfile, MineralAlgorithm, MineralProfile,
     ResourceReport,
 };
+pub use decoration_profile::{DecorationFamily, DecorationProfile};
 pub use departure_mask::{
     placed_start_checks, Admission, DepartureContext, DepartureMask, DepartureNation,
     PlacedStartCheck,

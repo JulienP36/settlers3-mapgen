@@ -4,9 +4,9 @@ use crate::{
 };
 use eframe::egui::{self, Align, Button, Frame, RichText, Ui};
 use mapgen_edm::relief::{
-    CustomResources, DepositVariation, EngineMode, FishProfile, Geography, MineralAlgorithm,
-    MineralProfile, RiverAlgorithm, RiverProfile, SaplingPlacement, StoneProfile, TerrainFamily,
-    TerrainProfile, TreeProfile,
+    CustomResources, DecorationFamily, DecorationProfile, DepositVariation, EngineMode,
+    FishProfile, Geography, MineralAlgorithm, MineralProfile, RiverAlgorithm, RiverProfile,
+    SaplingPlacement, StoneProfile, TerrainFamily, TerrainProfile, TreeProfile,
 };
 
 const SECTIONS: [&str; 8] = [
@@ -95,6 +95,12 @@ impl Custom {
             if self.profile.stones == old.stones {
                 self.profile.stones = new.stones;
             }
+            for family in DecorationFamily::ALL {
+                let rate = self.profile.decorations.rate_mut(family);
+                if *rate == old.decorations.rate(family) {
+                    *rate = new.decorations.rate(family);
+                }
+            }
             self.base = selected;
         }
     }
@@ -178,7 +184,7 @@ impl CustomPanel {
             custom.profile.terrains != preset.terrains,
             custom.profile.trees != preset.trees,
             custom.profile.stones != preset.stones,
-            false,
+            custom.profile.decorations != preset.decorations,
             false,
         ];
         ui.separator();
@@ -376,6 +382,7 @@ impl CustomPanel {
                                 3 => custom.profile.terrains = preset.terrains,
                                 4 => custom.profile.trees = preset.trees,
                                 5 => custom.profile.stones = preset.stones,
+                                6 => custom.profile.decorations = preset.decorations,
                                 _ => {}
                             }
                         }
@@ -393,6 +400,11 @@ impl CustomPanel {
                         3 => terrains(ui, &mut custom.profile.terrains),
                         4 => trees(ui, &mut custom.profile.trees),
                         5 => stones(ui, &mut custom.profile.stones),
+                        6 => decorations(
+                            ui,
+                            &mut custom.profile.decorations,
+                            custom.profile.terrains,
+                        ),
                         _ => {
                             ui.weak(tr(
                                 ui,
@@ -722,6 +734,58 @@ fn stones(ui: &mut Ui, profile: &mut StoneProfile) {
             0.0..=100.0,
             " %",
         );
+    });
+}
+
+pub(crate) fn decoration_label(family: DecorationFamily) -> &'static str {
+    match family {
+        DecorationFamily::BigStones => "Gros rochers",
+        DecorationFamily::DecorativeStones => "Pierres décoratives",
+        DecorationFamily::BorderStones => "Pierres de bordure",
+        DecorationFamily::SmallStones => "Petites pierres",
+        DecorationFamily::Bushes => "Buissons",
+        DecorationFamily::Cacti => "Cactus",
+        DecorationFamily::DeadTrees => "Arbres morts",
+        DecorationFamily::Graves => "Tombes",
+        DecorationFamily::Skeletons => "Squelettes",
+        DecorationFamily::SmallBushes => "Petits buissons",
+        DecorationFamily::SmallFlowers => "Petites fleurs",
+        DecorationFamily::SmallPlants => "Petites plantes",
+        DecorationFamily::Stumps => "Souches",
+        DecorationFamily::Toadstools => "Champignons",
+        DecorationFamily::Wrecks => "Épaves",
+        DecorationFamily::Reeds => "Roseaux",
+        DecorationFamily::Reefs => "Récifs",
+    }
+}
+
+fn decorations(ui: &mut Ui, profile: &mut DecorationProfile, terrains: TerrainProfile) {
+    ui.checkbox(&mut profile.grass_variants, tr(ui, "Placement sur variantes d’herbe"))
+        .on_hover_text(tr(ui, "Étend le placement des arbres, pierres et décorations aux herbes sèches et aux détails d’herbe."));
+    ui.weak(tr(
+        ui,
+        "Les taux vont de 0 à 500 %. À 0 %, la famille est absente.",
+    ));
+    egui::Grid::new("decoration rates").show(ui, |ui| {
+        for family in DecorationFamily::ALL {
+            ui.label(tr(ui, decoration_label(family)));
+            if family
+                .required_terrain()
+                .is_some_and(|required| terrains.rate(required).effective() == 0.0)
+            {
+                ui.add_enabled(false, egui::Button::new("0.0 %"))
+                    .on_disabled_hover_text(tr(ui, "Le terrain requis est désactivé."));
+            } else {
+                ui.add(
+                    egui::DragValue::new(profile.rate_mut(family))
+                        .range(0.0..=500.0)
+                        .fixed_decimals(1)
+                        .speed(1.0)
+                        .suffix(" %"),
+                );
+            }
+            ui.end_row();
+        }
     });
 }
 

@@ -1,6 +1,7 @@
 use mapgen_edm::relief::{
-    CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
-    PlayerOptions, RiverAlgorithm, RiverProfile, SaplingPlacement, TerrainFamily,
+    CustomResources, DecorationFamily, DepartureMode, EngineMode, Geography, IslandKind,
+    MapRequest, MirrorMode, PlayerOptions, RiverAlgorithm, RiverProfile, SaplingPlacement,
+    TerrainFamily,
 };
 
 fn request(engine: EngineMode, geography: Geography) -> MapRequest {
@@ -265,6 +266,47 @@ fn construction_stone_controls_apply_on_all_geographies() {
                             assert!(!(115..=126).contains(&id));
                             assert!(distance >= 3 || !matches!(id, 68..=81 | 84));
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn decoration_rates_work_for_both_engines_and_reefs_stay_in_deep_water() {
+    for geography in [
+        Geography::Classic,
+        Geography::Continental,
+        Geography::Islands(IslandKind::IndividualSimplex),
+    ] {
+        for engine in [EngineMode::Classic, EngineMode::Upgraded] {
+            let mut r = request(engine, geography);
+            let mut config = CustomResources::preset(engine);
+            for family in DecorationFamily::ALL {
+                *config.decorations.rate_mut(family) = 0.0;
+            }
+            // Legacy's native batch for IDs 2..12 spans two editor families.
+            *config.decorations.rate_mut(DecorationFamily::BigStones) = 100.0;
+            *config.decorations.rate_mut(DecorationFamily::Reefs) = 500.0;
+            r.custom_resources = Some(config);
+            let map = r.generate().unwrap();
+            let cells: Vec<_> = map.map.area().chunks_exact(6).collect();
+            assert!(cells.iter().any(|cell| (2..=8).contains(&cell[2])));
+            assert!(cells.iter().all(|cell| !(9..=67).contains(&cell[2])));
+            let reefs: Vec<_> = cells
+                .iter()
+                .enumerate()
+                .filter(|(_, cell)| (111..=114).contains(&cell[2]))
+                .collect();
+            assert!(!reefs.is_empty());
+            for (i, cell) in reefs {
+                assert_eq!(cell[1], 7);
+                let (x, y) = ((i % r.side) as i32, (i / r.side) as i32);
+                for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (1, 0), (0, 1), (1, 1)] {
+                    let (tx, ty) = (x + dx, y + dy);
+                    if (0..r.side as i32).contains(&tx) && (0..r.side as i32).contains(&ty) {
+                        assert!(cells[ty as usize * r.side + tx as usize][1] <= 7);
                     }
                 }
             }

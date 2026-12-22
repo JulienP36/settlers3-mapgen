@@ -7,8 +7,8 @@ use super::{
     seed_stream::SeedStream,
     surface,
     upgraded_objects::ObjectPass,
-    upgraded_resources, ClassicRelief, DepartureMode, EngineMode, Geography, IslandTerrain,
-    MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, StoneProfile,
+    upgraded_resources, ClassicRelief, DecorationProfile, DepartureMode, EngineMode, Geography,
+    IslandTerrain, MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, StoneProfile,
     SurfaceTerrain, TerrainProfile, TreeProfile,
 };
 
@@ -275,7 +275,14 @@ impl UpgradedGround {
         starts: Option<&PlayerStarts>,
         players: usize,
     ) -> UpgradedObjects {
-        self.objects_with_profiles(resources, starts, players, None, None)
+        self.objects_with_profiles(
+            resources,
+            starts,
+            players,
+            None,
+            None,
+            DecorationProfile::preset(EngineMode::Upgraded),
+        )
     }
 
     fn objects_with_profiles(
@@ -285,6 +292,7 @@ impl UpgradedGround {
         players: usize,
         trees: Option<TreeProfile>,
         stones: Option<StoneProfile>,
+        decorations: DecorationProfile,
     ) -> UpgradedObjects {
         let mut pass = ObjectPass::new(
             self.side,
@@ -293,13 +301,19 @@ impl UpgradedGround {
             starts,
             self.reservation.as_deref(),
         );
+        pass.set_grass_variants(decorations.grass_variants);
         if let Some(profile) = trees {
             pass.custom_trees(&mut resources.rng, profile, EngineMode::Upgraded, players);
         } else {
             pass.trees(&mut resources.rng, self.geography != Geography::Classic);
         }
         let trees = pass.objects.clone();
-        pass.decorate(&mut resources.rng, players);
+        pass.decorate(
+            &mut resources.rng,
+            players,
+            decorations,
+            EngineMode::Upgraded,
+        );
         let decorated = pass.objects.clone();
         let stone_access = pass.stones(&mut resources.rng, EngineMode::Upgraded, players, stones);
         UpgradedObjects {
@@ -317,8 +331,10 @@ impl UpgradedGround {
         players: usize,
         trees: Option<TreeProfile>,
         stones: Option<StoneProfile>,
+        decorations: DecorationProfile,
     ) -> StartArea {
-        let objects = self.objects_with_profiles(resources, starts, players, trees, stones);
+        let objects =
+            self.objects_with_profiles(resources, starts, players, trees, stones, decorations);
         let mut area = StartArea::generated(
             self.side,
             self.surface.height(),

@@ -7,14 +7,14 @@ use std::{
 
 use eframe::egui::{self, Context};
 use mapgen_edm::relief::{
-    CustomResources, DepartureMode, EngineMode, Geography, IslandKind, MapRequest, MirrorMode,
-    PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile, StoneProfile, TerrainFamily,
-    TerrainProfile, TreeProfile, SIZES_AND_PLAYERS,
+    CustomResources, DecorationFamily, DecorationProfile, DepartureMode, EngineMode, Geography,
+    IslandKind, MapRequest, MirrorMode, PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile,
+    StoneProfile, TerrainFamily, TerrainProfile, TreeProfile, SIZES_AND_PLAYERS,
 };
 
 use crate::{
     appearance::{icon, tr, Language, Sprites},
-    custom::{sapling_placement_label, terrain_label, Custom, CustomPanel},
+    custom::{decoration_label, sapling_placement_label, terrain_label, Custom, CustomPanel},
     relief_view::NATIONS,
     MapImage,
 };
@@ -657,6 +657,20 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
                 recipe.push_str(" · groupes désactivés");
             }
         }
+        let standard_decorations = DecorationProfile::preset(request.engine);
+        if p.decorations != standard_decorations {
+            let mut parts = Vec::new();
+            if p.decorations.grass_variants {
+                parts.push("placement sur variantes d’herbe".to_owned());
+            }
+            for family in DecorationFamily::ALL {
+                let rate = p.decorations.rate(family);
+                if rate != standard_decorations.rate(family) {
+                    parts.push(format!("{} {} %", decoration_label(family), rate));
+                }
+            }
+            let _ = write!(recipe, "\nDécorations : {}", parts.join(" · "));
+        }
     }
     (name, recipe)
 }
@@ -754,6 +768,25 @@ pub(crate) fn open(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoration_edits_switch_to_custom_and_reset_restores_the_standard_mode() {
+        let mut generation = Generation::default();
+        let mut edited = Custom::from_base(EngineMode::Classic);
+        *edited.profile.decorations.rate_mut(DecorationFamily::Reefs) = 125.0;
+        generation.apply_generator_edit(edited);
+        assert_eq!(
+            generation
+                .configuration(false)
+                .custom_resources
+                .unwrap()
+                .decorations
+                .rate(DecorationFamily::Reefs),
+            125.0
+        );
+        generation.apply_generator_edit(Custom::from_base(EngineMode::Classic));
+        assert!(generation.configuration(false).custom_resources.is_none());
+    }
 
     #[test]
     fn stone_edits_switch_to_custom_and_reset_restores_the_standard_mode() {

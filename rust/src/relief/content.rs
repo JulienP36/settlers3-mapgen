@@ -3,8 +3,8 @@
 use std::sync::OnceLock;
 
 use super::{
-    upgraded_objects::{ObjectPass, STONE_FOOTPRINT},
-    MirrorMode, NativeRng16, StartArea, StoneProfile, TreeProfile,
+    upgraded_objects::{replaces_legacy_decoration_id, ObjectPass, STONE_FOOTPRINT},
+    DecorationProfile, MirrorMode, NativeRng16, StartArea, StoneProfile, TreeProfile,
 };
 use crate::preview::color;
 
@@ -84,6 +84,7 @@ pub(super) struct LegacyObjectOverrides {
     pub(super) players: usize,
     pub(super) trees: Option<TreeProfile>,
     pub(super) stones: Option<StoneProfile>,
+    pub(super) decorations: Option<DecorationProfile>,
 }
 
 #[derive(Default)]
@@ -299,6 +300,9 @@ impl ContentPass<'_> {
             custom.is_some_and(|profile| {
                 (profile.trees.is_some() && matches!(id, 68..=81))
                     || (profile.stones.is_some() && matches!(id, 115..=127))
+                    || profile
+                        .decorations
+                        .is_some_and(|decor| replaces_legacy_decoration_id(id, decor))
             })
         };
         self.place_fixed(area_blocks, replaces);
@@ -307,11 +311,11 @@ impl ContentPass<'_> {
 
     fn place_fixed(&mut self, area_blocks: usize, replaces: impl Fn(u8) -> bool) {
         for placement in FIXED {
-            if replaces(placement.first_id) {
-                continue;
-            }
             let attempts = area_blocks * placement.density / 2;
             for id in placement.first_id..=placement.last_id {
+                if replaces(id) {
+                    continue;
+                }
                 self.result.counts.fixed_attempts += attempts;
                 for _ in 0..attempts {
                     let (row, col) = self.origin(1);

@@ -5,7 +5,8 @@ use super::{
     player_starts::{dilate, hex_distance, index, Point, HEX},
     quota_seed,
     seed_stream::SeedStream,
-    EngineMode, PlayerStarts, SaplingPlacement, StoneProfile, TreeProfile,
+    DecorationFamily, DecorationProfile, EngineMode, PlayerStarts, SaplingPlacement, StoneProfile,
+    TreeProfile,
 };
 
 const ADULTS: [u8; 12] = [68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 80, 81];
@@ -13,7 +14,7 @@ const WEIGHTS: [u16; 12] = [236, 226, 191, 200, 187, 185, 202, 195, 193, 213, 35
 const DESERT: [u8; 3] = [20, 64, 65];
 
 struct Decoration {
-    name: &'static str,
+    family: DecorationFamily,
     ids: &'static [u8],
     support: u8,
     low: usize,
@@ -22,118 +23,130 @@ struct Decoration {
 
 const DECOR: [Decoration; 16] = [
     Decoration {
-        name: "big_stones",
+        family: DecorationFamily::BigStones,
         ids: &[1, 2, 3, 4, 5, 6, 7, 8],
         support: 16,
         low: 253,
         high: 245,
     },
     Decoration {
-        name: "decorative_stones",
+        family: DecorationFamily::DecorativeStones,
         ids: &[9, 10, 11, 12],
         support: 16,
         low: 129,
         high: 128,
     },
     Decoration {
-        name: "border_stones",
+        family: DecorationFamily::BorderStones,
         ids: &[13, 14, 15, 16, 17, 18, 19, 20],
         support: 16,
         low: 243,
         high: 225,
     },
     Decoration {
-        name: "small_stones",
+        family: DecorationFamily::SmallStones,
         ids: &[21, 22, 23, 24, 25, 26, 27, 28],
         support: 16,
         low: 233,
         high: 236,
     },
     Decoration {
-        name: "bushes",
+        family: DecorationFamily::Bushes,
         ids: &[57, 58, 59, 60, 61],
         support: 16,
         low: 137,
         high: 141,
     },
     Decoration {
-        name: "cacti",
+        family: DecorationFamily::Cacti,
         ids: &[45, 46, 47, 48],
         support: 64,
         low: 26,
         high: 20,
     },
     Decoration {
-        name: "dead_trees",
+        family: DecorationFamily::DeadTrees,
         ids: &[43, 44],
         support: 64,
         low: 5,
         high: 6,
     },
     Decoration {
-        name: "graves",
+        family: DecorationFamily::Graves,
         ids: &[34],
         support: 16,
         low: 29,
         high: 32,
     },
     Decoration {
-        name: "skeletons",
+        family: DecorationFamily::Skeletons,
         ids: &[49],
         support: 64,
         low: 3,
         high: 3,
     },
     Decoration {
-        name: "small_bushes",
+        family: DecorationFamily::SmallBushes,
         ids: &[53, 54, 55, 56],
         support: 16,
         low: 110,
         high: 115,
     },
     Decoration {
-        name: "small_flowers",
+        family: DecorationFamily::SmallFlowers,
         ids: &[50, 51, 52],
         support: 16,
         low: 87,
         high: 87,
     },
     Decoration {
-        name: "small_plants",
+        family: DecorationFamily::SmallPlants,
         ids: &[35, 36, 37],
         support: 16,
         low: 87,
         high: 87,
     },
     Decoration {
-        name: "stumps",
+        family: DecorationFamily::Stumps,
         ids: &[41, 42],
         support: 16,
         low: 55,
         high: 59,
     },
     Decoration {
-        name: "toadstools",
+        family: DecorationFamily::Toadstools,
         ids: &[38, 39, 40],
         support: 16,
         low: 91,
         high: 83,
     },
     Decoration {
-        name: "wrecks",
+        family: DecorationFamily::Wrecks,
         ids: &[29, 30, 31, 32, 33],
         support: 48,
         low: 6,
         high: 6,
     },
     Decoration {
-        name: "reeds",
+        family: DecorationFamily::Reeds,
         ids: &[62, 63, 64, 65, 66, 67],
         support: 80,
         low: 2,
         high: 1,
     },
 ];
+
+const GRASS_VARIANTS: &[u8] = &[16, 18, 19, 24];
+
+fn replaces_legacy_decoration(spec: &Decoration, profile: DecorationProfile) -> bool {
+    profile.rate(spec.family) != 100.0 || (profile.grass_variants && spec.support == 16)
+}
+
+pub(super) fn replaces_legacy_decoration_id(id: u8, profile: DecorationProfile) -> bool {
+    DECOR
+        .iter()
+        .any(|spec| replaces_legacy_decoration(spec, profile) && spec.ids.contains(&id))
+}
 
 pub(super) struct ObjectPass<'a> {
     side: usize,
@@ -142,6 +155,7 @@ pub(super) struct ObjectPass<'a> {
     core: Vec<bool>,
     collision: Option<Vec<bool>>,
     support: [usize; 256],
+    grass_variants: bool,
     pub(super) objects: Vec<u8>,
 }
 
@@ -180,12 +194,33 @@ impl<'a> ObjectPass<'a> {
             core,
             collision: reservation.map(|_| vec![false; terrain.len()]),
             support,
+            grass_variants: false,
             objects: vec![0; terrain.len()],
         }
     }
 
+    pub(super) fn set_grass_variants(&mut self, enabled: bool) {
+        self.grass_variants = enabled;
+    }
+
+    fn grass_support(&self) -> &[u8] {
+        if self.grass_variants {
+            GRASS_VARIANTS
+        } else {
+            &[16]
+        }
+    }
+
     fn quota(&self, channel: &str, base: f64, ids: &[u8], rate: f64) -> usize {
-        let support: usize = ids.iter().map(|&id| self.support[usize::from(id)]).sum();
+        let supports = if ids == [16] {
+            self.grass_support()
+        } else {
+            ids
+        };
+        let support: usize = supports
+            .iter()
+            .map(|&id| self.support[usize::from(id)])
+            .sum();
         let reference: usize = ids
             .iter()
             .map(|&id| match id {
@@ -209,7 +244,7 @@ impl<'a> ObjectPass<'a> {
             .terrain
             .iter()
             .zip(&self.core)
-            .map(|(&id, &reserved)| id == 16 && !reserved)
+            .map(|(&id, &reserved)| self.grass_support().contains(&id) && !reserved)
             .collect();
         let points: Vec<_> = (0..grass.len()).filter(|&i| grass[i]).collect();
         let adult_target = self.quota("trees.pool", 2736.0, &[16], 100.0);
@@ -304,7 +339,7 @@ impl<'a> ObjectPass<'a> {
             )
         };
         let grass: Vec<_> = (0..self.terrain.len())
-            .map(|i| self.terrain[i] == 16 && !self.core[i])
+            .map(|i| self.grass_support().contains(&self.terrain[i]) && !self.core[i])
             .collect();
         let forest_settings = profile.forests;
         let clustered = if forest_settings.enabled {
@@ -438,11 +473,24 @@ impl<'a> ObjectPass<'a> {
         std::mem::swap(&mut pass.objects, objects);
         pass.collision = Some(collision);
         let mut rng = SeedStream::from_seed(custom.seed);
+        pass.set_grass_variants(
+            custom
+                .decorations
+                .is_some_and(|profile| profile.grass_variants),
+        );
         if let Some(profile) = custom.trees {
             pass.custom_trees(&mut rng, profile, EngineMode::Classic, custom.players);
         }
         if let Some(profile) = custom.stones {
-            pass.stones(&mut rng, EngineMode::Classic, custom.players, Some(profile));
+            let access = pass.stones(&mut rng, EngineMode::Classic, custom.players, Some(profile));
+            if let Some(collision) = &mut pass.collision {
+                for (blocked, occupied) in collision.iter_mut().zip(access) {
+                    *blocked |= occupied;
+                }
+            }
+        }
+        if let Some(profile) = custom.decorations {
+            pass.decorate(&mut rng, custom.players, profile, EngineMode::Classic);
         }
         std::mem::swap(&mut pass.objects, objects);
     }
@@ -502,24 +550,41 @@ impl<'a> ObjectPass<'a> {
         placed
     }
 
-    pub(super) fn decorate(&mut self, rng: &mut SeedStream, players: usize) {
+    pub(super) fn decorate(
+        &mut self,
+        rng: &mut SeedStream,
+        players: usize,
+        profile: DecorationProfile,
+        engine: EngineMode,
+    ) {
         for family in &DECOR {
+            if engine == EngineMode::Classic && !replaces_legacy_decoration(family, profile) {
+                continue;
+            }
             let base = if players <= 8 {
                 family.low
             } else {
                 family.high
             };
             let target = self.quota(
-                &format!("decor.{}", family.name),
+                &format!("decor.{}", family.family.key()),
                 base as f64,
                 &[family.support],
-                100.0,
+                profile.rate(family.family),
             );
+            if target == 0 {
+                continue;
+            }
+            let supports = if family.support == 16 {
+                self.grass_support()
+            } else {
+                std::slice::from_ref(&family.support)
+            };
             let allowed: Vec<_> = self
                 .terrain
                 .iter()
                 .zip(&self.core)
-                .map(|(&id, &reserved)| id == family.support && !reserved)
+                .map(|(&id, &reserved)| supports.contains(&id) && !reserved)
                 .collect();
             self.place(
                 rng,
@@ -529,7 +594,15 @@ impl<'a> ObjectPass<'a> {
                 |r| family.ids[r.below(family.ids.len())],
             );
         }
-        let reefs = self.quota("decor.reefs", 20.0, &[7], 100.0);
+        let reefs = self.quota(
+            "decor.reefs",
+            20.0,
+            &[7],
+            profile.rate(DecorationFamily::Reefs),
+        );
+        if reefs == 0 {
+            return;
+        }
         let sea: Vec<_> = self
             .terrain
             .iter()
@@ -723,7 +796,7 @@ impl ObjectPass<'_> {
             .terrain
             .iter()
             .zip(&self.core)
-            .map(|(&id, &reserved)| id == 16 && !reserved)
+            .map(|(&id, &reserved)| self.grass_support().contains(&id) && !reserved)
             .collect();
         let candidates: Vec<_> = (0..grass.len())
             .filter(|&i| grass[i] && self.objects[i] == 0)
@@ -913,6 +986,41 @@ fn disk(side: usize, (x, y): Point, radius: i32) -> impl Iterator<Item = (usize,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expanded_grass_support_is_shared_by_the_three_object_passes() {
+        let side = 128;
+        let seed = 43;
+        // The right half is rocky detail and must stay outside the grass support.
+        let terrain: Vec<_> = (0..side * side)
+            .map(|i| {
+                if i % side < side / 2 {
+                    [18, 19, 24][i % 3]
+                } else {
+                    34
+                }
+            })
+            .collect();
+        let generate = |expanded| {
+            let mut rng = SeedStream::from_seed(seed);
+            let mut pass = ObjectPass::new(side, seed, &terrain, None, None);
+            pass.set_grass_variants(expanded);
+            let engine = EngineMode::Upgraded;
+            pass.custom_trees(&mut rng, TreeProfile::preset(engine), engine, 4);
+            pass.decorate(&mut rng, 4, DecorationProfile::preset(engine), engine);
+            pass.stones(&mut rng, engine, 4, None);
+            pass.objects
+        };
+        assert!(generate(false).iter().all(|&id| id == 0));
+        let expanded = generate(true);
+        assert!(expanded.iter().any(|id| ADULTS.contains(id)));
+        assert!(expanded.iter().any(|id| (1..=28).contains(id)));
+        assert!(expanded.iter().any(|id| (115..=126).contains(id)));
+        assert!(expanded
+            .iter()
+            .zip(&terrain)
+            .all(|(&id, &ground)| id == 0 || ground != 34));
+    }
 
     #[test]
     fn custom_stone_stock_has_the_requested_total_without_forced_states() {

@@ -1,9 +1,10 @@
 //! Shared request and final map for the standard generation workflow.
 
 use super::{
-    select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, CustomResources, IslandCheck,
-    IslandGeometry, IslandKind, IslandTerrain, MirrorMode, RiverProfile, StartArea, StoneProfile,
-    SurfaceTerrain, TerrainFamily, TerrainProfile, TreeProfile,
+    select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, CustomResources,
+    DecorationProfile, IslandCheck, IslandGeometry, IslandKind, IslandTerrain, MirrorMode,
+    RiverProfile, StartArea, StoneProfile, SurfaceTerrain, TerrainFamily, TerrainProfile,
+    TreeProfile,
 };
 use crate::{
     export::{ExportGoods, ExportSlot},
@@ -117,6 +118,13 @@ impl MapRequest {
         {
             return Err("Les réglages des pierres de construction sont hors limites.".into());
         }
+        if self
+            .custom_resources
+            .as_ref()
+            .is_some_and(|profile| !profile.decorations.is_valid())
+        {
+            return Err("Les taux de décoration doivent être compris entre 0 et 500 %.".into());
+        }
         let players = self.players.len();
         if !SIZES_AND_PLAYERS
             .iter()
@@ -219,29 +227,49 @@ impl MapRequest {
         )
     }
 
+    fn decorations(&self) -> DecorationProfile {
+        self.custom_resources
+            .as_ref()
+            .map_or_else(
+                || DecorationProfile::preset(self.engine),
+                |profile| profile.decorations,
+            )
+            .with_terrain(self.terrain_profile())
+    }
+
     fn custom_trees(&self) -> Option<TreeProfile> {
         self.custom_resources
             .as_ref()
             .map(|config| config.trees)
-            .filter(|&profile| profile != TreeProfile::preset(self.engine))
+            .filter(|&profile| {
+                profile != TreeProfile::preset(self.engine) || self.decorations().grass_variants
+            })
     }
 
     fn custom_stones(&self) -> Option<StoneProfile> {
         self.custom_resources
             .as_ref()
             .map(|config| config.stones)
-            .filter(|&profile| profile != StoneProfile::preset(self.engine))
+            .filter(|&profile| {
+                profile != StoneProfile::preset(self.engine) || self.decorations().grass_variants
+            })
     }
 
     fn classic_object_overrides(&self) -> Option<super::content::LegacyObjectOverrides> {
         let trees = self.custom_trees();
         let stones = self.custom_stones();
-        (trees.is_some() || stones.is_some()).then_some(super::content::LegacyObjectOverrides {
-            seed: self.seed,
-            players: self.players.len(),
-            trees,
-            stones,
-        })
+        let decorations = self.decorations();
+        let decorations =
+            (decorations != DecorationProfile::preset(self.engine)).then_some(decorations);
+        (trees.is_some() || stones.is_some() || decorations.is_some()).then_some(
+            super::content::LegacyObjectOverrides {
+                seed: self.seed,
+                players: self.players.len(),
+                trees,
+                stones,
+                decorations,
+            },
+        )
     }
 
     fn classic_resource_override(
@@ -332,6 +360,7 @@ impl MapRequest {
             teams.len(),
             self.custom_trees(),
             self.custom_stones(),
+            self.decorations(),
         );
         super::player_starts::validate_final(&area, selection)
             .map_err(|error| error.to_string())?;
@@ -370,6 +399,7 @@ impl MapRequest {
             teams.len(),
             self.custom_trees(),
             self.custom_stones(),
+            self.decorations(),
         );
 
         let positions = if let Some(selection) = early {
