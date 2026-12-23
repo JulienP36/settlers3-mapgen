@@ -1,7 +1,7 @@
 use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DepartureMode, EngineMode, Geography, IslandKind,
     MapRequest, MirrorMode, PlayerOptions, RiverAlgorithm, RiverProfile, SaplingPlacement,
-    TerrainFamily,
+    StartSwampProfile, SwampShape, TerrainFamily,
 };
 
 fn request(engine: EngineMode, geography: Geography) -> MapRequest {
@@ -311,5 +311,48 @@ fn decoration_rates_work_for_both_engines_and_reefs_stay_in_deep_water() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn island_mini_swamps_follow_the_configured_bonus_in_both_engines() {
+    fn swamp_count(area: &[u8]) -> usize {
+        area.chunks_exact(6)
+            .filter(|cell| matches!(cell[1], 21 | 80 | 81))
+            .count()
+    }
+    let geography = Geography::Islands(IslandKind::IndividualSimplex);
+    for engine in [EngineMode::Classic, EngineMode::Upgraded] {
+        let mut r = request(engine, geography);
+        r.players[0].nation = 2;
+        r.players[1].nation = 0;
+        let mut profile = CustomResources::preset(engine);
+        profile.terrains.rate_mut(TerrainFamily::Swamp).enabled = false;
+        let mut swamp = StartSwampProfile {
+            enabled: false,
+            ..StartSwampProfile::preset(geography)
+        };
+        profile.start_swamp = Some(swamp);
+        r.custom_resources = Some(profile.clone());
+        let off = r.generate().unwrap();
+        assert_eq!(swamp_count(off.map.area()), 0);
+        assert!(off
+            .checks
+            .iter()
+            .all(|check| check.label != "Marais sur les îles avec bonus actif"));
+
+        swamp.enabled = true;
+        swamp.shape = SwampShape::Hexagon;
+        swamp.radius = 3;
+        swamp.force_extended = true;
+        profile.start_swamp = Some(swamp);
+        r.custom_resources = Some(profile);
+        let on = r.generate().unwrap();
+        assert_eq!(swamp_count(on.map.area()), 37);
+        assert_eq!(off.map.starts(), on.map.starts());
+        assert!(on
+            .checks
+            .iter()
+            .any(|check| check.label == "Marais sur les îles avec bonus actif" && check.passed));
     }
 }

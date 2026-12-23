@@ -206,7 +206,7 @@ Aperçus interactifs (15 décembre)
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
 
-Générateur R7 · Grille / Liste latérale
+Générateur R8 · Grille / Liste latérale
 - Choisir le mode Classique et ouvrir Générateur. Dans Poissons, passer le
   remplissage de 36,5 % à 40 %. Le mode devient Personnalisé. Remettre
   36,5 % pour revenir à Classique.
@@ -244,4 +244,7 @@ Générateur R7 · Grille / Liste latérale
   marais afin de vérifier les contrôles de décoration dépendants.
   Cocher Placement sur variantes d’herbe, générer de nouveau, puis
   sauvegarder et recharger les réglages.
-- Bonus de départ affiche son état de portage.
+- Dans Bonus de départ, sélectionner un archétype d’îles et une civilisation
+  Chinois ou Choisir. Essayer l’activation du mini-marais, la forme Hexagone,
+  le rayon et la recherche étendue. Enregistrer et recharger ce profil.
+  Réinitialiser le bloc pour retrouver le mini-marais de forme Native de rayon 2.

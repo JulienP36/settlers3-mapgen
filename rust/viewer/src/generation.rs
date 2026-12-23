@@ -9,7 +9,8 @@ use eframe::egui::{self, Context};
 use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DecorationProfile, DepartureMode, EngineMode, Geography,
     IslandKind, MapRequest, MirrorMode, PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile,
-    StoneProfile, TerrainFamily, TerrainProfile, TreeProfile, SIZES_AND_PLAYERS,
+    StartSwampProfile, StoneProfile, SwampShape, TerrainFamily, TerrainProfile, TreeProfile,
+    SIZES_AND_PLAYERS,
 };
 
 use crate::{
@@ -161,6 +162,10 @@ impl Generation {
         if profile.rivers == Some(RiverProfile::preset(self.geography)) {
             profile.rivers = None;
             edited.profile.rivers = None;
+        }
+        if profile.start_swamp == Some(StartSwampProfile::preset(self.geography)) {
+            profile.start_swamp = None;
+            edited.profile.start_swamp = None;
         }
         let matching_preset = [EngineMode::Classic, EngineMode::Upgraded]
             .into_iter()
@@ -671,6 +676,31 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
             }
             let _ = write!(recipe, "\nDécorations : {}", parts.join(" · "));
         }
+        if let Some(swamp) = p
+            .start_swamp
+            .filter(|_| matches!(request.geography, Geography::Islands(_)))
+        {
+            if swamp.enabled {
+                let shape = match swamp.shape {
+                    SwampShape::Native => "Native",
+                    SwampShape::Hexagon => "Hexagone",
+                };
+                let _ = write!(
+                    recipe,
+                    "\nMini-marais de départ · {shape}, rayon {} HEX, distance {} HEX",
+                    swamp.radius, swamp.distance_from_border
+                );
+                if swamp.force_extended {
+                    let _ = write!(
+                        recipe,
+                        " · recherche étendue de {} HEX",
+                        swamp.center_extension_limit
+                    );
+                }
+            } else {
+                recipe.push_str("\nMini-marais de départ désactivé");
+            }
+        }
     }
     (name, recipe)
 }
@@ -768,6 +798,33 @@ pub(crate) fn open(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swamp_edits_restore_the_island_preset_when_reset() {
+        let mut generation = Generation {
+            geography: Geography::Islands(IslandKind::IndividualSimplex),
+            ..Generation::default()
+        };
+        let mut edited = Custom::from_base(EngineMode::Classic);
+        let preset = StartSwampProfile::preset(generation.geography);
+        edited.profile.start_swamp = Some(StartSwampProfile {
+            enabled: false,
+            ..preset
+        });
+        generation.apply_generator_edit(edited.clone());
+        assert!(
+            !generation
+                .configuration(false)
+                .custom_resources
+                .unwrap()
+                .start_swamp
+                .unwrap()
+                .enabled
+        );
+        edited.profile.start_swamp = Some(preset);
+        generation.apply_generator_edit(edited);
+        assert!(generation.configuration(false).custom_resources.is_none());
+    }
 
     #[test]
     fn decoration_edits_switch_to_custom_and_reset_restores_the_standard_mode() {

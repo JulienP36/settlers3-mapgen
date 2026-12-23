@@ -3,7 +3,8 @@ use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DecorationProfile, DepartureMode, DepositVariation,
     EngineMode, FishProfile, ForestProfile, Geography, IslandKind, MineralAlgorithm,
     MineralProfile, MirrorMode, RiverAlgorithm, RiverProfile, SaplingPlacement, SaplingProfile,
-    StoneProfile, TerrainFamily, TerrainProfile, TerrainRate, TreeProfile, SIZES_AND_PLAYERS,
+    StartSwampProfile, StoneProfile, SwampShape, TerrainFamily, TerrainProfile, TerrainRate,
+    TreeProfile, SIZES_AND_PLAYERS,
 };
 use serde_json::{json, Value};
 use std::{
@@ -126,6 +127,16 @@ fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
             .collect();
         value["decorations"] =
             json!({"rates": rates, "grass_variants": p.decorations.grass_variants});
+    }
+    if let Some(swamp) = p.start_swamp {
+        value["start_swamp"] = json!({
+            "enabled": swamp.enabled,
+            "shape": match swamp.shape { SwampShape::Native => "native", SwampShape::Hexagon => "hex" },
+            "radius": swamp.radius,
+            "distance_from_border": swamp.distance_from_border,
+            "force_extended": swamp.force_extended,
+            "center_extension_limit": swamp.center_extension_limit,
+        });
     }
     value
 }
@@ -265,7 +276,26 @@ fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), Str
             return Err(error());
         }
     }
+    let start_swamp = value
+        .get("start_swamp")
+        .map(|swamp| {
+            let shape = match string(swamp, "shape")? {
+                "native" => SwampShape::Native,
+                "hex" => SwampShape::Hexagon,
+                _ => return Err(error()),
+            };
+            Ok(StartSwampProfile {
+                enabled: swamp["enabled"].as_bool().ok_or_else(error)?,
+                shape,
+                radius: integer(&swamp["radius"], 1, 16)? as u8,
+                distance_from_border: integer(&swamp["distance_from_border"], 0, 512)? as u16,
+                force_extended: swamp["force_extended"].as_bool().ok_or_else(error)?,
+                center_extension_limit: integer(&swamp["center_extension_limit"], 2, 512)? as u16,
+            })
+        })
+        .transpose()?;
     let profile = CustomResources {
+        start_swamp,
         decorations,
         stones,
         trees,
@@ -806,6 +836,14 @@ mod tests {
         profile.stones.stones_per_group = 14.0;
         *profile.decorations.rate_mut(DecorationFamily::Reefs) = 240.0;
         profile.decorations.grass_variants = true;
+        profile.start_swamp = Some(StartSwampProfile {
+            shape: SwampShape::Hexagon,
+            radius: 5,
+            distance_from_border: 8,
+            force_extended: true,
+            center_extension_limit: 50,
+            ..StartSwampProfile::preset(settings.geography)
+        });
         settings.custom_resources = Some(profile);
         let entry = Entry::new_native("Personnalisé".into(), settings.clone()).unwrap();
         assert_eq!(entry.payload["mode"], "custom");

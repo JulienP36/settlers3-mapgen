@@ -5,8 +5,8 @@ use super::{
     island_bonuses::{components, paint},
     island_resources,
     player_starts::{dilate, index, validate_final, HEX, START_OFFSETS},
-    EngineMode, IslandKind, IslandTerrain, MirrorMode, NativeContent, StartArea, StartError,
-    TerrainProfile,
+    EngineMode, Geography, IslandKind, IslandTerrain, MirrorMode, NativeContent, StartArea,
+    StartError, StartSwampProfile, TerrainProfile,
 };
 
 #[derive(Default)]
@@ -43,6 +43,8 @@ impl IslandTerrain {
         self.finish_content_with_resources(
             nations,
             TerrainProfile::preset(EngineMode::Classic),
+            StartSwampProfile::preset(Geography::Islands(self.kind)),
+            false,
             None,
             |_, _| None,
         )
@@ -52,6 +54,8 @@ impl IslandTerrain {
         &self,
         nations: &[u8],
         profile: TerrainProfile,
+        swamp: StartSwampProfile,
+        grass_variants: bool,
         custom: Option<content::LegacyObjectOverrides>,
         resources: impl FnOnce(&[u8], &[bool]) -> Option<Vec<u8>>,
     ) -> Result<IslandContent, StartError> {
@@ -62,8 +66,15 @@ impl IslandTerrain {
         }
         let side = self.side;
         let mut terrain = self.transitions.ids().to_vec();
-        let (bonus_reservation, swamp_cells_by_slot) =
-            paint(side, &mut terrain, positions, nations, self.seed);
+        let (bonus_reservation, swamp_cells_by_slot) = paint(
+            side,
+            &mut terrain,
+            positions,
+            nations,
+            self.seed,
+            swamp,
+            grass_variants,
+        );
         let mut starts = vec![false; terrain.len()];
         for &(x, y) in positions.iter().flatten() {
             for (dx, dy) in START_OFFSETS {
@@ -112,7 +123,7 @@ impl IslandTerrain {
         );
         content.apply_stone_access(&mut area);
         validate_final(&area, &self.starts.players)?;
-        let (features, checks) = self.checks(&area, nations);
+        let (features, checks) = self.checks(&area, nations, swamp, &swamp_cells_by_slot);
         Ok(IslandContent {
             area,
             content,
@@ -127,6 +138,8 @@ impl IslandTerrain {
         &self,
         area: &StartArea,
         nations: &[u8],
+        swamp: StartSwampProfile,
+        swamp_counts: &[usize],
     ) -> (Vec<IslandFeatures>, Vec<IslandCheck>) {
         let side = self.side;
         let positions = &self.starts.players.positions;
@@ -173,14 +186,26 @@ impl IslandTerrain {
                 label: "Relief montagneux sur chaque île",
                 passed: features.iter().all(|island| island.mountain_cells != 0),
             },
-            IslandCheck {
-                label: "Marais sur les îles avec bonus actif",
-                passed: features
-                    .iter()
-                    .zip(required_swamps)
-                    .all(|(island, required)| !required || island.swamp_cells != 0),
-            },
         ]);
+        if swamp.enabled {
+            let passed =
+                if swamp == StartSwampProfile::preset(Geography::Islands(self.kind)) {
+                    features
+                        .iter()
+                        .zip(required_swamps)
+                        .all(|(island, required)| !required || island.swamp_cells != 0)
+                } else {
+                    positions.iter().zip(nations).zip(swamp_counts).all(
+                        |((pos, nation), &count)| {
+                            pos.is_none() || !matches!(nation, 2 | 255) || count > 0
+                        },
+                    )
+                };
+            checks.push(IslandCheck {
+                label: "Marais sur les îles avec bonus actif",
+                passed,
+            });
+        }
         if self.require_rivers {
             checks.push(IslandCheck {
                 label: "Rivière sur chaque île",

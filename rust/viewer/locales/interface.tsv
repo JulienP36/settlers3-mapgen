@@ -512,3 +512,13 @@ Placement sur variantes d’herbe	Place on grass variants	Auf Grasvarianten plat
 Étend le placement des arbres, pierres et décorations aux herbes sèches et aux détails d’herbe.	Extends placement of trees, stones and decorations to dry grass and grass details.	Erweitert die Platzierung von Bäumen, Steinen und Dekoration auf Trockengras und Grasdetails.	Amplía la colocación de árboles, piedras y decoraciones a la hierba seca y los detalles de hierba.
 Les taux vont de 0 à 500 %. À 0 %, la famille est absente.	Rates range from 0 to 500%. At 0%, the family is absent.	Die Raten reichen von 0 bis 500 %. Bei 0 % fehlt die Familie.	Las tasas van del 0 al 500 %. Al 0 %, la familia está ausente.
 Le terrain requis est désactivé.	The required terrain is disabled.	Das erforderliche Gelände ist deaktiviert.	El terreno requerido está desactivado.
+Le mini-marais de départ se règle sur les archétypes d’îles.	The starting mini-swamp is configurable for island archetypes.	Der Start-Minisumpf ist für Inselarchetypen einstellbar.	El minipantano inicial se configura para arquetipos de islas.
+Mini-marais de départ	Starting mini-swamp	Start-Minisumpf	Minipantano inicial
+Le mini-marais est réservé aux départs Chinois ou Choisir.	The mini-swamp is available for Chinese or Choose starts.	Der Minisumpf ist für chinesische oder frei wählbare Starts verfügbar.	El minipantano está disponible para inicios Chinos o Elegir.
+Forme du mini-marais	Mini-swamp shape	Form des Minisumpfs	Forma del minipantano
+Distance depuis la bordure du territoire	Distance from territory border	Abstand von der Gebietsgrenze	Distancia desde el borde del territorio
+Autoriser une recherche plus éloignée	Allow a wider search	Erweiterte Suche erlauben	Permitir una búsqueda más amplia
+Extension maximale de la recherche	Maximum search extension	Maximale Sucherweiterung	Extensión máxima de búsqueda
+Native	Native	Nativ	Nativa
+Hexagone	Hexagon	Sechseck	Hexágono
+Rayon	Radius	Radius	Radio

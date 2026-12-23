@@ -488,7 +488,7 @@ fn scale_count(count: usize, factor: f64) -> usize {
     ((count as f64 * factor).round_ties_even() as usize).max(1)
 }
 
-pub(super) fn swamp_footprint_field(seed: u32) -> TerrainGrid {
+pub(super) fn swamp_footprint_field(seed: u32, radius: i32) -> TerrainGrid {
     let side = 256;
     let mut terrain = TerrainGrid {
         side,
@@ -502,7 +502,7 @@ pub(super) fn swamp_footprint_field(seed: u32) -> TerrainGrid {
         &vec![0; side * side],
         &mut rng,
         FAMILIES[1],
-        100.0,
+        100.0 + 10.0 * f64::from(radius),
         &[],
     );
     terrain

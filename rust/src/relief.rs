@@ -59,6 +59,7 @@ pub use departure_mask::{
     placed_start_checks, Admission, DepartureContext, DepartureMask, DepartureNation,
     PlacedStartCheck,
 };
+pub use island_bonuses::{StartSwampProfile, SwampShape};
 pub use island_content::{IslandCheck, IslandContent, IslandFeatures};
 pub use island_layout::{IslandCalibration, IslandError, IslandGeometry, IslandKind};
 pub use island_relief::{IslandRelief, IslandReliefError, IslandTerrain};

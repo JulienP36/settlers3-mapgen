@@ -8,8 +8,8 @@ use super::{
     surface,
     upgraded_objects::ObjectPass,
     upgraded_resources, ClassicRelief, DecorationProfile, DepartureMode, EngineMode, Geography,
-    IslandTerrain, MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea, StoneProfile,
-    SurfaceTerrain, TerrainProfile, TreeProfile,
+    IslandTerrain, MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea,
+    StartSwampProfile, StoneProfile, SurfaceTerrain, TerrainProfile, TreeProfile,
 };
 
 pub struct UpgradedGround {
@@ -114,7 +114,9 @@ impl UpgradedGround {
         nations: &[u8],
         pr: &mut PythonRandom,
         terrain: TerrainProfile,
-    ) -> Self {
+        swamp: StartSwampProfile,
+        grass_variants: bool,
+    ) -> (Self, Vec<usize>) {
         use super::{
             island_bonuses::paint_with_rng,
             player_starts::{index, START_OFFSETS},
@@ -123,7 +125,15 @@ impl UpgradedGround {
         let side = island.side;
         let mut ids = island.transitions.ids().to_vec();
         let positions = &island.starts.players.positions;
-        let (reservation, _) = paint_with_rng(side, &mut ids, positions, nations, pr);
+        let (reservation, counts) = paint_with_rng(
+            side,
+            &mut ids,
+            positions,
+            nations,
+            pr,
+            swamp,
+            grass_variants,
+        );
         let mut protected = reservation.clone();
         for &(x, y) in positions.iter().flatten() {
             for (dx, dy) in START_OFFSETS {
@@ -142,13 +152,16 @@ impl UpgradedGround {
             terrain,
         );
         surface.prune_disconnected_rivers();
-        Self {
-            surface,
-            side,
-            seed: island.seed,
-            geography: Geography::Islands(island.kind),
-            reservation: Some(reservation),
-        }
+        (
+            Self {
+                surface,
+                side,
+                seed: island.seed,
+                geography: Geography::Islands(island.kind),
+                reservation: Some(reservation),
+            },
+            counts,
+        )
     }
 
     /// Return the mineral pass and the combined resource field for inspection.
