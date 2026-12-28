@@ -242,8 +242,10 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   actif et les groupes. Décorations raccorde les 17 taux, les récifs et
   le placement sur variantes d’herbe. Le mini-marais de départ est réglable
   sur les archétypes insulaires et enregistré dans les configurations.
-  Les bonus d’objets, les bonus minéraux et lacustres ainsi que le
-  placement des bonus sur les archétypes non insulaires restent à porter.
+  Les forêts et pierres de départ sont placées avant les objets globaux,
+  avec quotas additionnels, réglages communs de placement et diagnostics.
+  Les bonus minéraux et lacustres ainsi que le placement des bonus sur
+  les archétypes non insulaires restent à porter.
 - [ ] Raccorder les deux choix Personnalisé
   indépendants dès le portage effectif de leurs paramètres.
 - [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,

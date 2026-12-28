@@ -211,6 +211,22 @@ impl<'a> ObjectPass<'a> {
         }
     }
 
+    pub(super) fn seed_start_objects(&mut self, bonus: &super::start_objects::StartObjectLayer) {
+        if bonus.objects.is_empty() {
+            return;
+        }
+        let collision = self
+            .collision
+            .get_or_insert_with(|| vec![false; self.objects.len()]);
+        for &(i, id) in &bonus.objects {
+            self.objects[i] = id;
+            let center = ((i % self.side) as i32, (i / self.side) as i32);
+            for (j, _) in disk(self.side, center, 2) {
+                collision[j] = true;
+            }
+        }
+    }
+
     fn quota(&self, channel: &str, base: f64, ids: &[u8], rate: f64) -> usize {
         let supports = if ids == [16] {
             self.grass_support()
@@ -620,7 +636,7 @@ impl<'a> ObjectPass<'a> {
         self.place(rng, reefs, 1, |i| sea[i], |r| 111 + r.below(4) as u8);
     }
 }
-fn adult_tree_draw() -> impl Fn(&mut SeedStream) -> u8 {
+pub(super) fn adult_tree_draw() -> impl Fn(&mut SeedStream) -> u8 {
     let sum: f64 = WEIGHTS.iter().map(|&w| f64::from(w)).sum();
     let mut cdf = Vec::new();
     let mut cumulative = 0.0;
@@ -807,6 +823,16 @@ impl ObjectPass<'_> {
             .map(|&id| matches!(id, 43 | 44 | 68..=81 | 84))
             .collect();
         let mut blocked = dilate(&trees, self.side, 2);
+        // Bonus anchors have already been placed. Keep the same spacing
+        // between a global stone and a bonus stone as within the global layer.
+        for (i, &id) in self.objects.iter().enumerate() {
+            if (115..=126).contains(&id) {
+                let center = ((i % self.side) as i32, (i / self.side) as i32);
+                for (j, _) in disk(self.side, center, 3) {
+                    blocked[j] = true;
+                }
+            }
+        }
         if let Some(mask) = &self.collision {
             for (dst, &src) in blocked.iter_mut().zip(mask) {
                 *dst |= src;
@@ -902,7 +928,7 @@ fn stone_quantities(count: usize, rng: &mut SeedStream) -> Vec<u8> {
     quantities
 }
 
-fn custom_stone_quantities(count: usize, mean: f64, rng: &mut SeedStream) -> Vec<u8> {
+pub(super) fn custom_stone_quantities(count: usize, mean: f64, rng: &mut SeedStream) -> Vec<u8> {
     if count == 0 {
         return Vec::new();
     }

@@ -676,19 +676,40 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
             }
             let _ = write!(recipe, "\nDécorations : {}", parts.join(" · "));
         }
-        if let Some(swamp) = p
-            .start_swamp
-            .filter(|_| matches!(request.geography, Geography::Islands(_)))
-        {
-            if swamp.enabled {
-                let shape = match swamp.shape {
-                    SwampShape::Native => "Native",
-                    SwampShape::Hexagon => "Hexagone",
-                };
+        if matches!(request.geography, Geography::Islands(_)) {
+            let objects = p.start_objects;
+            if objects.forest_enabled {
                 let _ = write!(
                     recipe,
-                    "\nMini-marais de départ · {shape}, rayon {} HEX, distance {} HEX",
-                    swamp.radius, swamp.distance_from_border
+                    "\nForêt de départ · {} adultes et {} pousses par joueur",
+                    objects.adults, objects.saplings
+                );
+            }
+            if objects.stones_enabled {
+                let _ = write!(
+                    recipe,
+                    "\nPierres de départ · {} par joueur, stock moyen {}",
+                    objects.anchors, objects.average_quantity
+                );
+            }
+            if let Some(swamp) = p.start_swamp {
+                if swamp.enabled {
+                    let shape = match swamp.shape {
+                        SwampShape::Native => "Native",
+                        SwampShape::Hexagon => "Hexagone",
+                    };
+                    let _ = write!(
+                        recipe,
+                        "\nMini-marais de départ · {shape}, rayon {} HEX",
+                        swamp.radius
+                    );
+                } else {
+                    recipe.push_str("\nMini-marais de départ désactivé");
+                }
+                let _ = write!(
+                    recipe,
+                    "\nPlacement des bonus · distance {} HEX",
+                    swamp.distance_from_border
                 );
                 if swamp.force_extended {
                     let _ = write!(
@@ -697,8 +718,6 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
                         swamp.center_extension_limit
                     );
                 }
-            } else {
-                recipe.push_str("\nMini-marais de départ désactivé");
             }
         }
     }

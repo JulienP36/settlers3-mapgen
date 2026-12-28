@@ -5,8 +5,8 @@ use super::{
     island_bonuses::{components, paint},
     island_resources,
     player_starts::{dilate, index, validate_final, HEX, START_OFFSETS},
-    EngineMode, Geography, IslandKind, IslandTerrain, MirrorMode, NativeContent, StartArea,
-    StartError, StartSwampProfile, TerrainProfile,
+    start_objects, EngineMode, Geography, IslandKind, IslandTerrain, MirrorMode, NativeContent,
+    StartArea, StartError, StartObjectsProfile, StartSwampProfile, TerrainProfile,
 };
 
 #[derive(Default)]
@@ -45,6 +45,7 @@ impl IslandTerrain {
             TerrainProfile::preset(EngineMode::Classic),
             StartSwampProfile::preset(Geography::Islands(self.kind)),
             false,
+            StartObjectsProfile::default(),
             None,
             |_, _| None,
         )
@@ -56,6 +57,7 @@ impl IslandTerrain {
         profile: TerrainProfile,
         swamp: StartSwampProfile,
         grass_variants: bool,
+        start_objects_profile: StartObjectsProfile,
         custom: Option<content::LegacyObjectOverrides>,
         resources: impl FnOnce(&[u8], &[bool]) -> Option<Vec<u8>>,
     ) -> Result<IslandContent, StartError> {
@@ -104,6 +106,16 @@ impl IslandTerrain {
         let resources = resources(surface.ids(), &bonus_reservation).unwrap_or_else(|| {
             island_resources::place(side, surface.ids(), &bonus_reservation, self.seed)
         });
+        let bonus = start_objects::plan(
+            side,
+            surface.ids(),
+            positions,
+            &bonus_reservation,
+            self.seed,
+            swamp,
+            start_objects_profile,
+            grass_variants,
+        );
         let content = content::place_island_objects(
             side,
             surface.ids(),
@@ -111,6 +123,7 @@ impl IslandTerrain {
             objects_reserved,
             resources,
             custom,
+            &bonus,
         );
         let mut final_terrain = super::TransitionTerrain::from_ids(surface.ids().to_vec());
         final_terrain.prune_disconnected_rivers(side);
@@ -123,7 +136,8 @@ impl IslandTerrain {
         );
         content.apply_stone_access(&mut area);
         validate_final(&area, &self.starts.players)?;
-        let (features, checks) = self.checks(&area, nations, swamp, &swamp_cells_by_slot);
+        let (features, mut checks) = self.checks(&area, nations, swamp, &swamp_cells_by_slot);
+        checks.extend(bonus.checks);
         Ok(IslandContent {
             area,
             content,

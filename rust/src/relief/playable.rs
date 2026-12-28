@@ -3,8 +3,8 @@
 use super::{
     select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, CustomResources,
     DecorationProfile, IslandCheck, IslandGeometry, IslandKind, IslandTerrain, MirrorMode,
-    RiverProfile, StartArea, StartSwampProfile, StoneProfile, SurfaceTerrain, TerrainFamily,
-    TerrainProfile, TreeProfile,
+    RiverProfile, StartArea, StartObjectsProfile, StartSwampProfile, StoneProfile, SurfaceTerrain,
+    TerrainFamily, TerrainProfile, TreeProfile,
 };
 use crate::{
     export::{ExportGoods, ExportSlot},
@@ -128,6 +128,9 @@ impl MapRequest {
         if !self.start_swamp().is_valid() {
             return Err("Les réglages du mini-marais de départ sont hors limites.".into());
         }
+        if !self.start_objects().is_valid() {
+            return Err("Les réglages des objets de départ sont hors limites.".into());
+        }
         let players = self.players.len();
         if !SIZES_AND_PLAYERS
             .iter()
@@ -240,6 +243,13 @@ impl MapRequest {
             .with_terrain(self.terrain_profile())
     }
 
+    fn start_objects(&self) -> StartObjectsProfile {
+        self.custom_resources
+            .as_ref()
+            .map(|profile| profile.start_objects)
+            .unwrap_or_default()
+    }
+
     fn start_swamp(&self) -> StartSwampProfile {
         self.custom_resources
             .as_ref()
@@ -330,6 +340,7 @@ impl MapRequest {
                     self.terrain_profile(),
                     swamp,
                     grass_variants,
+                    self.start_objects(),
                     self.classic_object_overrides(),
                     |ids, protected| match self.classic_resource_override(ids, Some(protected)) {
                         Ok(field) => field,
@@ -356,13 +367,14 @@ impl MapRequest {
         )
         .map_err(|error| error.to_string())?;
         let mut pr = super::python_random::PythonRandom::from_seed(self.seed);
-        let (ground, swamp_counts) = super::UpgradedGround::from_islands(
+        let (mut ground, swamp_counts) = super::UpgradedGround::from_islands(
             &terrain,
             &nations,
             &mut pr,
             self.terrain_profile(),
             swamp,
             grass_variants,
+            self.start_objects(),
         );
         let mut resources = if let Some(p) = self.active_custom_resources() {
             ground.custom_resources(p, &mut pr)?
@@ -380,7 +392,8 @@ impl MapRequest {
         );
         super::player_starts::validate_final(&area, selection)
             .map_err(|error| error.to_string())?;
-        let (_, checks) = terrain.checks(&area, &nations, swamp, &swamp_counts);
+        let (_, mut checks) = terrain.checks(&area, &nations, swamp, &swamp_counts);
+        checks.extend(ground.take_start_object_checks());
         Ok((area, terrain.starts.players.positions, checks))
     }
 

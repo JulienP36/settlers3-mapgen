@@ -5,11 +5,13 @@ use super::{
     custom_resources::{self, CustomResources, MineralAlgorithm},
     python_random::PythonRandom,
     seed_stream::SeedStream,
+    start_objects::{self, StartObjectLayer},
     surface,
     upgraded_objects::ObjectPass,
     upgraded_resources, ClassicRelief, DecorationProfile, DepartureMode, EngineMode, Geography,
-    IslandTerrain, MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea,
-    StartSwampProfile, StoneProfile, SurfaceTerrain, TerrainProfile, TreeProfile,
+    IslandCheck, IslandTerrain, MirrorMode, PlayerStarts, RiverAlgorithm, RiverProfile, StartArea,
+    StartObjectsProfile, StartSwampProfile, StoneProfile, SurfaceTerrain, TerrainProfile,
+    TreeProfile,
 };
 
 pub struct UpgradedGround {
@@ -18,6 +20,7 @@ pub struct UpgradedGround {
     seed: u32,
     geography: Geography,
     reservation: Option<Vec<bool>>,
+    start_objects: StartObjectLayer,
 }
 
 pub struct UpgradedResources {
@@ -105,6 +108,7 @@ impl UpgradedGround {
             seed,
             geography,
             reservation: None,
+            start_objects: StartObjectLayer::default(),
         })
     }
 
@@ -116,6 +120,7 @@ impl UpgradedGround {
         terrain: TerrainProfile,
         swamp: StartSwampProfile,
         grass_variants: bool,
+        start_objects_profile: StartObjectsProfile,
     ) -> (Self, Vec<usize>) {
         use super::{
             island_bonuses::paint_with_rng,
@@ -152,6 +157,16 @@ impl UpgradedGround {
             terrain,
         );
         surface.prune_disconnected_rivers();
+        let start_objects = start_objects::plan(
+            side,
+            surface.ids(),
+            positions,
+            &reservation,
+            island.seed,
+            swamp,
+            start_objects_profile,
+            grass_variants,
+        );
         (
             Self {
                 surface,
@@ -159,9 +174,14 @@ impl UpgradedGround {
                 seed: island.seed,
                 geography: Geography::Islands(island.kind),
                 reservation: Some(reservation),
+                start_objects,
             },
             counts,
         )
+    }
+
+    pub(super) fn take_start_object_checks(&mut self) -> Vec<IslandCheck> {
+        std::mem::take(&mut self.start_objects.checks)
     }
 
     /// Return the mineral pass and the combined resource field for inspection.
@@ -315,6 +335,7 @@ impl UpgradedGround {
             self.reservation.as_deref(),
         );
         pass.set_grass_variants(decorations.grass_variants);
+        pass.seed_start_objects(&self.start_objects);
         if let Some(profile) = trees {
             pass.custom_trees(&mut resources.rng, profile, EngineMode::Upgraded, players);
         } else {
@@ -328,7 +349,11 @@ impl UpgradedGround {
             EngineMode::Upgraded,
         );
         let decorated = pass.objects.clone();
-        let stone_access = pass.stones(&mut resources.rng, EngineMode::Upgraded, players, stones);
+        let mut stone_access =
+            pass.stones(&mut resources.rng, EngineMode::Upgraded, players, stones);
+        for &i in &self.start_objects.stone_access {
+            stone_access[i] = true;
+        }
         UpgradedObjects {
             trees,
             decorated,

@@ -3,6 +3,7 @@
 use std::sync::OnceLock;
 
 use super::{
+    start_objects::StartObjectLayer,
     upgraded_objects::{replaces_legacy_decoration_id, ObjectPass, STONE_FOOTPRINT},
     DecorationProfile, MirrorMode, NativeRng16, StartArea, StoneProfile, TreeProfile,
 };
@@ -105,6 +106,7 @@ pub struct NativeContent {
     pub(super) resources: Vec<u8>,
     pub counts: ContentCounts,
     custom_stones: bool,
+    bonus_stone_access: Vec<usize>,
     pub rng_state: [u16; 3],
 }
 
@@ -124,6 +126,9 @@ impl NativeContent {
     }
 
     pub(super) fn apply_stone_access(&self, area: &mut StartArea) {
+        for &i in &self.bonus_stone_access {
+            area.access[i] = 1;
+        }
         if !self.custom_stones {
             return;
         }
@@ -413,6 +418,7 @@ fn prepare(
             resources: vec![0; terrain.len()],
             counts: ContentCounts::default(),
             custom_stones: false,
+            bonus_stone_access: Vec::new(),
             rng_state,
         },
     }
@@ -463,11 +469,25 @@ pub(super) fn place_island_objects(
     protected: Vec<bool>,
     resources: Vec<u8>,
     custom: Option<LegacyObjectOverrides>,
+    bonus: &StartObjectLayer,
 ) -> NativeContent {
     let area = (side / 64).pow(2);
     let mut pass = prepare(side, terrain, rng_state, MirrorMode::None);
     pass.protected = protected;
     pass.live_collision = Some(vec![false; terrain.len()]);
+    for &(cell, id) in &bonus.objects {
+        let stone = (115..=126).contains(&id);
+        pass.put_object(cell, id, if stone { 2 } else { 1 });
+        if stone {
+            let center = ((cell % side) as i32, (cell / side) as i32);
+            for (_, i) in super::island_bonuses::disc(side, center, 3) {
+                pass.live_collision.as_mut().unwrap()[i] = true;
+            }
+        }
+    }
+    pass.result
+        .bonus_stone_access
+        .clone_from(&bonus.stone_access);
     for &stock in &resources {
         match stock >> 4 {
             0 if stock != 0 => pass.result.counts.fish_cells += 1,

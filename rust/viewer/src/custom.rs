@@ -6,8 +6,8 @@ use eframe::egui::{self, Align, Button, Frame, RichText, Ui};
 use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DecorationProfile, DepositVariation, EngineMode,
     FishProfile, Geography, MineralAlgorithm, MineralProfile, RiverAlgorithm, RiverProfile,
-    SaplingPlacement, StartSwampProfile, StoneProfile, SwampShape, TerrainFamily, TerrainProfile,
-    TreeProfile,
+    SaplingPlacement, StartObjectsProfile, StartSwampProfile, StoneProfile, SwampShape,
+    TerrainFamily, TerrainProfile, TreeProfile,
 };
 
 const SECTIONS: [&str; 8] = [
@@ -192,7 +192,9 @@ impl CustomPanel {
             custom.profile.trees != preset.trees,
             custom.profile.stones != preset.stones,
             custom.profile.decorations != preset.decorations,
-            default_swamp.is_some() && custom.profile.start_swamp != default_swamp,
+            default_swamp.is_some()
+                && (custom.profile.start_swamp != default_swamp
+                    || custom.profile.start_objects != preset.start_objects),
         ];
         ui.separator();
         let sidebar_visible =
@@ -393,7 +395,10 @@ impl CustomPanel {
                                 4 => custom.profile.trees = preset.trees,
                                 5 => custom.profile.stones = preset.stones,
                                 6 => custom.profile.decorations = preset.decorations,
-                                7 => custom.profile.start_swamp = preset.start_swamp,
+                                7 => {
+                                    custom.profile.start_swamp = preset.start_swamp;
+                                    custom.profile.start_objects = preset.start_objects;
+                                }
                                 _ => {}
                             }
                         }
@@ -423,11 +428,11 @@ impl CustomPanel {
                                 .as_mut()
                                 .filter(|_| preset.start_swamp.is_some())
                             {
-                                start_swamp(ui, swamp);
+                                start_bonuses(ui, swamp, &mut custom.profile.start_objects);
                             } else {
                                 ui.weak(tr(
                                     ui,
-                                    "Le mini-marais de départ se règle sur les archétypes d’îles.",
+                                    "Les bonus de départ se règlent sur les archétypes d’îles.",
                                 ));
                             }
                         }
@@ -815,13 +820,72 @@ fn decorations(ui: &mut Ui, profile: &mut DecorationProfile, terrains: TerrainPr
     });
 }
 
-fn start_swamp(ui: &mut Ui, profile: &mut StartSwampProfile) {
-    ui.checkbox(&mut profile.enabled, tr(ui, "Mini-marais de départ"))
+fn start_bonuses(ui: &mut Ui, swamp: &mut StartSwampProfile, objects: &mut StartObjectsProfile) {
+    // These controls configure the centre search for all currently supported bonuses.
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr(ui, "Distance depuis la bordure du territoire"));
+        ui.add(
+            egui::DragValue::new(&mut swamp.distance_from_border)
+                .range(0..=512)
+                .suffix(" HEX"),
+        );
+    });
+    ui.checkbox(
+        &mut swamp.force_extended,
+        tr(ui, "Autoriser une recherche plus éloignée"),
+    );
+    if swamp.force_extended {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(ui, "Extension maximale de la recherche"));
+            ui.add(
+                egui::DragValue::new(&mut swamp.center_extension_limit)
+                    .range(2..=512)
+                    .suffix(" HEX"),
+            );
+        });
+    }
+
+    ui.separator();
+    ui.checkbox(&mut objects.forest_enabled, tr(ui, "Forêt de départ"));
+    ui.add_enabled_ui(objects.forest_enabled, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(ui, "Arbres adultes par joueur"));
+            ui.add(egui::DragValue::new(&mut objects.adults).range(1..=100));
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(ui, "Pousses par joueur"));
+            ui.add(egui::DragValue::new(&mut objects.saplings).range(1..=100));
+        });
+    });
+    ui.separator();
+    ui.checkbox(&mut objects.stones_enabled, tr(ui, "Pierres de départ"));
+    ui.add_enabled_ui(objects.stones_enabled, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(ui, "Pierres par joueur"));
+            ui.add(egui::DragValue::new(&mut objects.anchors).range(1..=50));
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr(ui, "Stock moyen par pierre"));
+            if ui
+                .add(
+                    egui::DragValue::new(&mut objects.average_quantity)
+                        .range(1.0..=12.0)
+                        .fixed_decimals(1)
+                        .speed(0.5),
+                )
+                .changed()
+            {
+                objects.average_quantity = (objects.average_quantity * 2.0).round() / 2.0;
+            }
+        });
+    });
+    ui.separator();
+    ui.checkbox(&mut swamp.enabled, tr(ui, "Mini-marais de départ"))
         .on_hover_text(tr(
             ui,
             "Le mini-marais est réservé aux départs Chinois ou Choisir.",
         ));
-    ui.add_enabled_ui(profile.enabled, |ui| {
+    ui.add_enabled_ui(swamp.enabled, |ui| {
         ui.horizontal_wrapped(|ui| {
             let lang = Language::current(ui.ctx());
             ui.label(lang.text("Forme du mini-marais"));
@@ -829,7 +893,7 @@ fn start_swamp(ui: &mut Ui, profile: &mut StartSwampProfile) {
                 ui,
                 "start_swamp_shape",
                 110.0,
-                &mut profile.shape,
+                &mut swamp.shape,
                 &[
                     (SwampShape::Native, "Native"),
                     (SwampShape::Hexagon, "Hexagone"),
@@ -840,33 +904,11 @@ fn start_swamp(ui: &mut Ui, profile: &mut StartSwampProfile) {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr(ui, "Rayon"));
             ui.add(
-                egui::DragValue::new(&mut profile.radius)
+                egui::DragValue::new(&mut swamp.radius)
                     .range(1..=16)
                     .suffix(" HEX"),
             );
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr(ui, "Distance depuis la bordure du territoire"));
-            ui.add(
-                egui::DragValue::new(&mut profile.distance_from_border)
-                    .range(0..=512)
-                    .suffix(" HEX"),
-            );
-        });
-        ui.checkbox(
-            &mut profile.force_extended,
-            tr(ui, "Autoriser une recherche plus éloignée"),
-        );
-        if profile.force_extended {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(tr(ui, "Extension maximale de la recherche"));
-                ui.add(
-                    egui::DragValue::new(&mut profile.center_extension_limit)
-                        .range(2..=512)
-                        .suffix(" HEX"),
-                );
-            });
-        }
     });
 }
 

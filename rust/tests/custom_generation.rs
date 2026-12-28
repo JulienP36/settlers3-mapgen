@@ -1,7 +1,7 @@
 use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DepartureMode, EngineMode, Geography, IslandKind,
     MapRequest, MirrorMode, PlayerOptions, RiverAlgorithm, RiverProfile, SaplingPlacement,
-    StartSwampProfile, SwampShape, TerrainFamily,
+    StartObjectsProfile, StartSwampProfile, SwampShape, TerrainFamily,
 };
 
 fn request(engine: EngineMode, geography: Geography) -> MapRequest {
@@ -354,5 +354,77 @@ fn island_mini_swamps_follow_the_configured_bonus_in_both_engines() {
             .checks
             .iter()
             .any(|check| check.label == "Marais sur les îles avec bonus actif" && check.passed));
+    }
+}
+
+#[test]
+fn island_forest_and_stone_bonuses_survive_zero_global_quotas_in_both_engines() {
+    let geography = Geography::Islands(IslandKind::IndividualSimplex);
+    for engine in [EngineMode::Classic, EngineMode::Upgraded] {
+        let mut r = request(engine, geography);
+        let mut profile = CustomResources::preset(engine);
+        profile.trees.base_quota_percent = 0.0;
+        profile.trees.palm_quota_percent = 0.0;
+        profile.trees.saplings.enabled = false;
+        profile.stones.anchor_density_percent = 0.0;
+        r.custom_resources = Some(profile.clone());
+        let off = r.generate().unwrap();
+        assert!(off
+            .map
+            .area()
+            .chunks_exact(6)
+            .all(|cell| !matches!(cell[2], 68..=81 | 84 | 115..=127)));
+
+        profile.start_objects = StartObjectsProfile {
+            forest_enabled: true,
+            adults: 6,
+            saplings: 4,
+            stones_enabled: true,
+            anchors: 4,
+            average_quantity: 8.5,
+        };
+        r.custom_resources = Some(profile);
+        let on = r.generate().unwrap();
+        let cells = on.map.area().chunks_exact(6).collect::<Vec<_>>();
+        assert_eq!(on.map.starts(), off.map.starts());
+        assert_eq!(
+            cells
+                .iter()
+                .filter(|cell| matches!(cell[2], 68..=81))
+                .count(),
+            12
+        );
+        assert_eq!(cells.iter().filter(|cell| cell[2] == 84).count(), 8);
+        let stones: Vec<_> = cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| (115..=126).contains(&c[2]))
+            .collect();
+        assert_eq!(stones.len(), 8);
+        assert_eq!(
+            stones
+                .iter()
+                .map(|(_, c)| usize::from(127 - c[2]))
+                .sum::<usize>(),
+            68
+        );
+        for (i, _) in stones {
+            let (x, y) = ((i % r.side) as i32, (i / r.side) as i32);
+            for (dx, dy) in [(-1, -1), (0, -1), (-1, 0), (0, 0), (1, 0), (0, 1), (1, 1)] {
+                assert_eq!(
+                    cells[(y + dy) as usize * r.side + (x + dx) as usize][4] & 1,
+                    1
+                );
+            }
+        }
+        assert!(on
+            .checks
+            .iter()
+            .any(|check| check.label == "Forêt de départ complète par joueur" && check.passed));
+        assert!(on
+            .checks
+            .iter()
+            .any(|check| check.label == "Pierres de départ complètes par joueur" && check.passed));
+        assert_eq!(on.map.area(), r.generate().unwrap().map.area());
     }
 }

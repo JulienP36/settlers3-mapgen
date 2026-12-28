@@ -206,7 +206,7 @@ Aperçus interactifs (15 décembre)
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
 
-Générateur R8 · Grille / Liste latérale
+Générateur R9 · Grille / Liste latérale
 - Choisir le mode Classique et ouvrir Générateur. Dans Poissons, passer le
   remplissage de 36,5 % à 40 %. Le mode devient Personnalisé. Remettre
   36,5 % pour revenir à Classique.
@@ -248,3 +248,8 @@ Générateur R8 · Grille / Liste latérale
   Chinois ou Choisir. Essayer l’activation du mini-marais, la forme Hexagone,
   le rayon et la recherche étendue. Enregistrer et recharger ce profil.
   Réinitialiser le bloc pour retrouver le mini-marais de forme Native de rayon 2.
+- Activer la forêt et les pierres de départ sur un archétype d’îles.
+  Mettre les arbres et pierres globaux à 0 % et décocher les pousses globales
+  pour isoler les bonus. Contrôler les quantités, le stock et la distance
+  aux tours. Sauvegarder et recharger les réglages, puis réinitialiser
+  le bloc. Essayer aussi une recherche étendue sur une petite île.

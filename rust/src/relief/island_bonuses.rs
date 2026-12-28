@@ -123,6 +123,43 @@ fn native_footprint(rng: &mut PythonRandom, radius: i32) -> Vec<Point> {
     }
 }
 
+pub(super) fn ordered_centres(
+    side: usize,
+    point: Point,
+    config: StartSwampProfile,
+    rng: &mut PythonRandom,
+    legal: impl Fn(usize) -> bool,
+) -> Vec<Point> {
+    let center_distance = TERRITORY_RADIUS + i32::from(config.distance_from_border);
+    let mut centres = Vec::new();
+    for r in center_distance - 2..=center_distance + 2 {
+        centres.extend(
+            disc(side, point, r)
+                .filter_map(|(p, i)| (hex_distance(point, p) == r && legal(i)).then_some(p)),
+        );
+    }
+    rng.shuffle(&mut centres);
+    if config.force_extended {
+        let from = center_distance + 3;
+        let to =
+            (center_distance + i32::from(config.center_extension_limit)).min(2 * side as i32 - 2);
+        if from <= to {
+            let mut rings = vec![Vec::new(); (to - from + 1) as usize];
+            for (p, i) in disc(side, point, to) {
+                let distance = hex_distance(point, p);
+                if distance >= from && legal(i) {
+                    rings[(distance - from) as usize].push(p);
+                }
+            }
+            for mut ring in rings {
+                rng.shuffle(&mut ring);
+                centres.extend(ring);
+            }
+        }
+    }
+    centres
+}
+
 pub(super) fn paint(
     side: usize,
     terrain: &mut [u8],
@@ -159,7 +196,6 @@ pub(super) fn paint_with_rng(
     }
     let radius = i32::from(config.radius);
     let require_connected = config != StartSwampProfile::ISLAND_PRESET || grass_variants;
-    let center_distance = TERRITORY_RADIUS + i32::from(config.distance_from_border);
     let technical_clear = if config.force_extended {
         14
     } else {
@@ -210,32 +246,7 @@ pub(super) fn paint_with_rng(
             let adjacent = neighbours(side, i);
             neighbours(side, i).count() == 6 && adjacent.into_iter().all(legal)
         };
-        let mut centres = Vec::new();
-        for r in center_distance - 2..=center_distance + 2 {
-            centres.extend(
-                disc(side, point, r)
-                    .filter_map(|(p, i)| (hex_distance(point, p) == r && legal(i)).then_some(p)),
-            );
-        }
-        rng.shuffle(&mut centres);
-        if config.force_extended {
-            let from = center_distance + 3;
-            let to = (center_distance + i32::from(config.center_extension_limit))
-                .min(2 * side as i32 - 2);
-            if from <= to {
-                let mut rings = vec![Vec::new(); (to - from + 1) as usize];
-                for (p, i) in disc(side, point, to) {
-                    let distance = hex_distance(point, p);
-                    if distance >= from && legal(i) {
-                        rings[(distance - from) as usize].push(p);
-                    }
-                }
-                for mut ring in rings {
-                    rng.shuffle(&mut ring);
-                    centres.extend(ring);
-                }
-            }
-        }
+        let centres = ordered_centres(side, point, config, rng, legal);
 
         let complete_patch = |radius| {
             let limit = offsets
@@ -309,7 +320,11 @@ pub(super) fn paint_with_rng(
     (reservation, counts)
 }
 
-fn disc(side: usize, (x, y): Point, radius: i32) -> impl Iterator<Item = (Point, usize)> {
+pub(super) fn disc(
+    side: usize,
+    (x, y): Point,
+    radius: i32,
+) -> impl Iterator<Item = (Point, usize)> {
     let edge = side as i32 - 1;
     ((y - radius).max(0)..=(y + radius).min(edge)).flat_map(move |py| {
         ((x - radius).max(0)..=(x + radius).min(edge)).filter_map(move |px| {

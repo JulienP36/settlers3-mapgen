@@ -3,8 +3,8 @@ use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DecorationProfile, DepartureMode, DepositVariation,
     EngineMode, FishProfile, ForestProfile, Geography, IslandKind, MineralAlgorithm,
     MineralProfile, MirrorMode, RiverAlgorithm, RiverProfile, SaplingPlacement, SaplingProfile,
-    StartSwampProfile, StoneProfile, SwampShape, TerrainFamily, TerrainProfile, TerrainRate,
-    TreeProfile, SIZES_AND_PLAYERS,
+    StartObjectsProfile, StartSwampProfile, StoneProfile, SwampShape, TerrainFamily,
+    TerrainProfile, TerrainRate, TreeProfile, SIZES_AND_PLAYERS,
 };
 use serde_json::{json, Value};
 use std::{
@@ -136,6 +136,14 @@ fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
             "distance_from_border": swamp.distance_from_border,
             "force_extended": swamp.force_extended,
             "center_extension_limit": swamp.center_extension_limit,
+        });
+    }
+    if p.start_objects != StartObjectsProfile::default() {
+        let objects = p.start_objects;
+        value["start_objects"] = json!({
+            "forest_enabled": objects.forest_enabled, "adults": objects.adults,
+            "saplings": objects.saplings, "stones_enabled": objects.stones_enabled,
+            "anchors": objects.anchors, "average_quantity": objects.average_quantity,
         });
     }
     value
@@ -294,7 +302,22 @@ fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), Str
             })
         })
         .transpose()?;
+    let mut start_objects = StartObjectsProfile::default();
+    if let Some(objects) = value.get("start_objects") {
+        start_objects = StartObjectsProfile {
+            forest_enabled: objects["forest_enabled"].as_bool().ok_or_else(error)?,
+            adults: integer(&objects["adults"], 1, 100)? as u8,
+            saplings: integer(&objects["saplings"], 1, 100)? as u8,
+            stones_enabled: objects["stones_enabled"].as_bool().ok_or_else(error)?,
+            anchors: integer(&objects["anchors"], 1, 50)? as u8,
+            average_quantity: objects["average_quantity"].as_f64().ok_or_else(error)?,
+        };
+        if !start_objects.is_valid() {
+            return Err(error());
+        }
+    }
     let profile = CustomResources {
+        start_objects,
         start_swamp,
         decorations,
         stones,
@@ -836,6 +859,14 @@ mod tests {
         profile.stones.stones_per_group = 14.0;
         *profile.decorations.rate_mut(DecorationFamily::Reefs) = 240.0;
         profile.decorations.grass_variants = true;
+        profile.start_objects = StartObjectsProfile {
+            forest_enabled: true,
+            adults: 16,
+            saplings: 15,
+            stones_enabled: true,
+            anchors: 7,
+            average_quantity: 8.5,
+        };
         profile.start_swamp = Some(StartSwampProfile {
             shape: SwampShape::Hexagon,
             radius: 5,
