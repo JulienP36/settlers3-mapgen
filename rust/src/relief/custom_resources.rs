@@ -6,8 +6,8 @@ use super::{
     player_starts::{index, HEX},
     seed_stream::SeedStream,
     upgraded_resources::{compact_without_holes, Candidate},
-    DecorationProfile, EngineMode, RiverProfile, StartObjectsProfile, StartSwampProfile,
-    StoneProfile, TerrainProfile, TreeProfile,
+    DecorationProfile, EngineMode, RiverProfile, StartMineralsProfile, StartObjectsProfile,
+    StartSwampProfile, StoneProfile, TerrainProfile, TreeProfile,
 };
 use std::{
     cmp::Reverse,
@@ -63,6 +63,7 @@ pub struct CustomResources {
     pub decorations: DecorationProfile,
     pub start_swamp: Option<StartSwampProfile>,
     pub start_objects: StartObjectsProfile,
+    pub start_minerals: StartMineralsProfile,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,6 +89,7 @@ impl CustomResources {
             decorations: DecorationProfile::preset(engine),
             start_swamp: None,
             start_objects: StartObjectsProfile::default(),
+            start_minerals: StartMineralsProfile::preset(engine),
             minerals: MineralProfile {
                 algorithm: if classic {
                     MineralAlgorithm::Classic

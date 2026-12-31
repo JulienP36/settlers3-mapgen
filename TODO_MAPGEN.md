@@ -244,8 +244,9 @@ La disposition A à deux rangées est approuvée et implémentée pour essai.
   sur les archétypes insulaires et enregistré dans les configurations.
   Les forêts et pierres de départ sont placées avant les objets globaux,
   avec quotas additionnels, réglages communs de placement et diagnostics.
-  Les bonus minéraux et lacustres ainsi que le placement des bonus sur
-  les archétypes non insulaires restent à porter.
+  Les zones minérales insulaires se règlent par minerai avec formes
+  hexagonale et organique, et trois modes de répartition. Les bonus
+  lacustres et le placement non insulaire restent à porter.
 - [ ] Raccorder les deux choix Personnalisé
   indépendants dès le portage effectif de leurs paramètres.
 - [ ] Raccorder la collection Rust aux futurs paramètres Custom, bonus,

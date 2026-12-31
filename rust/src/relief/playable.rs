@@ -3,8 +3,8 @@
 use super::{
     select_classic_starts_with_mirror, ClassicRelief, ClassicSlot, CustomResources,
     DecorationProfile, IslandCheck, IslandGeometry, IslandKind, IslandTerrain, MirrorMode,
-    RiverProfile, StartArea, StartObjectsProfile, StartSwampProfile, StoneProfile, SurfaceTerrain,
-    TerrainFamily, TerrainProfile, TreeProfile,
+    RiverProfile, StartArea, StartMineralsProfile, StartObjectsProfile, StartSwampProfile,
+    StoneProfile, SurfaceTerrain, TerrainFamily, TerrainProfile, TreeProfile,
 };
 use crate::{
     export::{ExportGoods, ExportSlot},
@@ -131,6 +131,9 @@ impl MapRequest {
         if !self.start_objects().is_valid() {
             return Err("Les réglages des objets de départ sont hors limites.".into());
         }
+        if !self.start_minerals().is_valid() {
+            return Err("Les réglages des zones minérales de départ sont hors limites.".into());
+        }
         let players = self.players.len();
         if !SIZES_AND_PLAYERS
             .iter()
@@ -243,6 +246,20 @@ impl MapRequest {
             .with_terrain(self.terrain_profile())
     }
 
+    fn start_minerals(&self) -> StartMineralsProfile {
+        self.custom_resources.as_ref().map_or_else(
+            || StartMineralsProfile::preset(self.engine),
+            |profile| profile.start_minerals,
+        )
+    }
+
+    fn mineral_shares(&self) -> [f64; 5] {
+        self.custom_resources.as_ref().map_or_else(
+            || CustomResources::preset(self.engine).minerals.shares,
+            |profile| profile.minerals.shares,
+        )
+    }
+
     fn start_objects(&self) -> StartObjectsProfile {
         self.custom_resources
             .as_ref()
@@ -341,6 +358,8 @@ impl MapRequest {
                     swamp,
                     grass_variants,
                     self.start_objects(),
+                    self.start_minerals(),
+                    self.mineral_shares(),
                     self.classic_object_overrides(),
                     |ids, protected| match self.classic_resource_override(ids, Some(protected)) {
                         Ok(field) => field,
@@ -375,6 +394,8 @@ impl MapRequest {
             swamp,
             grass_variants,
             self.start_objects(),
+            self.start_minerals(),
+            self.mineral_shares(),
         );
         let mut resources = if let Some(p) = self.active_custom_resources() {
             ground.custom_resources(p, &mut pr)?
@@ -393,7 +414,7 @@ impl MapRequest {
         super::player_starts::validate_final(&area, selection)
             .map_err(|error| error.to_string())?;
         let (_, mut checks) = terrain.checks(&area, &nations, swamp, &swamp_counts);
-        checks.extend(ground.take_start_object_checks());
+        checks.extend(ground.take_start_bonus_checks());
         Ok((area, terrain.starts.players.positions, checks))
     }
 

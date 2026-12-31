@@ -8,9 +8,9 @@ use std::{
 use eframe::egui::{self, Context};
 use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DecorationProfile, DepartureMode, EngineMode, Geography,
-    IslandKind, MapRequest, MirrorMode, PlayableMap, PlayerOptions, RiverAlgorithm, RiverProfile,
-    StartSwampProfile, StoneProfile, SwampShape, TerrainFamily, TerrainProfile, TreeProfile,
-    SIZES_AND_PLAYERS,
+    IslandKind, MapRequest, MineralZoneShape, MirrorMode, PlayableMap, PlayerOptions,
+    RiverAlgorithm, RiverProfile, StartSwampProfile, StoneProfile, SwampShape, TerrainFamily,
+    TerrainProfile, TreeProfile, SIZES_AND_PLAYERS,
 };
 
 use crate::{
@@ -691,6 +691,27 @@ pub(crate) fn describe(request: &MapRequest) -> (String, String) {
                     "\nPierres de départ · {} par joueur, stock moyen {}",
                     objects.anchors, objects.average_quantity
                 );
+            }
+            if p.start_minerals.enabled {
+                let minerals = p.start_minerals;
+                let shape = match minerals.shape {
+                    MineralZoneShape::Hexagon => "Hexagone",
+                    MineralZoneShape::Organic => "Organique",
+                };
+                let counts = minerals.targets(p.minerals.shares);
+                let _ = write!(recipe, "\nZones minérales de départ · {shape}");
+                for (i, label) in ["Charbon", "Fer", "Or", "Gemmes", "Soufre"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if counts[i] != 0 {
+                        let _ = write!(
+                            recipe,
+                            " · {label} {} cases, moyenne {}",
+                            counts[i], minerals.mean[i]
+                        );
+                    }
+                }
             }
             if let Some(swamp) = p.start_swamp {
                 if swamp.enabled {

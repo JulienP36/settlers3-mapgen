@@ -1,7 +1,8 @@
 use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DepartureMode, EngineMode, Geography, IslandKind,
-    MapRequest, MirrorMode, PlayerOptions, RiverAlgorithm, RiverProfile, SaplingPlacement,
-    StartObjectsProfile, StartSwampProfile, SwampShape, TerrainFamily,
+    MapRequest, MineralZoneAllocation, MineralZoneShape, MirrorMode, PlayerOptions, RiverAlgorithm,
+    RiverProfile, SaplingPlacement, StartMineralsProfile, StartObjectsProfile, StartSwampProfile,
+    SwampShape, TerrainFamily,
 };
 
 fn request(engine: EngineMode, geography: Geography) -> MapRequest {
@@ -425,6 +426,52 @@ fn island_forest_and_stone_bonuses_survive_zero_global_quotas_in_both_engines() 
             .checks
             .iter()
             .any(|check| check.label == "Pierres de départ complètes par joueur" && check.passed));
+        assert_eq!(on.map.area(), r.generate().unwrap().map.area());
+    }
+}
+
+#[test]
+fn starting_minerals_fill_only_the_rock_cores_with_global_minerals_off() {
+    let geography = Geography::Islands(IslandKind::IndividualSimplex);
+    for engine in [EngineMode::Classic, EngineMode::Upgraded] {
+        let mut r = request(engine, geography);
+        let mut profile = CustomResources::preset(engine);
+        profile.minerals.occupancy_percent = 0.0;
+        r.custom_resources = Some(profile.clone());
+        let off = r.generate().unwrap();
+        assert!(off.map.area().chunks_exact(6).all(|c| c[5] < 16));
+
+        let requested = [7, 9, 12, 8, 11];
+        let mean = [5, 6, 8, 9, 12];
+        profile.start_minerals = StartMineralsProfile {
+            enabled: true,
+            active: [true; 5],
+            shape: MineralZoneShape::Organic,
+            allocation: MineralZoneAllocation::Custom,
+            core_cells: requested,
+            mean,
+            ..StartMineralsProfile::preset(engine)
+        };
+        r.custom_resources = Some(profile);
+        let on = r.generate().unwrap();
+        let mut counts = [0; 5];
+        let mut stock = [0; 5];
+        for cell in on.map.area().chunks_exact(6).filter(|c| c[5] >= 16) {
+            assert_eq!(cell[1], 32);
+            let family = usize::from((cell[5] >> 4) - 1);
+            counts[family] += 1;
+            stock[family] += usize::from(cell[5] & 15);
+        }
+        assert_eq!(counts, requested.map(|n| 2 * usize::from(n)));
+        assert_eq!(
+            stock,
+            std::array::from_fn(|i| counts[i] * usize::from(mean[i]))
+        );
+        assert_eq!(on.map.starts(), off.map.starts());
+        assert!(on
+            .checks
+            .iter()
+            .any(|c| c.label == "Zones minérales de départ complètes par joueur" && c.passed));
         assert_eq!(on.map.area(), r.generate().unwrap().map.area());
     }
 }

@@ -5,8 +5,9 @@ use super::{
     island_bonuses::{components, paint},
     island_resources,
     player_starts::{dilate, index, validate_final, HEX, START_OFFSETS},
-    start_objects, EngineMode, Geography, IslandKind, IslandTerrain, MirrorMode, NativeContent,
-    StartArea, StartError, StartObjectsProfile, StartSwampProfile, TerrainProfile,
+    start_minerals, start_objects, CustomResources, EngineMode, Geography, IslandKind,
+    IslandTerrain, MirrorMode, NativeContent, StartArea, StartError, StartMineralsProfile,
+    StartObjectsProfile, StartSwampProfile, TerrainProfile,
 };
 
 #[derive(Default)]
@@ -46,6 +47,8 @@ impl IslandTerrain {
             StartSwampProfile::preset(Geography::Islands(self.kind)),
             false,
             StartObjectsProfile::default(),
+            StartMineralsProfile::preset(EngineMode::Classic),
+            CustomResources::preset(EngineMode::Classic).minerals.shares,
             None,
             |_, _| None,
         )
@@ -58,6 +61,8 @@ impl IslandTerrain {
         swamp: StartSwampProfile,
         grass_variants: bool,
         start_objects_profile: StartObjectsProfile,
+        start_minerals_profile: StartMineralsProfile,
+        shares: [f64; 5],
         custom: Option<content::LegacyObjectOverrides>,
         resources: impl FnOnce(&[u8], &[bool]) -> Option<Vec<u8>>,
     ) -> Result<IslandContent, StartError> {
@@ -68,13 +73,24 @@ impl IslandTerrain {
         }
         let side = self.side;
         let mut terrain = self.transitions.ids().to_vec();
-        let (bonus_reservation, swamp_cells_by_slot) = paint(
+        let (mut bonus_reservation, swamp_cells_by_slot) = paint(
             side,
             &mut terrain,
             positions,
             nations,
             self.seed,
             swamp,
+            grass_variants,
+        );
+        let minerals = start_minerals::plan(
+            side,
+            &mut terrain,
+            positions,
+            &mut bonus_reservation,
+            self.seed,
+            swamp,
+            start_minerals_profile,
+            shares,
             grass_variants,
         );
         let mut starts = vec![false; terrain.len()];
@@ -103,9 +119,10 @@ impl IslandTerrain {
             &terrain_reserved,
             profile,
         );
-        let resources = resources(surface.ids(), &bonus_reservation).unwrap_or_else(|| {
+        let mut resources = resources(surface.ids(), &bonus_reservation).unwrap_or_else(|| {
             island_resources::place(side, surface.ids(), &bonus_reservation, self.seed)
         });
+        minerals.write_to(&mut resources);
         let bonus = start_objects::plan(
             side,
             surface.ids(),
@@ -138,6 +155,7 @@ impl IslandTerrain {
         validate_final(&area, &self.starts.players)?;
         let (features, mut checks) = self.checks(&area, nations, swamp, &swamp_cells_by_slot);
         checks.extend(bonus.checks);
+        checks.extend(minerals.checks);
         Ok(IslandContent {
             area,
             content,

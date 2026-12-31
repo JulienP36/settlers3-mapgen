@@ -206,7 +206,7 @@ Aperçus interactifs (15 décembre)
 - Ouvrir Session, sélectionner une carte et utiliser la loupe de l'encart
   Carte sélectionnée. Même comportement, y compris sur un import.
 
-Générateur R9 · Grille / Liste latérale
+Générateur R10 · Grille / Liste latérale
 - Choisir le mode Classique et ouvrir Générateur. Dans Poissons, passer le
   remplissage de 36,5 % à 40 %. Le mode devient Personnalisé. Remettre
   36,5 % pour revenir à Classique.
@@ -253,3 +253,8 @@ Générateur R9 · Grille / Liste latérale
   pour isoler les bonus. Contrôler les quantités, le stock et la distance
   aux tours. Sauvegarder et recharger les réglages, puis réinitialiser
   le bloc. Essayer aussi une recherche étendue sur une petite île.
+- Activer les zones minérales de départ sur un archétype d’îles.
+  Mettre l’occupation minière globale à 0 % pour isoler le bonus. Essayer
+  les formes Hexagone et Organique, puis les répartitions Égale, Prorata
+  et Personnalisée. Vérifier la quantité moyenne par minerai, le diagnostic
+  et la sauvegarde de la configuration.

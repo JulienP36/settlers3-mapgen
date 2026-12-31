@@ -29,6 +29,7 @@ mod quota_seed;
 mod river_policy;
 mod rivers;
 mod seed_stream;
+mod start_minerals;
 mod start_objects;
 mod stone_profile;
 mod surface;
@@ -71,6 +72,9 @@ pub use playable::{
 };
 pub use player_starts::{select_spacing_starts, PlayerStarts};
 pub use rivers::{RiverAlgorithm, RiverProfile, RiverTerrain};
+pub use start_minerals::{
+    MineralZoneAllocation, MineralZoneShape, StartMineralsProfile, MAX_CORE_CELLS, MINERAL_KEYS,
+};
 pub use start_objects::StartObjectsProfile;
 pub use stone_profile::StoneProfile;
 pub use surface::{SurfaceTerrain, TerrainFamily, TerrainProfile, TerrainRate};

@@ -5,9 +5,10 @@ use crate::{
 use eframe::egui::{self, Align, Button, Frame, RichText, Ui};
 use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DecorationProfile, DepositVariation, EngineMode,
-    FishProfile, Geography, MineralAlgorithm, MineralProfile, RiverAlgorithm, RiverProfile,
-    SaplingPlacement, StartObjectsProfile, StartSwampProfile, StoneProfile, SwampShape,
-    TerrainFamily, TerrainProfile, TreeProfile,
+    FishProfile, Geography, MineralAlgorithm, MineralProfile, MineralZoneAllocation,
+    MineralZoneShape, RiverAlgorithm, RiverProfile, SaplingPlacement, StartMineralsProfile,
+    StartObjectsProfile, StartSwampProfile, StoneProfile, SwampShape, TerrainFamily,
+    TerrainProfile, TreeProfile, MAX_CORE_CELLS,
 };
 
 const SECTIONS: [&str; 8] = [
@@ -102,6 +103,11 @@ impl Custom {
                     *rate = new.decorations.rate(family);
                 }
             }
+            for i in 0..5 {
+                if self.profile.start_minerals.mean[i] == old.start_minerals.mean[i] {
+                    self.profile.start_minerals.mean[i] = new.start_minerals.mean[i];
+                }
+            }
             self.base = selected;
         }
     }
@@ -194,7 +200,8 @@ impl CustomPanel {
             custom.profile.decorations != preset.decorations,
             default_swamp.is_some()
                 && (custom.profile.start_swamp != default_swamp
-                    || custom.profile.start_objects != preset.start_objects),
+                    || custom.profile.start_objects != preset.start_objects
+                    || custom.profile.start_minerals != preset.start_minerals),
         ];
         ui.separator();
         let sidebar_visible =
@@ -398,6 +405,7 @@ impl CustomPanel {
                                 7 => {
                                     custom.profile.start_swamp = preset.start_swamp;
                                     custom.profile.start_objects = preset.start_objects;
+                                    custom.profile.start_minerals = preset.start_minerals;
                                 }
                                 _ => {}
                             }
@@ -429,6 +437,12 @@ impl CustomPanel {
                                 .filter(|_| preset.start_swamp.is_some())
                             {
                                 start_bonuses(ui, swamp, &mut custom.profile.start_objects);
+                                ui.separator();
+                                start_minerals(
+                                    ui,
+                                    &mut custom.profile.start_minerals,
+                                    custom.profile.minerals.shares,
+                                );
                             } else {
                                 ui.weak(tr(
                                     ui,
@@ -908,6 +922,91 @@ fn start_bonuses(ui: &mut Ui, swamp: &mut StartSwampProfile, objects: &mut Start
                     .range(1..=16)
                     .suffix(" HEX"),
             );
+        });
+    });
+}
+
+const MINERAL_ZONE_SHAPES: [(MineralZoneShape, &str); 2] = [
+    (MineralZoneShape::Hexagon, "Hexagone"),
+    (MineralZoneShape::Organic, "Organique"),
+];
+const MINERAL_ZONE_ALLOCATIONS: [(MineralZoneAllocation, &str); 3] = [
+    (MineralZoneAllocation::Equal, "Égale"),
+    (MineralZoneAllocation::Proportional, "Prorata"),
+    (MineralZoneAllocation::Custom, "Personnalisée"),
+];
+
+fn start_minerals(ui: &mut Ui, profile: &mut StartMineralsProfile, shares: [f64; 5]) {
+    ui.checkbox(&mut profile.enabled, tr(ui, "Zones minérales de départ"));
+    ui.add_enabled_ui(profile.enabled, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            let lang = Language::current(ui.ctx());
+            ui.label(lang.text("Forme"));
+            choice(
+                ui,
+                "start_mineral_shape",
+                110.0,
+                &mut profile.shape,
+                &MINERAL_ZONE_SHAPES,
+                lang,
+            );
+        });
+        ui.horizontal_wrapped(|ui| {
+            let lang = Language::current(ui.ctx());
+            ui.label(lang.text("Répartition"));
+            choice(
+                ui,
+                "start_mineral_distribution",
+                125.0,
+                &mut profile.allocation,
+                &MINERAL_ZONE_ALLOCATIONS,
+                lang,
+            );
+        });
+        match profile.allocation {
+            MineralZoneAllocation::Equal => ui.horizontal_wrapped(|ui| {
+                ui.label(tr(ui, "Rayon commun"));
+                ui.add(
+                    egui::DragValue::new(&mut profile.radius)
+                        .range(1..=16)
+                        .suffix(" HEX"),
+                );
+            }),
+            MineralZoneAllocation::Proportional => ui.horizontal_wrapped(|ui| {
+                let active = profile.active.iter().filter(|&&enabled| enabled).count() as u16;
+                ui.label(tr(ui, "Surface totale des cœurs"));
+                ui.add_enabled(
+                    active > 0,
+                    egui::DragValue::new(&mut profile.total_core_cells)
+                        .range(active.max(1)..=active.max(1) * MAX_CORE_CELLS as u16)
+                        .clamp_existing_to_range(false),
+                );
+            }),
+            MineralZoneAllocation::Custom => ui.horizontal_wrapped(|_| {}),
+        };
+        let targets = profile.targets(shares);
+        egui::Grid::new("start_mineral_families").show(ui, |ui| {
+            ui.label(tr(ui, "Minerai"));
+            ui.label(tr(ui, "Cases du cœur"));
+            ui.label(tr(ui, "Quantité moy."));
+            ui.end_row();
+            for (i, label) in MINERALS.into_iter().enumerate() {
+                ui.checkbox(&mut profile.active[i], tr(ui, label));
+                if profile.allocation == MineralZoneAllocation::Custom {
+                    ui.add_enabled(
+                        profile.active[i],
+                        egui::DragValue::new(&mut profile.core_cells[i])
+                            .range(1..=MAX_CORE_CELLS as u16),
+                    );
+                } else {
+                    ui.label(targets[i].to_string());
+                }
+                ui.add_enabled(
+                    profile.active[i],
+                    egui::DragValue::new(&mut profile.mean[i]).range(1..=15),
+                );
+                ui.end_row();
+            }
         });
     });
 }

@@ -2,9 +2,10 @@
 use mapgen_edm::relief::{
     CustomResources, DecorationFamily, DecorationProfile, DepartureMode, DepositVariation,
     EngineMode, FishProfile, ForestProfile, Geography, IslandKind, MineralAlgorithm,
-    MineralProfile, MirrorMode, RiverAlgorithm, RiverProfile, SaplingPlacement, SaplingProfile,
-    StartObjectsProfile, StartSwampProfile, StoneProfile, SwampShape, TerrainFamily,
-    TerrainProfile, TerrainRate, TreeProfile, SIZES_AND_PLAYERS,
+    MineralProfile, MineralZoneAllocation, MineralZoneShape, MirrorMode, RiverAlgorithm,
+    RiverProfile, SaplingPlacement, SaplingProfile, StartMineralsProfile, StartObjectsProfile,
+    StartSwampProfile, StoneProfile, SwampShape, TerrainFamily, TerrainProfile, TerrainRate,
+    TreeProfile, MAX_CORE_CELLS, SIZES_AND_PLAYERS,
 };
 use serde_json::{json, Value};
 use std::{
@@ -144,6 +145,20 @@ fn resource_document(engine: EngineMode, p: &CustomResources) -> Value {
             "forest_enabled": objects.forest_enabled, "adults": objects.adults,
             "saplings": objects.saplings, "stones_enabled": objects.stones_enabled,
             "anchors": objects.anchors, "average_quantity": objects.average_quantity,
+        });
+    }
+    if p.start_minerals != StartMineralsProfile::preset(engine) {
+        let mineral = p.start_minerals;
+        value["start_minerals"] = json!({
+            "enabled": mineral.enabled,
+            "shape": match mineral.shape { MineralZoneShape::Hexagon => "hexagon", MineralZoneShape::Organic => "organic" },
+            "allocation": match mineral.allocation {
+                MineralZoneAllocation::Equal => "equal",
+                MineralZoneAllocation::Proportional => "proportional",
+                MineralZoneAllocation::Custom => "custom",
+            },
+            "radius": mineral.radius, "total_core_cells": mineral.total_core_cells,
+            "active": mineral.active, "core_cells": mineral.core_cells, "mean": mineral.mean,
         });
     }
     value
@@ -316,7 +331,32 @@ fn inspect_resources(value: &Value) -> Result<(EngineMode, CustomResources), Str
             return Err(error());
         }
     }
+    let mut start_minerals = StartMineralsProfile::preset(engine);
+    if let Some(mineral) = value.get("start_minerals") {
+        start_minerals.enabled = mineral["enabled"].as_bool().ok_or_else(error)?;
+        start_minerals.shape = match string(mineral, "shape")? {
+            "hexagon" => MineralZoneShape::Hexagon,
+            "organic" => MineralZoneShape::Organic,
+            _ => return Err(error()),
+        };
+        start_minerals.allocation = match string(mineral, "allocation")? {
+            "equal" => MineralZoneAllocation::Equal,
+            "proportional" => MineralZoneAllocation::Proportional,
+            "custom" => MineralZoneAllocation::Custom,
+            _ => return Err(error()),
+        };
+        start_minerals.radius = integer(&mineral["radius"], 1, 16)? as u8;
+        start_minerals.total_core_cells =
+            integer(&mineral["total_core_cells"], 1, (5 * MAX_CORE_CELLS) as i64)? as u16;
+        for i in 0..5 {
+            start_minerals.active[i] = mineral["active"][i].as_bool().ok_or_else(error)?;
+            start_minerals.core_cells[i] =
+                integer(&mineral["core_cells"][i], 1, MAX_CORE_CELLS as i64)? as u16;
+            start_minerals.mean[i] = integer(&mineral["mean"][i], 1, 15)? as u8;
+        }
+    }
     let profile = CustomResources {
+        start_minerals,
         start_objects,
         start_swamp,
         decorations,
@@ -859,6 +899,13 @@ mod tests {
         profile.stones.stones_per_group = 14.0;
         *profile.decorations.rate_mut(DecorationFamily::Reefs) = 240.0;
         profile.decorations.grass_variants = true;
+        profile.start_minerals = StartMineralsProfile {
+            enabled: true,
+            shape: MineralZoneShape::Organic,
+            allocation: MineralZoneAllocation::Custom,
+            core_cells: [19, 62, 18, 30, 21],
+            ..StartMineralsProfile::preset(settings.engine)
+        };
         profile.start_objects = StartObjectsProfile {
             forest_enabled: true,
             adults: 16,
